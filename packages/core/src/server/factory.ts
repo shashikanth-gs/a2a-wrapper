@@ -56,7 +56,7 @@ import { AGENT_CARD_PATH, A2A_VERSION_HEADER, AgentCard } from "@a2a-js/sdk";
 import type { AgentCardSignatureGenerator } from "@a2a-js/sdk";
 import { generateAgentCardSignature } from "@a2a-js/sdk";
 import { DefaultRequestHandler, InMemoryTaskStore } from "@a2a-js/sdk/server";
-import type { TaskStore } from "@a2a-js/sdk/server";
+import type { TaskStore as SdkTaskStore } from "@a2a-js/sdk/server";
 import {
   jsonRpcHandler,
   restHandler,
@@ -68,14 +68,19 @@ import type { EventTransport, EventTransportFn } from "../events/transport.js";
 import { RunEventBusManager } from "../a2a/bus-manager.js";
 import { OrphanGuardTaskStore, endTaskInStore } from "../a2a/orphan-task-store.js";
 import { createStorePublisherFactory } from "../a2a/store-publisher.js";
+import { toSdkTaskStore } from "../a2a/task-store-adapter.js";
 import { CoreExecutor } from "../a2a/core-executor.js";
 import type { ProviderExecutor } from "../model/index.js";
 import { RunRegistry, type RunRegistryOptions } from "../runtime/run-registry.js";
+import type { TaskStore } from "../runtime/task-store.js";
 import { instrumentExecutor } from "../telemetry/instrument.js";
 import { PEER_HEADER } from "../telemetry/propagation.js";
 import type { OtelConfig } from "../telemetry/types.js";
+import { createLogger } from "../utils/logger.js";
 import { buildSdkAgentCard, buildAgentCardForUrls, buildLegacyAgentCard } from "./agent-card.js";
 import type { BuildAgentCardInput } from "./agent-card.js";
+
+const log = createLogger("server");
 
 /** A JWS header (RFC 7515). */
 export interface JwsHeader {
@@ -134,6 +139,12 @@ import type { A2AExecutor } from "../executor/types.js";
 
 /** The options {@link createA2AServer} and {@link createProviderServer} share. */
 export interface CommonServerOptions {
+  /**
+   * Where A2A tasks (status, history, artifacts: what `tasks/get` and `tasks/list` read) are stored. Absent: in memory,
+   * lost on restart. Pass a persistent {@link TaskStore} to keep them. Work in flight does not survive a restart either way.
+   */
+  taskStore?: TaskStore;
+
   /**
    * A2A protocol version advertised in the `A2A-Version` response header.
    *
@@ -282,7 +293,7 @@ export interface ServerHandle extends BaseServerHandle {
  *
  * 1. Instantiates the backend executor via the supplied `executorFactory`.
  * 2. Builds the static agent card from resolved configuration.
- * 3. Creates the A2A SDK request handler with an in-memory task store.
+ * 3. Creates the A2A SDK request handler with the task store (`taskStore`, in memory by default).
  * 4. Mounts middleware and standard routes:
  *    - `A2A-Version` response header on every response.
  *    - `GET /health` — health check endpoint.
@@ -376,8 +387,9 @@ export async function createA2AServer<T extends BuildAgentCardInput>(
 
   // ── 3. A2A SDK request handler ──────────────────────────────────────────
   const runRegistry = options?.runRegistry;
-  const baseTaskStore = new InMemoryTaskStore();
-  const taskStore: TaskStore = runRegistry ? new OrphanGuardTaskStore(baseTaskStore, runRegistry) : baseTaskStore;
+  // Everything below that reads or writes tasks goes through this one object.
+  const baseTaskStore: SdkTaskStore = options?.taskStore ? toSdkTaskStore(options.taskStore) : new InMemoryTaskStore();
+  const taskStore: SdkTaskStore = runRegistry ? new OrphanGuardTaskStore(baseTaskStore, runRegistry) : baseTaskStore;
   const requestHandler = new DefaultRequestHandler(
     agentCard,
     taskStore,
@@ -577,6 +589,10 @@ export async function createProviderServer<T extends BuildAgentCardInput>(
 ): Promise<ProviderServerHandle> {
   const built = typeof provider === "function" ? provider(config) : provider;
   const { registry: registryOptions, ...serverOptions } = options;
+  if (options.taskStore && !registryOptions?.store) {
+    // Tasks outlive the process but the run records do not: nothing would end an interrupted task or redact a late secret answer.
+    log.warn("taskStore is set without a persistent run store (runStore): if tasks outlive the process, pass both");
+  }
   const registry = new RunRegistry({ ...(registryOptions ?? {}), provider: built });
   const handle = await createA2AServer(config, () => new CoreExecutor(registry), { ...serverOptions, runRegistry: registry });
   return { ...handle, registry, provider: built };
