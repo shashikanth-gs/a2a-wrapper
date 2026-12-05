@@ -325,6 +325,7 @@ A thread Codex no longer has (`codex exec resume` answers `no rollout found for 
 - Resume works only when you embed the wrapper and pass your own persistent `runStore` (an implementation of core's
   `RunStore` interface), and only while the context's binding has not expired (see the `session` settings):
 
+  <!-- snippet-prelude: declare const MyPersistentRunStore: new () => NonNullable<NonNullable<Parameters<typeof import("a2a-codex").createA2AServer>[1]>["runStore"]>; -->
   ```typescript
   import { createA2AServer, resolveConfig } from "a2a-codex";
 
@@ -461,6 +462,7 @@ process.on("SIGTERM", () => handle.shutdown());
 
 `createA2AServer(config, options?)` takes `{ runStore?, eventTransport? }` and returns `{ provider, registry, server, app, shutdown }`: `provider` is the `CodexProvider` (a `ProviderExecutor` of `@a2a-wrapper/core`), `registry` core's run runtime.
 
+<!-- snippet-prelude: declare const handle: Awaited<ReturnType<typeof import("a2a-codex").createA2AServer>>; -->
 ```typescript
 // Build a context summary of the repository
 const summary = await handle.provider.buildContext();

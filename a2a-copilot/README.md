@@ -350,6 +350,7 @@ and runs the same turn on a fresh session.
 - Resume works only when you embed the wrapper and pass your own persistent `runStore` (an implementation of core's
   `RunStore` interface), and only while the context's binding has not expired (see the `session` settings):
 
+  <!-- snippet-prelude: declare const MyPersistentRunStore: new () => NonNullable<NonNullable<Parameters<typeof import("a2a-copilot").createA2AServer>[1]>["runStore"]>; -->
   ```typescript
   import { createA2AServer, resolveConfig } from 'a2a-copilot';
 
@@ -804,7 +805,7 @@ Add `trackUsage: true` to your `features` block:
 
 Every successfully completed task includes a `UsageTelemetryData` object under `metadata["x-usage"]` on the final status event — regardless of `trackUsage`. This gives you per-task totals with zero config.
 
-```json
+```jsonc
 {
   "kind": "status-update",
   "final": true,

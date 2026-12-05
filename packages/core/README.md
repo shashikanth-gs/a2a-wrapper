@@ -59,6 +59,7 @@ Canary builds publish automatically after each merge, tagged like `@a2a-wrapper/
 
 A wrapper implements `ProviderExecutor` and lets core serve it. Core owns the A2A protocol and its SDK; the wrapper sees only core's types.
 
+<!-- snippet-prelude: declare const myDefaults: Required<import("@a2a-wrapper/core").BaseAgentConfig<{ apiUrl: string }>>; -->
 ```typescript
 import {
   createProviderServer,
@@ -114,6 +115,8 @@ The server (`createProviderServer`) speaks **A2A v1.0 natively** and is **fully 
 
 **Signed Agent Cards** (A2A v1.0, JWS per RFC 7515) are supported as an opt-in extra — pass `agentCardSigning` in the server options (or set `AgentCardConfig.signing` in your resolved config, reading the private key from an env-var-held JWK) and `AgentCard.signatures` gets populated automatically. Unsigned cards (the default) simply omit `signatures`.
 
+<!-- snippet-prelude: declare const myDefaults: Required<import("@a2a-wrapper/core").BaseAgentConfig<{ apiUrl: string }>>; -->
+<!-- snippet-prelude: declare const config: Required<import("@a2a-wrapper/core").BaseAgentConfig<unknown>>; declare const provider: import("@a2a-wrapper/core").ProviderExecutor; -->
 ```typescript
 import { createProviderServer } from "@a2a-wrapper/core";
 
@@ -223,6 +226,8 @@ Every event carries `eventId`, `agentId`, `parentAgentId`, `otelTraceId` / `otel
 
 For Kafka, Redis, databases, or any custom sink — pass a transport function to `createProviderServer()` (and to your provider):
 
+<!-- snippet-prelude: declare const myDefaults: Required<import("@a2a-wrapper/core").BaseAgentConfig<{ apiUrl: string }>>; -->
+<!-- snippet-prelude: declare const config: Required<import("@a2a-wrapper/core").BaseAgentConfig<unknown>>; declare const provider: import("@a2a-wrapper/core").ProviderExecutor; declare const kafkaProducer: { send(record: object): Promise<void> }; -->
 ```typescript
 import { createProviderServer } from "@a2a-wrapper/core";
 
@@ -238,6 +243,7 @@ const handle = await createProviderServer(config, provider, {
 
 Or implement the `EventTransport` interface for full control:
 
+<!-- snippet-prelude: declare const db: { insert(table: string, row: object): Promise<void> }; -->
 ```typescript
 import type { EventTransport, AgentEvent } from "@a2a-wrapper/core";
 
@@ -257,6 +263,8 @@ class MyTransport implements EventTransport {
 
 #### Using the emitter with a bus (legacy)
 
+<!-- snippet-prelude: declare const myDefaults: Required<import("@a2a-wrapper/core").BaseAgentConfig<{ apiUrl: string }>>; -->
+<!-- snippet-prelude: declare const config: Required<import("@a2a-wrapper/core").BaseAgentConfig<unknown>>; declare const bus: import("@a2a-js/sdk/server").ExecutionEventBus; declare const taskId: string, contextId: string; declare const ctx: { contextId: string }; -->
 ```typescript
 import { AgentEventEmitter } from "@a2a-wrapper/core";
 import { resolveTransport } from "@a2a-wrapper/core/legacy";
@@ -396,6 +404,8 @@ memory/skills/code-review/
 
 #### Usage in a provider
 
+<!-- snippet-prelude: declare const myDefaults: Required<import("@a2a-wrapper/core").BaseAgentConfig<{ apiUrl: string }>>; -->
+<!-- snippet-prelude: declare const config: Required<import("@a2a-wrapper/core").BaseAgentConfig<unknown>>; declare const workspaceDir: string; -->
 ```typescript
 import { materializeMemory, WELL_KNOWN_PATHS } from "@a2a-wrapper/core";
 
@@ -473,19 +483,22 @@ The MCP entry invokes `npx -y a2a-mcp-skillmap@<SKILLMAP_PACKAGE_VERSION>` — n
 
 Each wrapper provides a tiny adapter that maps the canonical `SynthesizedMcpDescriptor` into its own MCP entry shape (`McpStdioServerConfig` for a2a-copilot, `McpLocalServerConfig` for a2a-opencode), then merges the result into the resolved `mcp` map under `descriptor.key`:
 
+<!-- snippet-prelude: declare const myDefaults: Required<import("@a2a-wrapper/core").BaseAgentConfig<{ apiUrl: string }>>; -->
+<!-- snippet-prelude: declare const config: Required<import("@a2a-wrapper/core").BaseAgentConfig<unknown>>; declare const workspaceDir: string; declare function toWrapperMcpEntry(descriptor: import("@a2a-wrapper/core").SynthesizedMcpDescriptor): NonNullable<import("@a2a-wrapper/core").BaseAgentConfig<unknown>["mcp"]>[string]; -->
 ```typescript
 import { bootstrapSubAgents } from "@a2a-wrapper/core";
 
-if (this.config.subAgents?.agents?.length) {
+// In your provider's initialize():
+if (config.subAgents?.agents?.length) {
   const result = await bootstrapSubAgents({
-    subAgents: this.config.subAgents,
+    subAgents: config.subAgents,
     workspaceDir,
-    parentLogLevel: this.config.logging.level ?? "info",
-    existingMcpKeys: new Set(Object.keys(this.config.mcp ?? {})),
+    parentLogLevel: config.logging.level ?? "info",
+    existingMcpKeys: new Set(Object.keys(config.mcp ?? {})),
   });
-  this.config.mcp = {
-    ...(this.config.mcp ?? {}),
-    [result.descriptor.key]: this.toWrapperMcpEntry(result.descriptor),
+  config.mcp = {
+    ...(config.mcp ?? {}),
+    [result.descriptor.key]: toWrapperMcpEntry(result.descriptor),
   };
 }
 ```
@@ -498,6 +511,7 @@ Usage tokens: call `applyUsageSummaryToActiveSpan(summary)` after `LlmUsageAccum
 
 CLI bootstrap: with `otel.enabled` + `otel.exporter.endpoint`, `bootstrapOtelSdkFromConfig` (called by each wrapper CLI and by the legacy `createCli`) dynamically loads `@opentelemetry/sdk-node` + `@opentelemetry/exporter-trace-otlp-proto` (default `http/protobuf`; optional peers). Local Phoenix demo (no Docker): `examples/otel-stack`.
 
+<!-- snippet-prelude: declare const myDefaults: Required<import("@a2a-wrapper/core").BaseAgentConfig<{ apiUrl: string }>>; -->
 ```ts
 import { setOtelTracer, withSpan, getW3cTraceContext } from "@a2a-wrapper/core";
 import { extractA2ATraceContext } from "@a2a-wrapper/core/legacy"; // takes the SDK's RequestContext

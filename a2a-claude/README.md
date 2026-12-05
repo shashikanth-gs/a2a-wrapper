@@ -468,6 +468,7 @@ Messages that carry the same `contextId` continue the same Claude session. The C
 - Resume works only when you embed the wrapper and pass your own persistent `runStore` (an implementation of core's
   `RunStore` interface), and only while the context's binding has not expired (see the `session` settings):
 
+  <!-- snippet-prelude: declare const MyPersistentRunStore: new () => NonNullable<NonNullable<Parameters<typeof import("a2a-claude").createA2AServer>[1]>["runStore"]>; -->
   ```typescript
   import { createA2AServer, resolveConfig } from 'a2a-claude';
 
@@ -592,6 +593,7 @@ route permission requests and Claude's `AskUserQuestion` tool through the A2A cl
 
 `a2a-claude` is built on `@a2a-wrapper/core`'s provider contract and no longer depends on `@a2a-js/sdk` (only core does).
 
+<!-- snippet-prelude: declare const runStore: NonNullable<NonNullable<Parameters<typeof import("a2a-claude").createA2AServer>[1]>["runStore"]>; declare const eventTransport: NonNullable<NonNullable<Parameters<typeof import("a2a-claude").createA2AServer>[1]>["eventTransport"]>; -->
 ```typescript
 import { createA2AServer, resolveConfig } from 'a2a-claude';
 const handle = await createA2AServer(resolveConfig('agent.json'), { runStore, eventTransport });
