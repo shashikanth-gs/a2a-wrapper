@@ -34,6 +34,8 @@ docker run -p 127.0.0.1:3030:3030 -e ANTHROPIC_API_KEY -v /path/to/repo:/workspa
 docker run -p 127.0.0.1:3040:3040 -e GEMINI_API_KEY   -v /path/to/repo:/workspace a2a-antigravity
 ```
 
+Antigravity's SDK runs a native binary that needs a reasonably modern CPU. In a virtual machine with a generic QEMU CPU (no AVX) it stops with `Illegal instruction`; give the VM the host CPU type.
+
 ### Copilot: a token
 
 The container has no GitHub CLI and no keychain, so pass a token as `GITHUB_TOKEN`:
