@@ -98,12 +98,12 @@ export class OrphanGuardTaskStore implements TaskStore {
     };
     // Unknown, or finished: the SDK answers that itself.
     if (!(await open())) return true;
-    const status = await this.registry.recoverOrphan(taskId, { endTask: endTaskInStore(this.inner) });
-    if (status === "live") return true;
-    if (status !== "orphan") return false;
+    const found = await this.registry.recoverOrphan(taskId, { endTask: endTaskInStore(this.inner) });
+    if (found.status === "live") return true;
+    if (found.status !== "orphan") return false;
     const task = await open();
     if (task && !this.registry.isLive(taskId)) {
-      await endTaskInStore(this.inner, context)({ taskId, contextId: task.contextId, state: "failed", reason: "server restarted", owner: { id: "anonymous", kind: "user" } });
+      await endTaskInStore(this.inner, context)({ taskId, contextId: task.contextId, state: "failed", reason: found.reason, owner: { id: "anonymous", kind: "user" } });
     }
     return true;
   }

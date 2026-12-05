@@ -458,8 +458,14 @@ export class InteractionsRuntime implements InteractionRuntime {
     }
     if (!hasStructured) {
       const st = target.handle ? this.states.get(target.handle) : undefined;
-      const presentedSecret = isNew && !!st?.items.some((i) => i.rec.state === "presented" && hasSecretQuestion(i.interaction));
-      if (presentedSecret) {
+      const presented = st?.items.find((i) => i.rec.state === "presented");
+      let answersSecret = isNew && !!presented && hasSecretQuestion(presented.interaction);
+      // Nothing is open in memory (the run ended, or the question expired or was withdrawn under a reply already on its
+      // way): the records say whether this may be the late answer to a secret question. A failing read propagates.
+      if (isNew && !presented && !this.secretMessageIds.has(messageId)) {
+        answersSecret = ((await this.host?.store.listPending(target.taskId)) ?? []).some((p) => p.state !== "answered" && hasSecretQuestion(p.interaction));
+      }
+      if (answersSecret) {
         if (this.secretMessageIds.size >= 1000) this.secretMessageIds.delete(this.secretMessageIds.values().next().value!);
         this.secretMessageIds.add(messageId);
       }

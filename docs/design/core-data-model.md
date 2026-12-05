@@ -1643,7 +1643,12 @@ The A2A task store is a core capability of the protocol, so a server can replace
   task `failed` if it is still unfinished. If that write fails the request fails. This is done at the handler and not in
   `load`, because the SDK also loads while it records a run's last events, when the run is already gone. `tasks/cancel`
   keeps the path of 3.10. A reply whose save fails the secret check is not stored. If a run ends between the check and the
-  SDK's save, the executor refuses to start a new turn, but that one message can still be stored.
+  SDK's save, the executor refuses to start a new turn.
+- **Late answers.** With no question open in memory, a new text message is redacted when the pending records hold a secret
+  question that was never answered; a failing read refuses the save.
+- **Order.** The adapter's per-task queue follows the store's own promise, not the caller's 30 s timeout, and drops an
+  unfinished save of a task it has already saved as finished. The failure message of an orphan comes from its run record
+  (final state not saved, interrupted by a restart, or unknown).
 - **Errors.** Store failures reach clients only as `task store unavailable` / `run store unavailable`.
 - **Limits.** Persisted history does not resume work. One server process per task store and run store: records do not say
   which instance runs a task. A run that ended here is remembered for the last 10000 tasks. A data part with a `null`

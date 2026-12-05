@@ -70,6 +70,10 @@ function makeProvider(reattach = false) {
       inputs.push(JSON.stringify(req.input));
       if (text === "hang") return new Promise<void>(() => {});
       if (text === "secret") answers.push(await run.ask(secretQuestion));
+      if (text === "secret-then-work") {
+        answers.push(await run.ask(secretQuestion));
+        return new Promise<void>(() => {});
+      }
       if (text === "held") answers.push(await run.ask(secretQuestion, { handle: "backend-1" }));
       run.complete({ text: `echo: ${text}` });
     },
@@ -218,6 +222,104 @@ describe("a late reply to a task an earlier process parked on a secret question"
     expect(reply.error?.message).toBe("the task could not be saved");
     expect(a.answers).toEqual([]);
     expect(JSON.stringify(s.taskStore.saved)).not.toContain(SECRET);
+  });
+});
+
+describe("a text reply that the expiry of its secret question overtakes", () => {
+  /**
+   * The reply passes the check while the run is live; the SDK's own load of the task returns only once the question has
+   * expired and the run is gone. `terminal` says what the store does with the `failed` write of the expiry.
+   */
+  async function overtaken(terminal: "slow" | "lost") {
+    const inner = new SpyStore();
+    let armed = false;
+    let loads = 0;
+    let server!: ProviderServerHandle;
+    const taskStore: TaskStore = {
+      save: async (r) => {
+        if (r.state === "failed") {
+          await new Promise((res) => setTimeout(res, 300));
+          if (terminal === "lost") throw new Error("down");
+        }
+        await inner.save(r);
+      },
+      list: (q) => inner.list(q),
+      load: async (k) => {
+        const found = await inner.load(k);
+        // 1 is the check before the request, 2 is the SDK's.
+        if (armed && ++loads === 2) await vi.waitFor(() => expect(server.registry.isLive(k.id)).toBe(false), { timeout: 3000 });
+        return found;
+      },
+    };
+    const { a, taskId } = await park({ taskStore, registry: { interactionPolicy: { mode: "ask", timeoutMs: 400 } } });
+    server = a.handle;
+    armed = true;
+    await a.send(SECRET, { taskId });
+    await a.handle.registry.drain();
+    await new Promise((res) => setTimeout(res, 400));
+    return { a, taskId, inner };
+  }
+
+  it("neither stores the answer nor reopens the finished task", async () => {
+    const { a, taskId, inner } = await overtaken("slow");
+    expect(JSON.stringify(inner.saved)).not.toContain(SECRET);
+    expect((await a.get(taskId)).status.state).toBe("TASK_STATE_FAILED");
+    expect(a.inputs).toHaveLength(1);
+  });
+
+  it("does not store the answer even when the terminal write was lost, so the late save lands", async () => {
+    const { a, inner } = await overtaken("lost");
+    expect(JSON.stringify(inner.saved)).toContain("answer to a secret question removed");
+    expect(JSON.stringify(inner.saved)).not.toContain(SECRET);
+    expect(a.inputs).toHaveLength(1);
+  });
+
+  it("a reply after the question expired and the run went on is stored redacted", async () => {
+    const s = stores({ timeoutMs: 100, onTimeout: "deny" });
+    const a = await boot(s.durable);
+    const parked = (await a.send("secret-then-work")).result.task;
+    expect(parked.status.state).toBe("TASK_STATE_INPUT_REQUIRED");
+    await vi.waitFor(() => expect(a.answers).toMatchObject([{ outcome: "expired" }]));
+    await a.handle.registry.drain();
+    expect(a.handle.registry.isLive(parked.id)).toBe(true);
+    await a.send(SECRET, { taskId: parked.id });
+    expect(JSON.stringify(s.taskStore.saved)).toContain("answer to a secret question removed");
+    expect(JSON.stringify(s.taskStore.saved)).not.toContain(SECRET);
+  });
+
+  it("fails closed when the records cannot be read", async () => {
+    const s = stores({ timeoutMs: 100, onTimeout: "deny" });
+    let broken = false;
+    const listPending = s.runStore.listPending.bind(s.runStore);
+    s.runStore.listPending = async (t) => {
+      if (broken) throw new Error("run db down");
+      return listPending(t);
+    };
+    const a = await boot(s.durable);
+    const parked = (await a.send("secret-then-work")).result.task;
+    await vi.waitFor(() => expect(a.answers).toHaveLength(1));
+    await a.handle.registry.drain();
+    broken = true;
+    expect((await a.send(SECRET, { taskId: parked.id })).error?.message).toBe("the task could not be saved");
+    expect(JSON.stringify(s.taskStore.saved)).not.toContain(SECRET);
+  });
+});
+
+describe("the reason an orphan is failed with", () => {
+  const reasonOf = async (b: Awaited<ReturnType<typeof boot>>, taskId: string) => (await b.get(taskId)).status.message.parts[0].text;
+
+  it("says the final state was not saved when the run record is finished", async () => {
+    const s = stores();
+    const { taskId } = await park(s.durable);
+    const record = (await s.runStore.getRun(taskId))!;
+    await s.runStore.putRun({ ...record, state: "completed" });
+    expect(await reasonOf(await boot(s.durable), taskId)).toBe("the run ended (completed) but the task's final state was not saved");
+  });
+
+  it("does not claim a restart when there is no run record", async () => {
+    const s = stores();
+    const { taskId } = await park(s.volatile);
+    expect(await reasonOf(await boot(s.volatile), taskId)).toBe("the task was interrupted: nothing is running it");
   });
 });
 

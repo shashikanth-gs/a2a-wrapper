@@ -339,8 +339,10 @@ What a store has to do:
 - Reject when it cannot do its job: the request fails and the server keeps running. Clients are told only
   `task store unavailable`; the cause goes to the server log with connection-string credentials masked (the masking is
   best effort, so keep secrets out of error messages). `RunStore` errors are treated the same way
-  (`run store unavailable`). A call that has not answered after 30 seconds counts as failed; it is not canceled, so a
-  save that completes later can still overwrite a newer one: set your own, shorter, timeouts in the driver.
+  (`run store unavailable`). A call that has not answered after 30 seconds counts as failed for its
+  request; it is not canceled. Later saves of that task still wait for it, so they cannot be overtaken: a save the store
+  never settles holds back (and keeps in memory) the saves of that one task until restart. Set your own, shorter,
+  timeouts in the driver.
 - Compare `updatedAt` and `id` in binary order (`COLLATE "C"` in PostgreSQL, `BINARY` in SQLite and MySQL), not by a
   locale collation.
 - Keep `data` as text, or as a JSON column that preserves it: PostgreSQL `jsonb` rejects the `\u0000` character in a
@@ -361,6 +363,11 @@ unfinished and that this server is not running is ended `failed` before a messag
 served, so a late reply (possibly to a secret question) is rejected and neither stored nor given to the provider. Pending
 interactions that the provider can `reattach` are restored instead. `tasks/list` shows such a task as it was stored until
 one of those requests, or the start-up sweep, ends it. Saving is refused if core cannot check a reply for secrets.
+
+Once a secret question has gone unanswered (expired, canceled or withdrawn), a text message sent to that task while no
+question is open is stored with its text removed, because it may be the late answer. A task that goes on after the expiry
+(`onTimeout: "deny"`) still delivers such a message to the provider. Once this server has saved a task as finished it
+drops later saves that would make it unfinished again (with your `taskStore`; remembered for the last 10000 tasks).
 
 Pass a persistent run store (`registry.store`) together with a persistent task store: with it the start-up sweep ends
 interrupted tasks at once, stops their backend runs (`abortOrphan`) and can reattach. Without it core logs a warning.

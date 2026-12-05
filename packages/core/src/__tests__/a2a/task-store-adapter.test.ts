@@ -1,3 +1,4 @@
+import { TaskState } from "@a2a-js/sdk";
 import { describe, expect, it, vi } from "vitest";
 import { toSdkTaskStore } from "../../a2a/task-store-adapter.js";
 import { InMemoryTaskStore, type TaskRecord, type TaskStore } from "../../runtime/task-store.js";
@@ -61,23 +62,70 @@ describe("the task store adapter", () => {
     expect((await store.load("t1", callContext()))!.status!.timestamp).toBe(at(7));
   });
 
-  it("gives up on a call the store never answers, so the next save of the task is not held back for ever", async () => {
+  it("rejects the caller of a slow save, and still applies the next save after it", async () => {
     const inner = new InMemoryTaskStore();
-    let hang = true;
+    let slow = true;
     const store = toSdkTaskStore(
       {
         load: (k) => inner.load(k),
         list: (q) => inner.list(q),
-        save: (r) => (hang ? ((hang = false), new Promise<void>(() => {})) : inner.save(r)),
+        save: async (r) => {
+          if (slow) {
+            slow = false;
+            await new Promise((res) => setTimeout(res, 150));
+          }
+          await inner.save(r);
+        },
       },
-      { timeoutMs: 20 },
+      { timeoutMs: 30 },
     );
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const first = store.save(sdkTask("t1"), callContext());
-    const second = store.save(sdkTask("t1", { timestamp: at(7) }), callContext());
     await expect(first).rejects.toThrow("task store unavailable");
-    await second;
-    expect((await store.load("t1", callContext()))!.status!.timestamp).toBe(at(7));
+    // Queued behind the abandoned save: its caller does not wait for ever either.
+    await expect(store.save(sdkTask("t1", { state: TaskState.TASK_STATE_COMPLETED, timestamp: at(7) }), callContext())).rejects.toThrow("task store unavailable");
+    await new Promise((res) => setTimeout(res, 250));
+    expect((await store.load("t1", callContext()))!.status!.state).toBe(TaskState.TASK_STATE_COMPLETED);
+    errors.mockRestore();
+  });
+
+  it("a save the store never answers holds back only its own task", async () => {
+    const inner = new InMemoryTaskStore();
+    const store = toSdkTaskStore(
+      { load: (k) => inner.load(k), list: (q) => inner.list(q), save: (r) => (r.id === "stuck" ? new Promise<void>(() => {}) : inner.save(r)) },
+      { timeoutMs: 20 },
+    );
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(store.save(sdkTask("stuck"), callContext())).rejects.toThrow("task store unavailable");
+    await store.save(sdkTask("other"), callContext());
+    expect(await store.load("other", callContext())).toBeDefined();
+    errors.mockRestore();
+  });
+
+  it("does not let a late unfinished save reopen a task it saved as finished", async () => {
+    const store = toSdkTaskStore(new InMemoryTaskStore());
+    await store.save(sdkTask("t1", { state: TaskState.TASK_STATE_FAILED }), callContext());
+    await store.save(sdkTask("t1", { state: TaskState.TASK_STATE_INPUT_REQUIRED, timestamp: at(9) }), callContext());
+    expect((await store.load("t1", callContext()))!.status!.state).toBe(TaskState.TASK_STATE_FAILED);
+    // Another caller's task of the same id is another task.
+    await store.save(sdkTask("t1"), callContext("bob"));
+    expect((await store.load("t1", callContext("bob")))!.status!.state).toBe(TaskState.TASK_STATE_WORKING);
+  });
+
+  it("a finished save the store refused does not count", async () => {
+    const inner = new InMemoryTaskStore();
+    const store = toSdkTaskStore({
+      load: (k) => inner.load(k),
+      list: (q) => inner.list(q),
+      save: async (r) => {
+        if (r.state === "failed") throw new Error("down");
+        await inner.save(r);
+      },
+    });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(store.save(sdkTask("t1", { state: TaskState.TASK_STATE_FAILED }), callContext())).rejects.toThrow();
+    await store.save(sdkTask("t1"), callContext());
+    expect(await store.load("t1", callContext())).toBeDefined();
     errors.mockRestore();
   });
 

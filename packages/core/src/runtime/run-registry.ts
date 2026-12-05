@@ -2035,26 +2035,36 @@ export class RunRegistry {
    * - `live`: this registry runs it (also: it was just reattached);
    * - `ended`: its run ended here, so the store is only behind;
    * - `unknown`: its record has a state core does not know;
-   * - `orphan`: nothing runs it and nothing will. An unfinished record was swept as at start-up.
+   * - `orphan`: nothing runs it and nothing will. An unfinished record was swept as at start-up. `reason` says why, for the
+   *   stored task.
    *
    * Concurrent calls for a task share one recovery. Assumes this process is the only one running tasks of these stores.
    */
-  async recoverOrphan(taskId: string, options: Pick<SweepOptions, "endTask"> = {}): Promise<"live" | "ended" | "unknown" | "orphan"> {
+  async recoverOrphan(
+    taskId: string,
+    options: Pick<SweepOptions, "endTask"> = {},
+  ): Promise<{ status: "live" | "ended" | "unknown" } | { status: "orphan"; reason: string }> {
     // First: a reattach in flight has a handle before its interactions are back in front of it.
     await this.recovering.get(taskId);
     const here = (): "live" | "ended" | undefined =>
       this.handles.has(taskId) ? "live" : this.endedHere.has(taskId) ? "ended" : undefined;
     const known = here();
-    if (known) return known;
+    if (known) return { status: known };
     await this.chains.get(taskId);
     const record = await this.records.getRun(taskId);
     const meanwhile = here();
-    if (meanwhile && !this.recovering.has(taskId)) return meanwhile;
-    if (record && classifyState(record.state) === "unknown") return "unknown";
+    if (meanwhile && !this.recovering.has(taskId)) return { status: meanwhile };
+    if (record && classifyState(record.state) === "unknown") return { status: "unknown" };
     if (record && classifyState(record.state) !== "terminal") {
       await this.once(taskId, async () => void (await this.sweepRecords([record], options)));
     }
-    return here() === "live" ? "live" : "orphan";
+    if (here() === "live") return { status: "live" };
+    const reason = !record
+      ? "the task was interrupted: nothing is running it"
+      : classifyState(record.state) === "terminal"
+        ? `the run ended (${record.state}) but the task's final state was not saved`
+        : "server restarted";
+    return { status: "orphan", reason };
   }
 
   private once(taskId: string, recover: () => Promise<void>): Promise<void> {
