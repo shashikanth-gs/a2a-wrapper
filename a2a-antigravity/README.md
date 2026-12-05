@@ -85,14 +85,14 @@ a2a-antigravity setup
 # Run the bundled example agent
 export GEMINI_API_KEY=...
 export WORKSPACE_DIR=/path/to/your/repo
-a2a-antigravity --config agents/example/config.json
+a2a-antigravity --config "$(npm root -g)/a2a-antigravity/agents/example/config.json"
 ```
 
 Or run without installing globally:
 
 ```bash
 npx a2a-antigravity setup
-GEMINI_API_KEY=... WORKSPACE_DIR=/path/to/repo npx a2a-antigravity --config agents/example/config.json
+GEMINI_API_KEY=... WORKSPACE_DIR=/path/to/repo npx a2a-antigravity --workspace /path/to/repo   # or --config ./config.json
 ```
 
 The agent card is available at
@@ -308,6 +308,7 @@ a bound context stays open for its next message.
 - Resume works only when you embed the wrapper and pass your own persistent `runStore` (an implementation of core's
   `RunStore` interface), and only while the context's binding has not expired (see the `session` settings):
 
+  <!-- snippet-prelude: declare const MyPersistentRunStore: new () => NonNullable<NonNullable<Parameters<typeof import("a2a-antigravity").createA2AServer>[1]>["runStore"]>; -->
   ```typescript
   import { createA2AServer, resolveConfig } from "a2a-antigravity";
 
@@ -471,8 +472,10 @@ but enables Antigravity shell command execution with:
 
 ```json
 {
-  "policies": {
-    "mode": "allowAll"
+  "antigravity": {
+    "policies": {
+      "mode": "allowAll"
+    }
   }
 }
 ```

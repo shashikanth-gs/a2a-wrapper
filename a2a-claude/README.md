@@ -46,7 +46,8 @@ The CLI is also runnable directly:
 ```bash
 npm install -g a2a-claude
 export ANTHROPIC_API_KEY=sk-ant-... WORKSPACE_DIR=/path/to/your/repo
-a2a-claude --config agents/example/config.json
+# the example config ships inside the package
+a2a-claude --config "$(npm root -g)/a2a-claude/agents/example/config.json"
 ```
 
 ## Release Channels
@@ -468,6 +469,7 @@ Messages that carry the same `contextId` continue the same Claude session. The C
 - Resume works only when you embed the wrapper and pass your own persistent `runStore` (an implementation of core's
   `RunStore` interface), and only while the context's binding has not expired (see the `session` settings):
 
+  <!-- snippet-prelude: declare const MyPersistentRunStore: new () => NonNullable<NonNullable<Parameters<typeof import("a2a-claude").createA2AServer>[1]>["runStore"]>; -->
   ```typescript
   import { createA2AServer, resolveConfig } from 'a2a-claude';
 
@@ -592,6 +594,7 @@ route permission requests and Claude's `AskUserQuestion` tool through the A2A cl
 
 `a2a-claude` is built on `@a2a-wrapper/core`'s provider contract and no longer depends on `@a2a-js/sdk` (only core does).
 
+<!-- snippet-prelude: declare const runStore: NonNullable<NonNullable<Parameters<typeof import("a2a-claude").createA2AServer>[1]>["runStore"]>; declare const eventTransport: NonNullable<NonNullable<Parameters<typeof import("a2a-claude").createA2AServer>[1]>["eventTransport"]>; -->
 ```typescript
 import { createA2AServer, resolveConfig } from 'a2a-claude';
 const handle = await createA2AServer(resolveConfig('agent.json'), { runStore, eventTransport });
@@ -658,8 +661,11 @@ Copy a directory to create your own agent: `cp -r agents/example agents/my-agent
 
 MCP configuration is baked at SDK construction time — all servers must be declared in `config.json` before the agent starts. Only `stdio` and Streamable `http` transports are supported (SSE-only servers are rejected at startup).
 
+With the default `permissionMode` and nobody to ask, an MCP tool call is denied unless it is allowed. `claude.allowedTools` allows it: `mcp__<server>` covers every tool of that server, `mcp__<server>__<tool>` one tool. The example below allows every tool of each server, writes included; for read-only use, list the individual read tools instead.
+
 ```json
 {
+  "claude": { "allowedTools": ["mcp__filesystem", "mcp__linear"] },
   "mcp": {
     "filesystem": {
       "type": "stdio",

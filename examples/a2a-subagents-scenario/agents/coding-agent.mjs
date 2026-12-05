@@ -113,16 +113,13 @@ function handleJsonRpc(body) {
 
   const taskId = `coding-task-${Date.now()}`;
 
-  // Extract the user message text from the A2A message/send payload.
+  // a2a-mcp-skillmap sends the called skill and the tool arguments as a data
+  // part: { kind: "data", data: { skillId, args } }. Plain A2A callers send text.
   const parts = req.params?.message?.parts ?? [];
-  const textPart = parts.find((p) => p.kind === "text" || p.type === "text");
-  const messageText = textPart?.text ?? JSON.stringify(req.params);
-
-  // Determine which skill was invoked from the method or params.
-  // a2a-mcp-skillmap routes calls to the agent's JSON-RPC endpoint;
-  // the skill is encoded in the message or can be inferred from context.
-  const skillHint = (req.params?.metadata?.skillId ?? req.method ?? "explain").toLowerCase();
-  const skillId = skillHint.includes("review") ? "review" : "explain";
+  const call = parts.find((p) => p.kind === "data" && p.data?.skillId)?.data;
+  const textPart = parts.find((p) => p.kind === "text");
+  const messageText = call?.args?.message ?? textPart?.text ?? "";
+  const skillId = call?.skillId ?? "explain";
 
   const artifact = handleSkill(skillId, messageText);
 

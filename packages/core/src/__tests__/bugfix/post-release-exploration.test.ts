@@ -150,10 +150,11 @@ describe("Test 1d — README messageId: all JSON-RPC example payloads include me
     ).toBeGreaterThan(0);
 
     for (const { file, parsed } of payloads) {
+      // messageId belongs to the A2A message, not to the JSON-RPC envelope.
       expect(
         parsed,
         `JSON-RPC payload in ${file} is missing messageId`,
-      ).toHaveProperty("messageId");
+      ).toHaveProperty("params.message.messageId");
     }
   });
 
@@ -170,10 +171,11 @@ describe("Test 1d — README messageId: all JSON-RPC example payloads include me
     ).toBeGreaterThan(0);
 
     for (const { file, parsed } of payloads) {
+      // messageId belongs to the A2A message, not to the JSON-RPC envelope.
       expect(
         parsed,
         `JSON-RPC payload in ${file} is missing messageId`,
-      ).toHaveProperty("messageId");
+      ).toHaveProperty("params.message.messageId");
     }
   });
 });

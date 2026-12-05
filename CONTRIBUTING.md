@@ -67,6 +67,10 @@ npx turbo run typecheck
 npx turbo run clean
 ```
 
+### Examples and documentation snippets
+
+After a build, `npm run check:examples` (also run in CI) validates every example agent config and the code blocks in the READMEs and docs. A TypeScript block that relies on names it does not define declares them in an HTML comment right above it (`<!-- snippet-prelude: ... -->`). Output samples with elisions go in `jsonc` blocks.
+
 Turborepo caches build outputs — unchanged packages are skipped on subsequent runs.
 
 ## Working on a Specific Package

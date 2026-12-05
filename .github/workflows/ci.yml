@@ -38,6 +38,9 @@ jobs:
       - name: Build, typecheck, and test
         run: npx turbo run build typecheck test
 
+      - name: Check examples, samples and documentation snippets
+        run: npm run check:examples
+
   antigravity-python-smoke:
     name: Antigravity Python Setup Smoke
     runs-on: ubuntu-latest

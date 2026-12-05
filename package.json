@@ -11,6 +11,7 @@
     "build": "turbo run build",
     "test": "turbo run test",
     "typecheck": "turbo run typecheck",
+    "check:examples": "node --test scripts/check-examples/examples.test.mjs",
     "clean": "turbo run clean",
     "changeset": "changeset",
     "version-packages": "changeset version",

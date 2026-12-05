@@ -33,7 +33,8 @@ npm install -g a2a-codex
 
 export OPENAI_API_KEY=sk-...
 export WORKSPACE_DIR=/path/to/your/repo
-a2a-codex --config agents/example/config.json
+# the example config ships inside the package
+a2a-codex --config "$(npm root -g)/a2a-codex/agents/example/config.json"
 ```
 
 **Option B — ChatGPT subscription (no API key needed):**
@@ -42,8 +43,8 @@ If you have a ChatGPT Plus or Pro subscription and have already run `codex login
 
 ```bash
 export WORKSPACE_DIR=/path/to/your/repo
-export CODEX_MODEL=<a model from `codex debug models`>   # optional
-a2a-codex --config agents/example/config.json
+export CODEX_MODEL="a-model-id"   # optional; list them with: codex debug models
+a2a-codex --config "$(npm root -g)/a2a-codex/agents/example/config.json"
 ```
 
 The agent card is available at `http://localhost:3020/.well-known/agent-card.json`.
@@ -325,6 +326,7 @@ A thread Codex no longer has (`codex exec resume` answers `no rollout found for 
 - Resume works only when you embed the wrapper and pass your own persistent `runStore` (an implementation of core's
   `RunStore` interface), and only while the context's binding has not expired (see the `session` settings):
 
+  <!-- snippet-prelude: declare const MyPersistentRunStore: new () => NonNullable<NonNullable<Parameters<typeof import("a2a-codex").createA2AServer>[1]>["runStore"]>; -->
   ```typescript
   import { createA2AServer, resolveConfig } from "a2a-codex";
 
@@ -461,6 +463,7 @@ process.on("SIGTERM", () => handle.shutdown());
 
 `createA2AServer(config, options?)` takes `{ runStore?, eventTransport? }` and returns `{ provider, registry, server, app, shutdown }`: `provider` is the `CodexProvider` (a `ProviderExecutor` of `@a2a-wrapper/core`), `registry` core's run runtime.
 
+<!-- snippet-prelude: declare const handle: Awaited<ReturnType<typeof import("a2a-codex").createA2AServer>>; -->
 ```typescript
 // Build a context summary of the repository
 const summary = await handle.provider.buildContext();

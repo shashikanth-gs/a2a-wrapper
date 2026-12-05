@@ -224,9 +224,12 @@ async function main() {
   console.log(BOLD("Step 3: Spawn a2a-mcp-skillmap bridge via npx"));
   console.log(`  ${INFO} command: ${bootstrapResult.descriptor.command} ${bootstrapResult.descriptor.args.join(" ")}`);
 
+  // On Windows `npx` is a .cmd file, which `spawn` only runs through cmd.exe.
+  const { command, args } = bootstrapResult.descriptor;
+  const win = process.platform === "win32";
   const bridge = spawn(
-    bootstrapResult.descriptor.command,
-    bootstrapResult.descriptor.args,
+    win ? "cmd.exe" : command,
+    win ? ["/d", "/s", "/c", command, ...args] : args,
     { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env } },
   );
 
@@ -332,6 +335,11 @@ async function main() {
     const content = callResp.result?.content ?? [];
     const hasText = content.some((c) => c.type === "text" && c.text?.length > 0);
     assert(hasText, `${toolName} response contains text content`);
+    const skill = toolName.split("__")[1];
+    assert(
+      content.some((c) => c.text?.includes(`/ ${skill}]`) && c.text.includes(sub.toolInput.message)),
+      `${toolName} reached the ${skill} skill with the tool input`,
+    );
 
     if (hasText) {
       const preview = content.find((c) => c.type === "text")?.text?.slice(0, 100) ?? "";

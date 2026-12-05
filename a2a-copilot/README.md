@@ -115,14 +115,15 @@ LangGraph / ADK / Microsoft Agent Framework
 # Install globally
 npm install -g a2a-copilot
 
-# Run the bundled example agent
-a2a-copilot --config agents/example/config.json
+# Run the bundled example agent (it ships inside the package)
+a2a-copilot --config "$(npm root -g)/a2a-copilot/agents/example/config.json"
 ```
 
 Or run without installing:
 
 ```bash
-npx a2a-copilot --config agents/example/config.json
+# with your own config file
+npx a2a-copilot --config ./config.json
 ```
 
 > **⚠️ Authentication required:** You must set a `GITHUB_TOKEN` environment variable **or** run `gh auth login` before starting the server. Without valid GitHub credentials the server will fail with an auth error. You also need a GitHub account with Copilot access.
@@ -350,6 +351,7 @@ and runs the same turn on a fresh session.
 - Resume works only when you embed the wrapper and pass your own persistent `runStore` (an implementation of core's
   `RunStore` interface), and only while the context's binding has not expired (see the `session` settings):
 
+  <!-- snippet-prelude: declare const MyPersistentRunStore: new () => NonNullable<NonNullable<Parameters<typeof import("a2a-copilot").createA2AServer>[1]>["runStore"]>; -->
   ```typescript
   import { createA2AServer, resolveConfig } from 'a2a-copilot';
 
@@ -804,7 +806,7 @@ Add `trackUsage: true` to your `features` block:
 
 Every successfully completed task includes a `UsageTelemetryData` object under `metadata["x-usage"]` on the final status event — regardless of `trackUsage`. This gives you per-task totals with zero config.
 
-```json
+```jsonc
 {
   "kind": "status-update",
   "final": true,
@@ -896,8 +898,8 @@ Field names align with [OpenTelemetry Generative AI Semantic Conventions](https:
 ## Docker
 
 ```bash
-# Build
-docker build -t a2a-copilot:latest .
+# Build (from the monorepo root)
+docker build -f a2a-copilot/Dockerfile -t a2a-copilot:latest .
 
 # Run with a config file
 docker run -p 3000:3000 \
@@ -945,9 +947,10 @@ Example JSON-RPC request (`message/send`, v0.3-shaped — still accepted and aut
   "jsonrpc": "2.0",
   "id": 1,
   "method": "message/send",
-  "messageId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
   "params": {
     "message": {
+      "kind": "message",
+      "messageId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
       "role": "user",
       "parts": [{ "kind": "text", "text": "Hello, agent!" }]
     }
@@ -962,7 +965,8 @@ Streaming uses SSE for real-time status updates and artifact chunks. Set `--stre
 For debugging or sharing a single CLI instance across multiple agents:
 
 ```bash
-# Start CLI in headless mode
+# Start CLI in headless mode. Its protocol version must be one this release's
+# Copilot SDK supports, or the wrapper stops with "SDK protocol version mismatch".
 copilot --headless --port 4321
 
 # Point the wrapper at it

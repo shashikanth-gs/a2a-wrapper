@@ -104,14 +104,15 @@ npm install -g a2a-opencode
 # Start OpenCode server (required — runs on port 4096 by default)
 opencode serve
 
-# In a separate terminal, run the bundled example agent
-a2a-opencode --config agents/example/config.json
+# In a separate terminal, run the bundled example agent (it ships inside the package)
+a2a-opencode --config "$(npm root -g)/a2a-opencode/agents/example/config.json"
 ```
 
 Or run without installing:
 
 ```bash
-npx a2a-opencode --config agents/example/config.json
+# with your own config file
+npx a2a-opencode --config ./config.json
 ```
 
 > **Prerequisites:** [OpenCode](https://opencode.ai) 1.x or 2.x installed and running (`opencode serve`). The wrapper connects to it on `http://localhost:4096` by default. OpenCode 2.x also needs its server password — see [OpenCode 1.x and 2.x](#opencode-1x-and-2x).
@@ -265,6 +266,7 @@ a2a-opencode [options]
 
 ### Programmatic API
 
+<!-- snippet-prelude: declare const runStore: NonNullable<NonNullable<Parameters<typeof import("a2a-opencode").createA2AServer>[1]>["runStore"]>; declare const eventTransport: NonNullable<NonNullable<Parameters<typeof import("a2a-opencode").createA2AServer>[1]>["eventTransport"]>; -->
 ```typescript
 import { createA2AServer, resolveConfig } from 'a2a-opencode';
 
@@ -374,6 +376,7 @@ on a fresh session.
 - Resume works only when you embed the wrapper and pass your own persistent `runStore` (an implementation of core's
   `RunStore` interface), and only while the context's binding has not expired (see the `session` settings):
 
+  <!-- snippet-prelude: declare const MyPersistentRunStore: new () => NonNullable<NonNullable<Parameters<typeof import("a2a-opencode").createA2AServer>[1]>["runStore"]>; -->
   ```typescript
   import { createA2AServer, resolveConfig } from 'a2a-opencode';
 
@@ -801,8 +804,8 @@ For Kafka, Redis, or database sinks, use the programmatic API. See the [`@a2a-wr
 ## Docker
 
 ```bash
-# Build
-docker build -t a2a-opencode:latest .
+# Build (from the monorepo root)
+docker build -f a2a-opencode/Dockerfile -t a2a-opencode:latest .
 
 # Run (OpenCode must be accessible from within the container)
 docker run -p 3000:3000 \
@@ -847,9 +850,10 @@ Example JSON-RPC request (`message/send`, v0.3-shaped — still accepted and aut
   "jsonrpc": "2.0",
   "id": 1,
   "method": "message/send",
-  "messageId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
   "params": {
     "message": {
+      "kind": "message",
+      "messageId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
       "role": "user",
       "parts": [{ "kind": "text", "text": "Hello, agent!" }]
     }
@@ -866,8 +870,9 @@ A full Postman collection covering all endpoints is included at [`docs/A2A-OpenC
 ## Context Building
 
 ```bash
-# Trigger the LLM to discover available data and write context.md
-curl -X POST http://localhost:3000/context/build
+# Trigger the LLM to discover available data and write context.md.
+# The body is optional only when opencode.contextPrompt is set in the config.
+curl -X POST http://localhost:3000/context/build   -H 'content-type: application/json'   -d '{"prompt": "List the files in this project and summarize what each does."}'
 
 # Read the built context
 curl http://localhost:3000/context
