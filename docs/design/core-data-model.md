@@ -1565,6 +1565,33 @@ now FAILS the task instead of completing it with an empty answer). The response 
    silently starts another session (`codex exec resume <name>`); a provider must validate the ref's shape or the started id itself. Core
    cannot help (it cannot see the id the backend picked), so this stays a wrapper duty, now written down.
 
+### 3.20 Antigravity on the contract (#111)
+
+`a2a-antigravity` is the last wrapper on the contract. No package outside core depends on `@a2a-js/sdk`, so the guard test has no
+allowlist any more. The provider implements `run`, `abort`, `abortOrphan`, `probeSession` and `release` over the Python bridge.
+Nothing was added to core. Parity is proved by 20 scripted-bridge scenarios recorded through the old executor and the real request
+handler (`a2a-antigravity/src/__tests__/golden/`); the differences are listed in `golden-parity.test.ts`.
+
+- **Resume.** The SDK takes `conversation_id` with `session_continuation_mode=RESUME` and a `save_dir`. The bridge protocol went to
+  version 2: `open_session` carries the conversation to resume, and a `conversation` event announces the id of a session, which the
+  SDK assigns only during the first message. The provider binds it before the first output. Checked with the real 0.1.24 SDK (wrong
+  key): a conversation is created on disk, resumed by id in a new process, and an unknown one is refused with `... not found ...
+  (cannot resume)`, which is `session-not-found`. A ref that does not match the SDK's id shape is never handed to it; a resume that
+  reports another id is halted and is `session-not-found`. Without `antigravity.saveDir` a conversation does not outlive the Python
+  process.
+- **Usage is per turn.** Read from the SDK source (not measured against a model): `ChatResponse.usage_metadata` is
+  `last_turn_usage`, the connection's cumulative usage minus the usage at the start of the turn. So usage is a call record, not a
+  cumulative reading.
+- **Abort.** The SDK's halt request through the bridge; confirmed when the run ends, `discard` if it does not within 5.5 s. The old
+  double `canceled` and the queued turn that ran after a cancel are gone with the wrapper's own queue.
+- **No steer, no `ask`.** The SDK has `ask_user` and question hooks, but the bridge wires neither, and wiring them would be new
+  behaviour that cannot be verified without a model. Cancel-and-rerun was not used to imitate steering. Core queues and says so.
+- **Spec problems found.** (1) The session id may exist only after the first message, so `session-not-found` and `bind` happen inside
+  the run, and the wrapper has to hold back its own lifecycle events until the id is confirmed. (2) `probeSession` has no cheap honest
+  answer for a store whose layout the SDK does not document; `unknown` covers it. (3) A provider cannot say "the backend canceled
+  this turn": only `fail` exists, so an unrequested cancel is a failure. (4) As for Codex, `RunObservability` does not say whether
+  the lifecycle is already closed.
+
 ## 4. A2A mapping and the run model (core internal)
 
 The SDK calls `execute()` per request and tears the bus down when it returns, except at `input-required` and
@@ -1634,7 +1661,7 @@ assumption: a message metadata entry under that URI whose value is the string, o
 | Copilot | `onPermissionRequest` or pending-RPC to `ask`; `mode: immediate` to `steer` (read the `delivery` event for the outcome); `session.abort()` to `abort` | stop using `approveAll`; wire `ask_user`/elicitation; pass `handle` (requestId) and implement `reattach` via `continuePendingWork` |
 | Codex (done, 3.19) | exec SDK: abort + `resumeThread` only | `run.bind` of the `thread.started` id and `resumeThread` on the next turn (#100); `session-not-found` for `no rollout found`; rollout-file `probeSession`; no `steer` and no `ask` (core queues and says so); per-turn usage as `recordCall`; to get permissions and steering the provider would have to move to `codex app-server` (experimental: `requestApproval` to `ask`, `turn/steer` to `steer`) |
 | OpenCode | `permission.asked` / `question.asked` / `form.created` to `ask`; v2 `delivery` to `steer`; `interrupt` to `abort` | stop auto-replying `always`; v1/v2 split behind one handler; `handle` plus re-list for `reattach`; note a reject cancels every pending permission in that session |
-| Antigravity | SDK has `ask_user` and hooks; abort via `halt_request` | bridge work: expose `ask_user` and an interaction hook; `steer` as cancel + re-run on the same session; fix queued-turn-after-cancel and double `canceled`; persist `conversation_id` via `bind` |
+| Antigravity (done, 3.20) | abort via `halt_request`; resume by `conversation_id`; SDK has `ask_user` and hooks | done: bridge protocol 2, `bind` and resume, per-turn usage; not done: `ask_user`, question hooks, native steer (core queues) |
 
 ## 6. What this changes versus the first design doc
 
