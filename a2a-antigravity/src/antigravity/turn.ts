@@ -43,6 +43,9 @@ const log = logger.child("turn");
 /** How long `abort` (and a prompt timeout) waits for the bridge to end the turn after the halt request. */
 export const ABORT_WAIT_MS = 5_000;
 
+/** Extra time after {@link ABORT_WAIT_MS} before a turn the bridge did not stop is abandoned. */
+const ABANDON_GRACE_MS = 500;
+
 /** The error code for a failure, so a caller can tell a credential problem or a rate limit from a crash. `bridgeCode` is the bridge's (`AUTH_ERROR`, ...). */
 export function failureCode(bridgeCode: string | undefined, message: string): NonNullable<CoreError["code"]> {
   if (bridgeCode === "AUTH_ERROR") return "auth";
@@ -76,6 +79,10 @@ export class AntigravityTurn {
   private readonly finished: Promise<void>;
   private markFinished!: () => void;
   private cancelRequested = false;
+  /** Rejects when a halt request was not followed by the end of the run: the turn stops waiting for the bridge. */
+  private readonly abandoned: Promise<never>;
+  private abandon!: (error: Error) => void;
+  private abandonTimer: ReturnType<typeof setTimeout> | undefined;
   private timedOut = false;
   /** The resumed conversation is not the one that was asked for. */
   private lost = false;
@@ -97,6 +104,10 @@ export class AntigravityTurn {
     this.finished = new Promise<void>((resolve) => {
       this.markFinished = resolve;
     });
+    this.abandoned = new Promise<never>((_, reject) => {
+      this.abandon = reject;
+    });
+    this.abandoned.catch(() => undefined);
     // A turn on a conversation core already has bound keeps its session open, whatever happens to the turn.
     if (opts.resumeRef) this.keepSession = true;
     // A cancel or an interrupt aborts the run's signal: that halts the SDK turn.
@@ -109,6 +120,9 @@ export class AntigravityTurn {
   private requestCancel(): void {
     if (this.cancelRequested) return;
     this.cancelRequested = true;
+    // The halt request ends the run (a `canceled` event) in the normal case; a bridge that does not must not hold the context.
+    this.abandonTimer = setTimeout(() => this.abandon(new Error("Antigravity did not stop the turn")), ABORT_WAIT_MS + ABANDON_GRACE_MS);
+    this.abandonTimer.unref?.();
     this.opts.bridge.cancel(this.request.taskId).catch((e: unknown) => {
       log.warn("Cancel request to the bridge failed", { taskId: this.request.taskId, error: e instanceof Error ? e.message : String(e) });
     });
@@ -141,7 +155,6 @@ export class AntigravityTurn {
     let chunkStarted = false;
     let usageRecorded = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let hardStop: ReturnType<typeof setTimeout> | undefined;
 
     /** The lifecycle bookend `agent_started`, published before the first output (and only once the conversation is confirmed). */
     const ensureStarted = async (): Promise<void> => {
@@ -194,18 +207,12 @@ export class AntigravityTurn {
       const timeoutMs = cfg.timeouts.prompt ?? 600_000;
       const runPromise = this.opts.bridge.run(this.opts.sessionId, req.taskId, prompt, onEvent);
       runPromise.catch(() => undefined); // its outcome is read below; a late rejection after the turn ended is not unhandled
-      const timeout = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
-          this.timedOut = true;
-          this.requestCancel();
-          // The halt request ends the run (a `canceled` event) in the normal case; if the bridge does not answer, stop waiting.
-          hardStop = setTimeout(() => reject(new Error(`Prompt timeout after ${timeoutMs}ms`)), ABORT_WAIT_MS);
-          hardStop.unref?.();
-        }, timeoutMs);
-        timer.unref?.();
-      });
-      timeout.catch(() => undefined);
-      const terminal = await Promise.race([runPromise, timeout]);
+      timer = setTimeout(() => {
+        this.timedOut = true;
+        this.requestCancel();
+      }, timeoutMs);
+      timer.unref?.();
+      const terminal = await Promise.race([runPromise, this.abandoned]);
 
       if (run.signal.aborted) {
         // Core already published `canceled` (or the interrupt continues with the next turn).
@@ -273,18 +280,21 @@ export class AntigravityTurn {
         run.fail({ message: `Antigravity has no conversation ${this.opts.resumeRef ?? ""}`.trim(), code: SESSION_NOT_FOUND });
         return;
       }
-      const message = sanitizeMessage(err instanceof Error ? err.message : String(err));
+      const message = sanitizeMessage(
+        this.timedOut ? `Prompt timeout after ${cfg.timeouts.prompt ?? 600_000}ms` : err instanceof Error ? err.message : String(err),
+      );
       log.error("Task execution failed", { taskId: req.taskId, error: message });
-      const timeoutError = this.timedOut && /^Prompt timeout/.test(message);
+      // Gave up waiting for the halt: the session may still be generating.
+      if (this.timedOut) this.discardSession = true;
       if (!this.lifecycleClosed) {
         await ensureStarted().catch(() => {});
         await obs.error(message).catch(() => {});
       }
-      run.fail({ message, code: timeoutError ? "timeout" : failureCode(undefined, message) });
+      run.fail({ message, code: this.timedOut ? "timeout" : failureCode(undefined, message) });
     } finally {
       this.done = true;
       if (timer) clearTimeout(timer);
-      if (hardStop) clearTimeout(hardStop);
+      if (this.abandonTimer) clearTimeout(this.abandonTimer);
       this.markFinished();
     }
   }
@@ -337,6 +347,7 @@ export class AntigravityTurn {
     ]);
     if (timer) clearTimeout(timer);
     // A turn that did not end after the halt request leaves a session that may still be generating: do not reuse it.
+    if (!ended) this.discardSession = true;
     return { stopped: ended ? "confirmed" : "unconfirmed", session: ended ? "reusable" : "discard" };
   }
 }

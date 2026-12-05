@@ -153,6 +153,22 @@ describe("cancel", () => {
     await live.done;
   }, 15_000);
 
+  it("a bridge that ignores the halt request does not hold the context: the turn is abandoned and its session closed", async () => {
+    const { server, bridge } = serve(ctx.config, ["manual", turn(C1, "next")]);
+    bridge.honourCancel = false;
+    const live = server.startStream({ text: "go", contextId: "ctx-h" });
+    await until(() => bridge.calls.length === 1);
+    bridge.calls[0].live!.pushAll(conversation(C1));
+    await server.cancel(taskIdOf(live.events));
+    await live.done;
+
+    const { summary } = await streamText(server, "again", "ctx-h");
+
+    expect(states(summary)).toContain("completed");
+    await until(() => bridge.closed.includes(bridge.calls[0].sessionId), 10_000);
+    expect(bridge.calls[1].sessionId).not.toBe(bridge.calls[0].sessionId);
+  }, 20_000);
+
   it("abort() of a task with no live turn is confirmed", async () => {
     const { provider } = serve(ctx.config, []);
     await expect(provider.abort({ runId: "r", turnId: "t", taskId: "none", contextId: "c" }, "interrupt")).resolves.toEqual({

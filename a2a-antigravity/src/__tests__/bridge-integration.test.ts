@@ -185,6 +185,23 @@ describe.skipIf(!python)("real bridge subprocess, fake SDK", { timeout: 30_000 }
     expect(await answer(server, "anything", "ctx-1")).toBe("survived");
   });
 
+  it("a cancel read right behind its run still ends the run with `canceled`", async () => {
+    const proc = spawn(python!, [resolveBridgePath()], { stdio: ["pipe", "pipe", "pipe"], env: process.env });
+    const lines: any[] = [];
+    createInterface({ input: proc.stdout }).on("line", (l) => lines.push(JSON.parse(l)));
+    const request = (id: string, command: string, extra: object = {}) => `${JSON.stringify({ protocolVersion: 2, id, command, ...extra })}
+`;
+    try {
+      proc.stdin.write(request("o", "open_session", { sessionId: "s", config: {} }));
+      await until(() => lines.some((l) => l.requestId === "o"), 10_000);
+      proc.stdin.write(request("r", "run", { taskId: "t", sessionId: "s", prompt: "slow" }) + request("c", "cancel", { taskId: "t" }));
+      await until(() => lines.some((l) => l.kind === "canceled" && l.taskId === "t"), 10_000);
+    } finally {
+      proc.stdin.end();
+    }
+    await new Promise((r) => proc.once("close", r));
+  });
+
   it("bridge.py answers malformed input and a wrong protocol version, and keeps serving", async () => {
     const proc = spawn(python!, [resolveBridgePath()], { stdio: ["pipe", "pipe", "pipe"], env: process.env });
     const lines: any[] = [];

@@ -67,8 +67,8 @@ export class AntigravityProvider implements ProviderExecutor {
   private bridge: BridgeLike | null = null;
   /** taskId to the turn running for it (abort). */
   private readonly turns = new Map<string, AntigravityTurn>();
-  /** Conversation id to the open bridge session of a bound conversation. */
-  private readonly live = new Map<string, string>();
+  /** contextId to the open bridge session of its bound conversation. */
+  private readonly live = new Map<string, { ref: string; sessionId: string }>();
   private initializing: Promise<void> | null = null;
   private initialized = false;
   /** Optional custom event transport supplied via programmatic API. */
@@ -206,7 +206,7 @@ export class AntigravityProvider implements ProviderExecutor {
       await turn.run();
     } finally {
       if (this.turns.get(req.taskId) === turn) this.turns.delete(req.taskId);
-      this.settleSession(turn, sessionId, resumeRef);
+      this.settleSession(req.contextId, turn, sessionId, resumeRef);
     }
   }
 
@@ -228,12 +228,12 @@ export class AntigravityProvider implements ProviderExecutor {
           run.fail({ message: "Antigravity has no such conversation", code: SESSION_NOT_FOUND });
           return "failed";
         }
-        const liveId = this.live.get(ref);
-        if (liveId && bridge.hasSession(liveId)) {
+        const open = this.live.get(req.contextId);
+        if (open && open.ref === ref && bridge.hasSession(open.sessionId)) {
           log.info("Reusing Antigravity session", { contextId: req.contextId });
-          return { sessionId: liveId, resumeRef: ref, live: true };
+          return { sessionId: open.sessionId, resumeRef: ref, live: true };
         }
-        this.live.delete(ref);
+        this.dropContext(req.contextId);
         const sessionId = `ag-${randomUUID()}`;
         log.info("Resuming Antigravity conversation", { contextId: req.contextId });
         await bridge.openSession(sessionId, { conversationId: ref });
@@ -256,14 +256,28 @@ export class AntigravityProvider implements ProviderExecutor {
   }
 
   /** After a turn: keep the session open for the context's next message, or close it (nothing is bound to it). */
-  private settleSession(turn: AntigravityTurn, sessionId: string, resumeRef: string | undefined): void {
-    const id = turn.conversationId ?? resumeRef;
-    if (id && turn.keepSession && !turn.discardSession) {
-      this.live.set(id, sessionId);
+  private settleSession(contextId: string, turn: AntigravityTurn, sessionId: string, resumeRef: string | undefined): void {
+    const ref = turn.conversationId ?? resumeRef;
+    const open = this.live.get(contextId);
+    if (ref && turn.keepSession && !turn.discardSession) {
+      if (open && open.sessionId !== sessionId) this.closeQuietly(open.sessionId);
+      this.live.set(contextId, { ref, sessionId });
       return;
     }
-    if (resumeRef && this.live.get(resumeRef) === sessionId) this.live.delete(resumeRef);
+    if (open?.sessionId === sessionId) this.live.delete(contextId);
     this.closeQuietly(sessionId);
+  }
+
+  private dropContext(contextId: string): void {
+    const open = this.live.get(contextId);
+    if (!open) return;
+    this.live.delete(contextId);
+    this.closeQuietly(open.sessionId);
+  }
+
+  /** Is this conversation open in a session of the current bridge? */
+  private isOpen(ref: string): boolean {
+    return [...this.live.values()].some((open) => open.ref === ref && this.bridge?.hasSession(open.sessionId));
   }
 
   private closeQuietly(sessionId: string): void {
@@ -314,18 +328,19 @@ export class AntigravityProvider implements ProviderExecutor {
   async abortOrphan(info: OrphanInfo): Promise<AbortOutcome> {
     await this.bridge?.cancel(info.taskId).catch(() => {});
     const ref = info.session?.ref;
-    const resumable = Boolean(this.config.antigravity.saveDir) || (ref !== undefined && this.live.has(ref));
+    const resumable = Boolean(this.config.antigravity.saveDir) || (ref !== undefined && this.isOpen(ref));
     return { stopped: "confirmed", session: resumable ? "reusable" : "discard" };
   }
 
   /** The conversation is gone for core (expired, forgotten, discarded): close its open session, if any. The file in `saveDir` stays. */
   async release(session: Pick<SessionRef, "ref">): Promise<void> {
-    const sessionId = this.live.get(session.ref);
-    if (!sessionId) return;
-    this.live.delete(session.ref);
-    await this.bridge?.closeSession(sessionId).catch((e: unknown) => {
-      log.warn("Failed to close Antigravity session", { error: e instanceof Error ? e.message : String(e) });
-    });
+    for (const [contextId, open] of this.live) {
+      if (open.ref !== session.ref) continue;
+      this.live.delete(contextId);
+      await this.bridge?.closeSession(open.sessionId).catch((e: unknown) => {
+        log.warn("Failed to close Antigravity session", { error: e instanceof Error ? e.message : String(e) });
+      });
+    }
   }
 
   /**
@@ -335,8 +350,7 @@ export class AntigravityProvider implements ProviderExecutor {
    */
   async probeSession(session: SessionRef): Promise<SessionProbe> {
     if (!isConversationId(session.ref)) return "gone";
-    const liveId = this.live.get(session.ref);
-    if (liveId && this.bridge?.hasSession(liveId)) return "alive";
+    if (this.isOpen(session.ref)) return "alive";
     const saveDir = this.config.antigravity.saveDir;
     if (!saveDir) return "gone";
     return conversationFileExists(saveDir, session.ref) ? "alive" : "unknown";

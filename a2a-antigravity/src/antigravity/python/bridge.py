@@ -265,6 +265,9 @@ async def handle_run(msg: dict[str, Any]) -> None:
   }
   active_tasks[task_id] = state
   state["task"] = asyncio.create_task(_run_task(task_id, session_id, msg.get("prompt") or "", state))
+  # Let the task reach its `try` before the next command is read: a task cancelled before it ever ran would end without a
+  # terminal event.
+  await asyncio.sleep(0)
 
 
 async def _announce_conversation(session: dict[str, Any], task_id: str, session_id: str, state: dict[str, Any]) -> None:
