@@ -51,10 +51,12 @@ When a wrapper CLI runs with `otel.enabled` + `otel.exporter.endpoint`, core
 dynamically starts NodeSDK. Install once:
 
 ```bash
+# Keep these ranges: later releases need @opentelemetry/api 1.10, which
+# @a2a-wrapper/core does not accept yet, and the CLI bootstrap then fails.
 # protobuf (default) — required for Phoenix; preferred for Copilot
-npm install @opentelemetry/api @opentelemetry/sdk-node @opentelemetry/exporter-trace-otlp-proto
+npm install @opentelemetry/api@~1.9.0 @opentelemetry/sdk-node@~0.223.0 @opentelemetry/exporter-trace-otlp-proto@~0.223.0
 # optional: JSON encoding if otel.exporter.protocol = "http/json"
-# npm install @opentelemetry/exporter-trace-otlp-http
+# npm install @opentelemetry/exporter-trace-otlp-http@~0.223.0
 ```
 
 ## Smoke / cookout scripts
@@ -72,16 +74,10 @@ node examples/otel-stack/smoke-export.mjs
 node examples/otel-stack/cookout-byok.mjs
 ```
 
-Provider-only smoke (no Phoenix) lives with the stub:
+Mock-LLM smoke (no Phoenix) lives with the stub:
 
 ```bash
 node examples/mock-ollama/smoke.mjs
-```
-
-Optional lower-level script (executor + fake client, no CLI spawn):
-
-```bash
-node examples/otel-stack/smoke-providers.mjs
 ```
 
 ## What you should see

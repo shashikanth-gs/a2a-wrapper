@@ -9,8 +9,11 @@
 #   opencode serve --port 4096
 # Then point the wrapper at it via the config's opencode.baseUrl field.
 #
+# IMPORTANT: Build from the MONOREPO ROOT, not from this directory, so that
+# @a2a-wrapper/core is built from this checkout (the lockfile is at the root).
+#
 # Build:
-#   docker build -t a2a-opencode:latest .
+#   docker build -f a2a-opencode/Dockerfile -t a2a-opencode:latest .
 #
 # Run (with an agent config and an externally running OpenCode):
 #   docker run -p 3000:3000 \
@@ -38,16 +41,25 @@
 # ---------------------------------------------------------------------------
 FROM node:20-slim AS builder
 
-WORKDIR /app
+WORKDIR /monorepo
 
-# Install dependencies before copying source so this layer is cached
-# unless package.json / package-lock.json change.
+# Manifests first for dependency-layer caching.
 COPY package.json package-lock.json ./
+COPY packages/core/package.json ./packages/core/
+COPY a2a-opencode/package.json ./a2a-opencode/
 RUN npm ci
 
-COPY tsconfig.json ./
-COPY src/ ./src/
-RUN npm run build
+COPY packages/core/src ./packages/core/src
+COPY packages/core/tsconfig.json ./packages/core/
+COPY a2a-opencode/src ./a2a-opencode/src
+COPY a2a-opencode/tsconfig.json ./a2a-opencode/
+
+RUN npm run build -w @a2a-wrapper/core
+RUN npm run build -w a2a-opencode
+
+# COPY does not follow the workspace symlink across stages: replace it with the
+# real directory (including the compiled dist/).
+RUN rm -rf node_modules/@a2a-wrapper/core && cp -r packages/core node_modules/@a2a-wrapper/core
 
 # ---------------------------------------------------------------------------
 # Stage 2 — Runtime: minimal production image
@@ -61,15 +73,15 @@ LABEL org.opencontainers.image.title="A2A OpenCode Wrapper" \
 
 WORKDIR /app
 
-# Copy only the build output and production dependencies from the builder.
-COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/package.json ./
+# Copy the compiled output and self-contained node_modules from the builder.
+COPY --from=builder /monorepo/a2a-opencode/dist ./dist
+COPY --from=builder /monorepo/node_modules ./node_modules
+COPY --from=builder /monorepo/a2a-opencode/package.json ./
 
 # Bundle the example agents so the image is runnable out of the box.
-COPY agents/ ./agents/
+COPY a2a-opencode/agents/ ./agents/
 
-COPY entrypoint.sh /app/entrypoint.sh
+COPY a2a-opencode/entrypoint.sh /app/entrypoint.sh
 RUN chmod +x /app/entrypoint.sh
 
 # Run as a non-root user for security.

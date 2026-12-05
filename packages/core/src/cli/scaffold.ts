@@ -71,7 +71,7 @@ const COMMON_ARG_DEFS: Record<string, { type: "string" | "boolean"; short?: stri
  *
  * @example
  * ```typescript
- * import { createCli, type CliOptions } from "@a2a-wrapper/core";
+ * import { createCli, type CliOptions } from "@a2a-wrapper/core/legacy";
  * import type { AgentConfig } from "./config/types.js";
  *
  * const options: CliOptions<AgentConfig> = {
@@ -318,7 +318,7 @@ export function parseCommonArgs<T extends BaseAgentConfig<unknown>>(
  *
  * @example
  * ```typescript
- * import { createCli } from "@a2a-wrapper/core";
+ * import { createCli } from "@a2a-wrapper/core/legacy";
  * import { DEFAULTS } from "./config/defaults.js";
  * import { CopilotExecutor } from "./copilot/executor.js";
  *

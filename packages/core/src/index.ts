@@ -9,10 +9,9 @@
  * rather than reaching into internal module paths. This allows the core
  * package to reorganise internals without breaking downstream consumers.
  *
- * A2A SDK types that wrapper projects commonly reference are re-exported
- * here behind core-owned names. This isolates downstream code from SDK
- * major-version upgrades — only this barrel file needs updating when the
- * SDK ships breaking type changes.
+ * Nothing exported here names a type of `@a2a-js/sdk`: only core knows the A2A
+ * protocol and its SDK (guarded by `__tests__/architecture/public-dts.test.ts`).
+ * The SDK-typed API lives in `@a2a-wrapper/core/legacy` (deprecated).
  *
  * @module @a2a-wrapper/core
  * @packageDocumentation
@@ -34,6 +33,7 @@ export type {
   BaseFeatureFlags,
   TimeoutConfig,
   LoggingConfig,
+  InteractionsConfig,
   EventsConfig,
   BaseMcpServerConfig,
   BaseAgentConfig,
@@ -43,25 +43,13 @@ export { loadConfigFile, resolveConfig } from "./config/loader.js";
 
 // ─── Events ─────────────────────────────────────────────────────────────────
 
-export {
-  publishTask,
-  publishStatus,
-  publishFinalArtifact,
-  publishStreamingChunk,
-  publishLastChunkMarker,
-  publishTraceArtifact,
-  publishThoughtArtifact,
-} from "./events/event-publisher.js";
-
-export { extractUserText } from "./events/part-utils.js";
+export { corePartsText } from "./events/part-utils.js";
 
 // ─── Event Transport ────────────────────────────────────────────────────────
 
 export {
-  A2ATransport,
   HttpTransport,
   AgentEventEmitter,
-  resolveTransport,
   createTransport,
   wrapTransport,
 } from "./events/transport.js";
@@ -83,35 +71,37 @@ export type {
 // ─── Server ─────────────────────────────────────────────────────────────────
 
 export { buildAgentCard, TRACE_EXTENSION_URI, type BuildAgentCardInput } from "./server/agent-card.js";
+export type {
+  AgentCard,
+  AgentCapabilities,
+  AgentCardSignature,
+  AgentExtension,
+  AgentInterface,
+  AgentProvider,
+  AgentSkill,
+} from "./server/agent-card-types.js";
 
 export {
-  createA2AServer,
-  type ServerOptions,
-  type ServerHandle,
+  createProviderServer,
+  type ProviderServerOptions,
+  type ProviderServerHandle,
+  type BaseServerHandle,
+  type CommonServerOptions,
   type AgentCardSigningOptions,
+  type JwsHeader,
 } from "./server/factory.js";
 
 // ─── Session ────────────────────────────────────────────────────────────────
 
 export { BaseSessionManager, type SessionEntry } from "./session/base-session-manager.js";
 
-// ─── Executor ───────────────────────────────────────────────────────────────
+// ─── Models ─────────────────────────────────────────────────────────────────
 
-export type { A2AExecutor } from "./executor/types.js";
 export { AUTO_MODEL, isAutoModel, normalizeModel } from "./config/model.js";
-export {
-  TaskRunRegistry,
-  CANCELED,
-  DEFAULT_ABORT_TIMEOUT_MS,
-  type TaskRun,
-  type CancelHooks,
-} from "./executor/task-runs.js";
 
 // ─── CLI ────────────────────────────────────────────────────────────────────
 
 export {
-  createCli,
-  type CliOptions,
   parseCommonArgs,
   type CommonArgsResult,
 } from "./cli/scaffold.js";
@@ -172,6 +162,21 @@ export {
 export type { UsageCallRecord, UsageTelemetryData, ContextWindowSnapshot } from "./events/usage.js";
 export { LlmUsageAccumulator } from "./events/usage.js";
 
+// ─── Run-scoped observability for provider wrappers (design doc 3.14) ───────
+
+export {
+  DEFAULT_TERMINAL_EMIT_TIMEOUT_MS,
+  RunObservability,
+  RunTransport,
+  X_USAGE_KEY,
+  createResponseStream,
+  traceArtifact,
+  usageSummaryToCoreUsage,
+  type ResponseStream,
+  type RunFinish,
+  type RunObservabilityOptions,
+} from "./events/run-observability.js";
+
 // ─── OpenTelemetry (optional @opentelemetry/api peer) ───────────────────────
 
 export type {
@@ -194,9 +199,6 @@ export type {
   W3cTraceContext,
   A2ATraceContext,
   TaskOtelStore,
-  InstrumentExecutorOptions,
-  CreateExecutionObservabilityOptions,
-  ExecutionObservability,
   WithSpanOptions,
   OtelPropagationConfig,
   OtelSpanConfig,
@@ -218,7 +220,6 @@ export {
   withSpan,
   bootstrapOtelSdkFromConfig,
   shutdownOtelSdk,
-  extractA2ATraceContext,
   getW3cTraceContext,
   injectW3cTraceHeaders,
   getTaskOtelStore,
@@ -228,11 +229,9 @@ export {
   agentIdentityFromCard,
   getCorePackageVersion,
   readPackageIdentity,
-  instrumentExecutor,
   observeAgentEvent,
   applyUsageSummaryToActiveSpan,
   applyUsageCallToActiveSpan,
-  createExecutionObservability,
   annotateSessionOnTaskSpan,
   resolveOtlpEndpoint,
   buildCopilotTelemetryOptions,
@@ -247,13 +246,10 @@ export {
   resolvePropagationSettings,
   parseTraceparent,
   sanitizeTracestate,
-  collectInboundCarrier,
-  peerOf,
   isTrustedPeer,
   effectiveInboundPolicy,
   detectAmbientServerSpan,
   buildRemoteContext,
-  decideInbound,
   OtelCompat,
   OtelSpanNaming,
   SPAN_NAMING_MODES,
@@ -268,25 +264,70 @@ export {
   compatRequestAttributes,
   compatToolAttributes,
 } from "./telemetry/index.js";
-// ─── A2A SDK Type Re-exports ────────────────────────────────────────────────
+// ─── Core domain model (provider-facing, SDK-free) ──────────────────────────
 //
-// Core-owned aliases for commonly used A2A SDK types. Wrapper projects
-// import these from `@a2a-wrapper/core` instead of directly from the SDK,
-// so that a major SDK upgrade only requires changes in this file.
-// ────────────────────────────────────────────────────────────────────────────
+// Additive foundation of the core-owned data model. The provider-facing run is
+// exported as `CoreTaskRun`.
+// See docs/design/core-data-model.md.
 
-/** @see {@link https://github.com/a2a-js/a2a-js | @a2a-js/sdk} */
-export type { AgentCard, Message, Part } from "@a2a-js/sdk";
+export * from "./model/index.js";
 
-/**
- * `TaskState` is a real numeric enum in A2A v1.0 (was a string-literal type
- * in v0.3), so it must be re-exported as a value, not just a type.
- * @see {@link https://github.com/a2a-js/a2a-js | @a2a-js/sdk}
- */
-export { TaskState } from "@a2a-js/sdk";
+// ─── Run runtime (core-owned cancel entry point, SDK-free) ──────────────────
+//
+// `RunRegistry` is the evolution of `TaskRunRegistry` (now in the legacy subpath).
+// See docs/design/core-data-model.md sections 3.5, 3.6.
 
-/** @see {@link https://github.com/a2a-js/a2a-js | @a2a-js/sdk} */
-export type { TaskStatusUpdateEvent, TaskArtifactUpdateEvent } from "@a2a-js/sdk";
+export * from "./runtime/index.js";
 
-/** @see {@link https://github.com/a2a-js/a2a-js | @a2a-js/sdk/server} */
-export type { ExecutionEventBus, RequestContext } from "@a2a-js/sdk/server";
+// ─── Run runtime, A2A side ──────────────────────────────────────────────────
+
+// Test harness for wrappers (serves a provider through the real request handler; keeps the SDK out of wrapper tests).
+export {
+  createProviderTestServer,
+  type ProviderTestServer,
+  type TestServer,
+  type TestServerOptions,
+  type TestTaskStore,
+} from "./a2a/provider-test-server.js";
+export {
+  stateName,
+  summarizeEvent,
+  summarizeTask,
+  testMessage,
+  type EventSummary,
+  type LiveStream,
+  type StreamResult,
+  type TestMessageInit,
+} from "./a2a/test-server.js";
+
+// ─── A2A v1 adapter (wire keys and helpers; the SDK-typed half is in legacy) ───
+
+export {
+  INTERACTION_EXTENSION_URI,
+  UNKNOWN_PART_META_KEY,
+  FILE_URI_META_KEY,
+  CORE_STATE_META_KEY,
+  DELIVERY_META_KEY,
+  DELIVERY_RESULT_META_KEY,
+  deliveryResultToMetadata,
+  deliveryResultFromMetadata,
+  deliveryResultText,
+  USAGE_META_KEY,
+  LEGACY_WIRE_KEYS,
+  STEERING_EXTENSION_ALIAS,
+  WIRE_EXTENSIONS,
+  isRepresentableState,
+  usageToMetadata,
+  usageFromMetadata,
+  interactionTaskState,
+  interactionPayload,
+  renderInteractionText,
+  renderInteraction,
+  parseInteractionReply,
+  type FromMessageOptions,
+  type CoreRequestOptions,
+  type StatusUpdateInput,
+  type CoreStatusUpdate,
+  type RenderedInteraction,
+  type WireExtension,
+} from "./a2a/adapter.js";

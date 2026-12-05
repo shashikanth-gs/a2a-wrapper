@@ -3,13 +3,10 @@ import {
   setOtelTracer,
   withSpan,
   resolveOtelEmissionPolicy,
-  extractA2ATraceContext,
-  instrumentExecutor,
   observeAgentEvent,
   runWithTaskOtelStore,
   applyUsageSummaryToActiveSpan,
   applyUsageCallToActiveSpan,
-  createExecutionObservability,
   buildCopilotTelemetryOptions,
   shouldPropagateCopilotTraceContext,
   buildClaudeOtelEnv,
@@ -18,9 +15,14 @@ import {
   buildTaskSpanAttributes,
   type OtelTracerLike,
   type OtelSpanLike,
-  type A2AExecutor,
   type UsageTelemetryData,
 } from "../../index.js";
+import {
+  extractA2ATraceContext,
+  instrumentExecutor,
+  createExecutionObservability,
+  type A2AExecutor,
+} from "../../legacy.js";
 import type { RequestContext, ExecutionEventBus } from "@a2a-js/sdk/server";
 
 function fakeTracer() {

@@ -8,6 +8,17 @@ The bridge is deliberately small:
 
 It imports google-antigravity lazily so Node builds/tests do not require the
 Python SDK. A missing SDK becomes a structured SDK_NOT_INSTALLED bridge error.
+
+Protocol version 2 (Node and this file ship in one package; a custom
+`antigravity.bridgePath` must speak the same version):
+- `open_session` may carry `conversationId`: the SDK conversation to RESUME
+  (needs the same `antigravity.saveDir` the conversation was created with).
+  A conversation the SDK does not have is a `SESSION_NOT_FOUND` ack error.
+- `conversation` events announce the SDK conversation id of a turn as soon as the
+  SDK assigns it (it exists only after the first message of a new session).
+- stdout carries the protocol only: the protocol uses a private duplicate of the
+  original stdout, and file descriptor 1 points at stderr, so that anything else
+  written to stdout (print, native code, child processes) goes to stderr.
 """
 
 from __future__ import annotations
@@ -16,16 +27,20 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
+import re
 import sys
 import time
 from typing import Any
 
 
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 
 sessions: dict[str, dict[str, Any]] = {}
 active_tasks: dict[str, dict[str, Any]] = {}
 stdout_lock = asyncio.Lock()
+# The protocol channel. main() moves it to a private file descriptor.
+_protocol_out = sys.stdout
 
 
 def _setup_logging(level: str | None = None) -> None:
@@ -38,8 +53,8 @@ def _setup_logging(level: str | None = None) -> None:
 
 async def emit(event: dict[str, Any]) -> None:
   async with stdout_lock:
-    sys.stdout.write(json.dumps(event, separators=(",", ":"), default=str) + "\n")
-    sys.stdout.flush()
+    _protocol_out.write(json.dumps(event, separators=(",", ":"), default=str) + "\n")
+    _protocol_out.flush()
 
 
 async def ack(request_id: str, ok: bool = True, **kwargs: Any) -> None:
@@ -153,7 +168,7 @@ def _build_mcp_servers(types: Any, mcp: dict[str, Any] | None) -> list[Any] | No
   return servers or None
 
 
-def _build_local_config(bridge_config: dict[str, Any]) -> Any:
+def _build_local_config(bridge_config: dict[str, Any], conversation_id: str | None = None) -> Any:
   Agent, LocalAgentConfig, types, policy = _sdk()
   ag = bridge_config.get("antigravity") or {}
   provider = ag.get("provider") or {}
@@ -185,6 +200,11 @@ def _build_local_config(bridge_config: dict[str, Any]) -> Any:
       "model": ag.get("model"),
   })
 
+  if conversation_id:
+    # Resume exactly this conversation; the SDK fails if it does not have it.
+    payload["conversation_id"] = conversation_id
+    payload["session_continuation_mode"] = types.SessionContinuationMode.RESUME
+
   if auth_mode == "apiKey":
     if provider.get("apiKey"):
       payload["api_key"] = provider.get("apiKey")
@@ -209,8 +229,9 @@ async def handle_initialize(msg: dict[str, Any]) -> None:
 async def handle_open_session(msg: dict[str, Any]) -> None:
   request_id = msg["id"]
   session_id = msg["sessionId"]
+  conversation_id = msg.get("conversationId") or None
   try:
-    Agent, config = _build_local_config(msg.get("config") or {})
+    Agent, config = _build_local_config(msg.get("config") or {}, conversation_id)
     agent = Agent(config)
     await agent.__aenter__()
     sessions[session_id] = {
@@ -218,17 +239,14 @@ async def handle_open_session(msg: dict[str, Any]) -> None:
         "config": config,
         "lock": asyncio.Lock(),
     }
-    await ack(request_id)
-    await emit({
-        "kind": "session_opened",
-        "sessionId": session_id,
-        "conversationId": agent.conversation_id,
-    })
+    # The conversation id is None until the first message of a new session.
+    await ack(request_id, conversationId=agent.conversation_id)
   except Exception as exc:
+    code = "SESSION_NOT_FOUND" if conversation_id and _is_conversation_not_found(exc) else _error_code(exc)
     await ack(
         request_id,
         False,
-        code=_error_code(exc),
+        code=code,
         message=_error_message(exc),
         details=_error_details(exc),
     )
@@ -239,11 +257,39 @@ async def handle_run(msg: dict[str, Any]) -> None:
   session_id = msg["sessionId"]
   await ack(msg["id"])
 
-  task = asyncio.create_task(_run_task(task_id, session_id, msg.get("prompt") or ""))
-  active_tasks[task_id] = {"task": task, "response": None, "sessionId": session_id}
+  state: dict[str, Any] = {
+      "task": None,
+      "response": None,
+      "sessionId": session_id,
+      "in_chat": False,
+      "was_in_chat": False,
+      "announced": False,
+  }
+  active_tasks[task_id] = state
+  state["task"] = asyncio.create_task(_run_task(task_id, session_id, msg.get("prompt") or "", state))
+  # Let the task reach its `try` before the next command is read: a task cancelled before it ever ran would end without a
+  # terminal event.
+  await asyncio.sleep(0)
 
 
-async def _run_task(task_id: str, session_id: str, prompt: str) -> None:
+async def _announce_conversation(session: dict[str, Any], task_id: str, session_id: str, state: dict[str, Any]) -> None:
+  """Tell Node the SDK conversation id of this session as soon as the SDK has one."""
+  if state["announced"]:
+    return
+  conversation_id = None
+  with contextlib.suppress(Exception):
+    conversation_id = session["agent"].conversation_id
+  if conversation_id:
+    state["announced"] = True
+    await emit({
+        "kind": "conversation",
+        "taskId": task_id,
+        "sessionId": session_id,
+        "conversationId": conversation_id,
+    })
+
+
+async def _run_task(task_id: str, session_id: str, prompt: str, state: dict[str, Any]) -> None:
   session = sessions.get(session_id)
   if not session:
     await emit({
@@ -252,6 +298,7 @@ async def _run_task(task_id: str, session_id: str, prompt: str) -> None:
         "code": "SESSION_NOT_FOUND",
         "message": f"Unknown Antigravity session: {session_id}",
     })
+    active_tasks.pop(task_id, None)
     return
 
   started = time.monotonic()
@@ -260,10 +307,16 @@ async def _run_task(task_id: str, session_id: str, prompt: str) -> None:
 
   try:
     async with session["lock"]:
-      response = await session["agent"].chat(prompt)
-      active_tasks[task_id]["response"] = response
+      state["in_chat"] = True
+      try:
+        response = await session["agent"].chat(prompt)
+      finally:
+        state["in_chat"] = False
+      state["response"] = response
+      await _announce_conversation(session, task_id, session_id, state)
 
       async for chunk in response.chunks:
+        await _announce_conversation(session, task_id, session_id, state)
         cls_name = chunk.__class__.__name__
         if cls_name == "Text":
           text = getattr(chunk, "text", "")
@@ -283,6 +336,11 @@ async def _run_task(task_id: str, session_id: str, prompt: str) -> None:
               "args": _dump(getattr(chunk, "args", {})),
           })
 
+      await _announce_conversation(session, task_id, session_id, state)
+
+      # `usage_metadata` of a ChatResponse is the usage of THIS turn only (the SDK
+      # computes it as the connection's cumulative usage minus the usage at the
+      # start of the turn): a per-call delta, not a running total.
       usage = _usage_payload(response.usage_metadata, started)
       if usage is not None:
         await emit({"kind": "usage", "taskId": task_id, "usage": usage})
@@ -306,8 +364,16 @@ async def _run_task(task_id: str, session_id: str, prompt: str) -> None:
           "structuredOutput": _dump(structured) if structured is not None else None,
       })
   except asyncio.CancelledError:
+    if response is None and state.get("was_in_chat"):
+      # Cancelled while `chat()` was sending: the prompt may already be at the
+      # harness, which would keep generating with nobody reading. Halt it. (Only
+      # here: the session lock guarantees no other turn of this session runs.)
+      with contextlib.suppress(Exception):
+        await session["agent"].conversation.cancel()
     await emit({"kind": "canceled", "taskId": task_id, "message": "Canceled"})
   except Exception as exc:
+    with contextlib.suppress(Exception):
+      await _announce_conversation(session, task_id, session_id, state)
     await emit({
         "kind": "failed",
         "taskId": task_id,
@@ -337,29 +403,44 @@ def _usage_payload(usage: Any, started: float) -> dict[str, Any] | None:
 
 
 async def handle_cancel(msg: dict[str, Any]) -> None:
+  """Halt a turn: the SDK's halt request, then stop the task. Idempotent; an unknown task is a no-op."""
   task_id = msg["taskId"]
   active = active_tasks.get(task_id)
-  if active and active.get("response") is not None:
-    with contextlib.suppress(Exception):
-      await active["response"].cancel()
   if active:
-    active["task"].cancel()
+    # Cancelling the task clears `in_chat`; remember where it was.
+    active["was_in_chat"] = bool(active.get("in_chat"))
+    response = active.get("response")
+    if response is not None:
+      with contextlib.suppress(Exception):
+        await response.cancel()
+    task = active.get("task")
+    if task is not None:
+      task.cancel()
   await ack(msg["id"])
 
 
-async def handle_close_session(msg: dict[str, Any]) -> None:
-  session = sessions.pop(msg["sessionId"], None)
+async def _close_session(session_id: str) -> None:
+  session = sessions.pop(session_id, None)
+  for active in list(active_tasks.values()):
+    if active.get("sessionId") == session_id and active.get("task") is not None:
+      active["task"].cancel()
   if session:
     with contextlib.suppress(Exception):
       await session["agent"].__aexit__(None, None, None)
+
+
+async def handle_close_session(msg: dict[str, Any]) -> None:
+  await _close_session(msg["sessionId"])
   await ack(msg["id"])
 
 
-async def handle_shutdown(msg: dict[str, Any]) -> None:
+async def _close_all() -> None:
   for session_id in list(sessions.keys()):
-    session = sessions.pop(session_id)
-    with contextlib.suppress(Exception):
-      await session["agent"].__aexit__(None, None, None)
+    await _close_session(session_id)
+
+
+async def handle_shutdown(msg: dict[str, Any]) -> None:
+  await _close_all()
   await ack(msg["id"])
 
 
@@ -374,6 +455,15 @@ def _error_code(exc: BaseException) -> str:
   if isinstance(exc, asyncio.CancelledError):
     return "CANCELED"
   return exc.__class__.__name__.upper()
+
+
+# The SDK's answer to a `conversation_id` of a conversation it does not have:
+#   Failed to create agent: conversation "<id>" not found in "<dir>" (cannot resume)
+_CONVERSATION_NOT_FOUND = re.compile(r"conversation\b.*\bnot found\b.*cannot resume", re.IGNORECASE | re.DOTALL)
+
+
+def _is_conversation_not_found(exc: BaseException) -> bool:
+  return bool(_CONVERSATION_NOT_FOUND.search(str(exc)))
 
 
 def _error_message(exc: BaseException) -> str:
@@ -429,19 +519,50 @@ async def read_stdin() -> None:
     line = await loop.run_in_executor(None, sys.stdin.readline)
     if not line:
       break
+    if not line.strip():
+      continue
     try:
       msg = json.loads(line)
-      await dispatch(msg)
     except Exception as exc:
       await emit({
           "kind": "failed",
-          "code": _error_code(exc),
-          "message": _error_message(exc),
-          "details": _error_details(exc),
+          "code": "BRIDGE_PROTOCOL_ERROR",
+          "message": f"invalid JSON on stdin: {exc}",
       })
+      continue
+    try:
+      if not isinstance(msg, dict):
+        raise ValueError("message must be a JSON object")
+      await dispatch(msg)
+    except Exception as exc:
+      request_id = msg.get("id") if isinstance(msg, dict) else None
+      if request_id:
+        # The request that failed gets its answer: Node must not wait for a timeout.
+        await ack(
+            request_id,
+            False,
+            code=_error_code(exc),
+            message=_error_message(exc),
+            details=_error_details(exc),
+        )
+      else:
+        await emit({
+            "kind": "failed",
+            "code": _error_code(exc),
+            "message": _error_message(exc),
+            "details": _error_details(exc),
+        })
+  # stdin closed (Node went away): do not leave harness processes behind.
+  await _close_all()
 
 
 def main() -> None:
+  global _protocol_out
+  # os.dup gives a descriptor that child processes do not inherit; fd 1 then
+  # becomes stderr for everything that is not the protocol.
+  _protocol_out = os.fdopen(os.dup(sys.stdout.fileno()), "w", encoding="utf-8", newline="\n")
+  os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
+  sys.stdout = sys.stderr
   _setup_logging()
   asyncio.run(read_stdin())
 

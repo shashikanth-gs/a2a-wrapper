@@ -28,8 +28,19 @@ const require = createRequire(import.meta.url);
 let _tracer: OtelTracerLike | undefined;
 let _warnedMissingProvider = false;
 
-export function setOtelTracer(tracer: OtelTracerLike | undefined): void {
-  _tracer = tracer;
+/**
+ * Register the tracer core creates its spans with; `undefined` clears it.
+ *
+ * Takes an `@opentelemetry/api` `Tracer` as it is (without core depending on that package) or anything shaped like
+ * {@link OtelTracerLike}.
+ */
+export function setOtelTracer(tracer: OtelTracerLike | undefined): void;
+// `Tracer` declares wider span options than OtelTracerLike does, so it is not assignable to it.
+export function setOtelTracer(
+  tracer: { startSpan(name: string, options?: object, context?: never): OtelSpanLike } | undefined,
+): void;
+export function setOtelTracer(tracer: unknown): void {
+  _tracer = tracer as OtelTracerLike | undefined;
 }
 
 export function getOtelTracer(): OtelTracerLike | undefined {

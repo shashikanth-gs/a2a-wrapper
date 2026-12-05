@@ -25,9 +25,10 @@
  * @module server/agent-card
  */
 
-import type { AgentCard, AgentInterface } from "@a2a-js/sdk";
+import type { AgentCard as SdkAgentCard, AgentInterface } from "@a2a-js/sdk";
 import { duplicateInterfacesForLegacy } from "@a2a-js/sdk/compat/v0_3";
 import type { AgentCardConfig, ServerConfig, SkillConfig } from "../config/types.js";
+import type { AgentCard } from "./agent-card-types.js";
 
 /**
  * Extension URI for trace/observability sideband artifacts.
@@ -113,7 +114,7 @@ function buildTraceExtension() {
 }
 
 /**
- * Constructs the native A2A v1.0 {@link AgentCard} for a given pair of
+ * Constructs the native A2A v1.0 `AgentCard` for a given pair of
  * JSON-RPC / REST endpoint URLs.
  *
  * Split out from {@link buildAgentCard} so that `server/factory.ts` can
@@ -126,7 +127,7 @@ export function buildAgentCardForUrls(
   agentCard: AgentCardConfig,
   jsonRpcUrl: string,
   restUrl: string,
-): AgentCard {
+): SdkAgentCard {
   // supportedInterfaces: advertise v1.0 JSON-RPC + REST bindings, plus a
   // mirrored v0.3-protocolVersion entry per binding so that `legacyCompat`
   // JSON-RPC/REST handlers (see server/factory.ts) have a legacy interface
@@ -195,6 +196,9 @@ export function buildAgentCardForUrls(
  * @returns A fully populated {@link AgentCard} ready to be served at
  *   `/.well-known/agent-card.json`.
  *
+ * Typed with core's own {@link AgentCard}; {@link buildSdkAgentCard} is the same
+ * function typed with the SDK's (`@a2a-wrapper/core/legacy`).
+ *
  * @example
  * ```typescript
  * import { buildAgentCard } from "@a2a-wrapper/core";
@@ -206,6 +210,13 @@ export function buildAgentCardForUrls(
  * ```
  */
 export function buildAgentCard(config: BuildAgentCardInput): AgentCard {
+  const card = buildSdkAgentCard(config);
+  // The cast only says `capabilities` is set (it always is); the compiler checks the rest against core's type.
+  return card as typeof card & { capabilities: NonNullable<typeof card.capabilities> };
+}
+
+/** {@link buildAgentCard}, typed with the SDK's `AgentCard`. */
+export function buildSdkAgentCard(config: BuildAgentCardInput): SdkAgentCard {
   const { agentCard, server } = config;
   const { jsonRpcUrl, restUrl } = computeEndpointUrls(server);
   return buildAgentCardForUrls(agentCard, jsonRpcUrl, restUrl);

@@ -56,7 +56,7 @@ These are complementary: an orchestrator built with any A2A SDK can call the wra
 
 | Package | Stable | Canary | Description |
 |---|---|---|---|
-| [`@a2a-wrapper/core`](packages/core/) | [![npm](https://img.shields.io/npm/v/@a2a-wrapper/core.svg)](https://www.npmjs.com/package/@a2a-wrapper/core) | [![canary](https://img.shields.io/npm/v/@a2a-wrapper/core/canary.svg?label=canary&color=orange)](https://www.npmjs.com/package/@a2a-wrapper/core/v/canary) | Shared infrastructure — logging, config loading, event publishing, server factory, session management, CLI scaffold |
+| [`@a2a-wrapper/core`](packages/core/) | [![npm](https://img.shields.io/npm/v/@a2a-wrapper/core.svg)](https://www.npmjs.com/package/@a2a-wrapper/core) | [![canary](https://img.shields.io/npm/v/@a2a-wrapper/core/canary.svg?label=canary&color=orange)](https://www.npmjs.com/package/@a2a-wrapper/core/v/canary) | Shared infrastructure: the A2A protocol and server, run runtime, provider contract, config loading, logging, events |
 | [`a2a-copilot`](a2a-copilot/) | [![npm](https://img.shields.io/npm/v/a2a-copilot.svg)](https://www.npmjs.com/package/a2a-copilot) | [![canary](https://img.shields.io/npm/v/a2a-copilot/canary.svg?label=canary&color=orange)](https://www.npmjs.com/package/a2a-copilot/v/canary) | A2A wrapper for GitHub Copilot SDK. Supports **Bring Your Own Model (BYOK)** — Ollama, OpenAI, Anthropic, Azure, vLLM, or any OpenAI-compatible endpoint |
 | [`a2a-opencode`](a2a-opencode/) | [![npm](https://img.shields.io/npm/v/a2a-opencode.svg)](https://www.npmjs.com/package/a2a-opencode) | [![canary](https://img.shields.io/npm/v/a2a-opencode/canary.svg?label=canary&color=orange)](https://www.npmjs.com/package/a2a-opencode/v/canary) | A2A wrapper for OpenCode — multi-provider out of the box (Anthropic, OpenAI, GitHub Copilot, and more) |
 | [`a2a-claude`](a2a-claude/) | [![npm](https://img.shields.io/npm/v/a2a-claude.svg)](https://www.npmjs.com/package/a2a-claude) | [![canary](https://img.shields.io/npm/v/a2a-claude/canary.svg?label=canary&color=orange)](https://www.npmjs.com/package/a2a-claude/v/canary) | A2A wrapper for Claude — fully spec-compliant agent powered by the official `@anthropic-ai/claude-agent-sdk` |
@@ -92,8 +92,8 @@ Several wrappers are provider-flexible — you are not locked into a single vend
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
 │                          @a2a-wrapper/core                             │
-│      Logger · Config · Events · Server · Session · CLI                 │
-│      Sub-Agents · Memory · Schema                                      │
+│      A2A server · Run runtime · Provider contract · Config · Events    │
+│      Logger · Telemetry · Sub-Agents · Memory                          │
 └──────────────────────────────┬─────────────────────────────────────────┘
                                │
                                ▼
@@ -107,7 +107,25 @@ Several wrappers are provider-flexible — you are not locked into a single vend
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
-Each wrapper implements a single `A2AExecutor` interface and a thin config/CLI layer. Everything else — A2A protocol compliance, Express server wiring, agent card building, session TTL management — comes from `@a2a-wrapper/core`.
+Each wrapper implements core's `ProviderExecutor` interface and a thin config/CLI layer; only core knows the A2A protocol and its SDK. Everything else — A2A protocol compliance, Express server wiring, agent card building, session TTL management — comes from `@a2a-wrapper/core`.
+
+## What survives a restart
+
+- Core ships only an in-memory `RunStore` (the record of which backend session belongs to which `contextId`). No wrapper CLI
+  offers a persistent one, so **when run from the CLI nothing resumes after a restart**: the next message on a `contextId`
+  starts a new backend session. The one exception is `a2a-antigravity` with `antigravity.saveDir` and a fixed
+  `antigravity.conversationId` naming a conversation that **already exists** there: it is resumed, also from the CLI. An id
+  that does not exist makes every message fail; see the [a2a-antigravity README](a2a-antigravity/README.md#what-survives-a-restart).
+- Resume works only when you embed a wrapper and pass your own persistent `runStore`:
+  `createA2AServer(config, { runStore })`. `a2a-antigravity` also needs `antigravity.saveDir`. Each wrapper's README shows
+  the details.
+- The A2A task store (task status, history and artifacts: what `tasks/get` and `tasks/list` read) is in memory too, unless
+  you embed a wrapper and pass your own `taskStore` (core's `TaskStore` interface): `createA2AServer(config, { runStore,
+  taskStore })`. Task history then survives a restart. Pass both stores. With a persistent `taskStore` alone, a task the
+  restart interrupted is only marked failed when a client next asks for it, and its backend run is not stopped. The CLI
+  cannot configure either. One server process per task store. See the [core README](packages/core/README.md#task-store).
+- In-flight tasks do not survive a restart either way: core marks them failed (at start-up with both stores).
+- A built-in persistent store is tracked in [#69](https://github.com/shashikanth-gs/a2a-wrapper/issues/69).
 
 ## Calling Other A2A Agents (Sub-Agents)
 
@@ -295,43 +313,40 @@ Adding a new A2A wrapper (e.g. `a2a-claude`) requires no changes to the root con
 
 1. **Create the directory** at the repo root following the `a2a-<name>` naming convention:
    ```
-   a2a-claude/
+   a2a-<name>/
    ├── package.json
    ├── tsconfig.json
    ├── src/
    │   ├── index.ts
    │   ├── cli.ts
-   │   └── claude/
-   │       ├── executor.ts       # Implements A2AExecutor
-   │       ├── session-manager.ts
-   │       └── config/
-   │           ├── types.ts      # Extends BaseAgentConfig
-   │           └── defaults.ts
+   │   ├── server/index.ts       # Calls core's createProviderServer
+   │   ├── config/               # types.ts (extends BaseAgentConfig), defaults.ts
+   │   └── <name>/provider.ts    # Implements ProviderExecutor
    └── agents/
        └── example/
            └── config.json
    ```
 
-2. **Implement the `A2AExecutor` interface** from `@a2a-wrapper/core`. This is the only interface your wrapper needs — it handles task execution for your backend. Define your backend config type extending `BaseAgentConfig<YourBackend>` and set up config defaults.
+2. **Implement the `ProviderExecutor` interface** from `@a2a-wrapper/core`. It handles task execution for your backend, using core's own types only (no `@a2a-js/sdk`). Define your backend config type extending `BaseAgentConfig<YourBackend>` and set up config defaults.
 
-3. **Wire it up with `createCli()`** from `@a2a-wrapper/core` to get a fully functional CLI with config loading, server startup, and agent card generation out of the box.
+3. **Serve it with `createProviderServer()`** from `@a2a-wrapper/core`, and keep the CLI a thin layer over that.
 
-4. **Add sub-agents support** (optional, ~10 lines) — call `bootstrapSubAgents()` inside `executor.initialize()` and provide a `toXxxMcpEntry()` adapter that maps the canonical `SynthesizedMcpDescriptor` to your wrapper's MCP entry shape. See `a2a-copilot/src/copilot/executor.ts` for a reference implementation.
+4. **Add sub-agents support** (optional, ~10 lines): call `bootstrapSubAgents()` inside the provider's `initialize()` and provide a `toXxxMcpEntry()` adapter that maps the canonical `SynthesizedMcpDescriptor` to your wrapper's MCP entry shape. See `a2a-copilot/src/copilot/provider.ts` for a reference implementation.
 
-4. **Set up `package.json`** with:
+5. **Set up `package.json`** with:
    - `name` set to `a2a-<name>`
    - `@a2a-wrapper/core` as a dependency (`"*"`)
    - `publishConfig.access` set to `"public"`
    - `build`, `test`, and `typecheck` scripts
 
-5. **Run `npm install`** at the repo root to link the new package. The `a2a-*` workspace glob in the root `package.json` automatically picks up the new directory.
+6. **Run `npm install`** at the repo root to link the new package. The `a2a-*` workspace glob in the root `package.json` automatically picks up the new directory.
 
-6. **Verify everything works:**
+7. **Verify everything works:**
    ```bash
    npx turbo run build test typecheck
    ```
 
-7. **Create a changeset** for the initial release:
+8. **Create a changeset** for the initial release:
    ```bash
    npx changeset
    ```

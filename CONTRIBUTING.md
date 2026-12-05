@@ -23,7 +23,7 @@ a2a-wrapper/
 └── package.json           # Root workspace config
 ```
 
-- `packages/core/` — shared library (`@a2a-wrapper/core`): logging, config loading, event publishing, server factory, session management, CLI scaffold
+- `packages/core/` — shared library (`@a2a-wrapper/core`): the A2A protocol and server, run runtime, provider contract, config loading, logging, events
 - `a2a-claude/` — A2A wrapper for Claude
 - `a2a-copilot/` — A2A wrapper for GitHub Copilot SDK
 - `a2a-opencode/` — A2A wrapper for OpenCode
@@ -66,6 +66,10 @@ npx turbo run typecheck
 # Clean build artifacts
 npx turbo run clean
 ```
+
+### Examples and documentation snippets
+
+After a build, `npm run check:examples` (also run in CI) validates every example agent config and the code blocks in the READMEs and docs. A TypeScript block that relies on names it does not define declares them in an HTML comment right above it (`<!-- snippet-prelude: ... -->`). Output samples with elisions go in `jsonc` blocks.
 
 Turborepo caches build outputs — unchanged packages are skipped on subsequent runs.
 
@@ -150,13 +154,12 @@ Adding a new A2A wrapper (e.g. `a2a-claude`) requires no changes to the root con
    │   ├── index.ts
    │   ├── cli.ts
    │   ├── server/
-   │   │   └── index.ts          # Thin delegate to core's createA2AServer
+   │   │   └── index.ts          # Thin delegate to core's createProviderServer
+   │   ├── config/
+   │   │   ├── types.ts          # Extends BaseAgentConfig
+   │   │   └── defaults.ts
    │   └── claude/
-   │       ├── executor.ts       # Implements A2AExecutor
-   │       ├── session-manager.ts
-   │       └── config/
-   │           ├── types.ts      # Extends BaseAgentConfig
-   │           └── defaults.ts
+   │       └── provider.ts       # Implements ProviderExecutor
    └── agents/
        └── example/
            └── config.json
@@ -168,9 +171,9 @@ Adding a new A2A wrapper (e.g. `a2a-claude`) requires no changes to the root con
    - `publishConfig.access` to `"public"`
    - A `build`, `test`, and `typecheck` script
 
-3. Implement the `A2AExecutor` interface from `@a2a-wrapper/core` and wire it up with `createCli()`.
+3. Implement the `ProviderExecutor` interface from `@a2a-wrapper/core`. Wrappers use core's own types only: no `@a2a-js/sdk` import and no SDK type in any public declaration (both enforced by tests in `packages/core/src/__tests__/architecture/`).
 
-   **`src/server/index.ts` must be a thin delegate to core's `createA2AServer()`** — do not hand-roll Express routing, agent card building, or event publishing. All A2A protocol wiring (agent card, JSON-RPC/REST transports, v1.0/v0.3 version negotiation) lives in `@a2a-wrapper/core` on purpose, so every wrapper gets protocol updates for free. Follow the pattern in any existing `a2a-*/src/server/index.ts` — call `createA2AServer(config, executorFactory, options)` and use `registerRoutes` for wrapper-specific endpoints only.
+   **`src/server/index.ts` must be a thin delegate to core's `createProviderServer()`** — do not hand-roll Express routing, agent card building, or event publishing. All A2A protocol wiring (agent card, JSON-RPC/REST transports, v1.0/v0.3 version negotiation) lives in `@a2a-wrapper/core` on purpose, so every wrapper gets protocol updates for free. Follow the pattern in any existing `a2a-*/src/server/index.ts` and use `registerRoutes` for wrapper-specific endpoints only.
 
 4. Run `npm install` at the repo root to link the new package.
 

@@ -22,6 +22,8 @@ Without a registered `TracerProvider`, wrapper span calls are no-ops (zero overh
 
 ### Register a tracer (library / host)
 
+This example uses the OTLP/JSON exporter: also install `@opentelemetry/exporter-trace-otlp-http@~0.223.0`.
+
 ```ts
 import { NodeSDK } from "@opentelemetry/sdk-node";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
@@ -44,7 +46,9 @@ Wrapper CLIs call `bootstrapOtelSdkFromConfig` when `otel.enabled` and
 are missing, the process continues with no-op spans.
 
 ```bash
-npm install @opentelemetry/api @opentelemetry/sdk-node @opentelemetry/exporter-trace-otlp-proto
+# Keep these ranges: later releases need @opentelemetry/api 1.10, which
+# @a2a-wrapper/core does not accept yet, and the CLI bootstrap then fails.
+npm install @opentelemetry/api@~1.9.0 @opentelemetry/sdk-node@~0.223.0 @opentelemetry/exporter-trace-otlp-proto@~0.223.0
 ```
 
 Use `@opentelemetry/exporter-trace-otlp-http` only when `otel.exporter.protocol` is
@@ -73,7 +77,7 @@ any feature, not just OTel). The cookout points `a2a-copilot` at `/v1`
 (Responses API) and `a2a-claude` at `ANTHROPIC_BASE_URL` (Messages API), sends
 A2A `message/send`, and checks Phoenix for `a2a.wrapper.sdk` spans.
 
-Provider-only smoke (no Phoenix): `node examples/mock-ollama/smoke.mjs`.
+Mock-LLM smoke (no Phoenix): `node examples/mock-ollama/smoke.mjs`.
 
 ## Agent config
 
@@ -194,8 +198,6 @@ Trust, in one paragraph: an unauthenticated endpoint plus `continue` lets any ca
 Every request span also records `a2a.propagation.policy` (`continue`, `restart`, `ignore`, or `nested`) and `a2a.propagation.source` (`header`, `metadata`, or `none`), so you can see why a trace was or was not connected.
 
 Backend or collector auth: `otel.exporter.headers` (values accept `${VAR}`, never logged) or the standard `OTEL_EXPORTER_OTLP_HEADERS`. Events sent through the event transport now carry `otelTraceId` / `otelSpanId` (and `otel_trace_id` / `otel_span_id` on A2A artifact data) so a collector can join them to the trace.
-
-Design, trade-offs and measurements: [`docs/design/distributed-tracing.md`](design/distributed-tracing.md).
 
 ### Span naming
 
@@ -320,13 +322,14 @@ Rules:
 import {
   setOtelTracer,
   withSpan,
-  extractA2ATraceContext,
   getW3cTraceContext,
   resolveOtelEmissionPolicy,
 } from "@a2a-wrapper/core";
+// Takes the SDK's RequestContext, so it is in the deprecated SDK-typed subpath.
+import { extractA2ATraceContext } from "@a2a-wrapper/core/legacy";
 ```
 
-`createA2AServer` automatically wraps the executor so every `a2a-*` provider gets `a2a.task.execute` / `a2a.task.cancel` when `otel.enabled` is true and a tracer is registered.
+The server (`createProviderServer`, or the legacy `createA2AServer`) automatically instruments its executor so every `a2a-*` provider gets `a2a.task.execute` / `a2a.task.cancel` when `otel.enabled` is true and a tracer is registered.
 
 ## Privacy
 

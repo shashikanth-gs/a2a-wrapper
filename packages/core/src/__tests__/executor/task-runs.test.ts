@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import type { ExecutionEventBus } from "@a2a-js/sdk/server";
 import { TaskState } from "@a2a-js/sdk";
-import { TaskRunRegistry, CANCELED, DEFAULT_ABORT_TIMEOUT_MS } from "../../index.js";
+import { TaskRunRegistry, CANCELED, DEFAULT_ABORT_TIMEOUT_MS } from "../../legacy.js";
 
 afterEach(() => {
   vi.useRealTimers();

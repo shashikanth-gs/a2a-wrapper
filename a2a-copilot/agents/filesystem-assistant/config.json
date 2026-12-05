@@ -15,13 +15,23 @@
     "  ./agents/filesystem-assistant/start.sh start",
     "",
     "The workspace directory (agents/filesystem-assistant/workspace/) is the only",
-    "part of the filesystem the agent can access. Place any seed files there."
+    "part of the filesystem the agent can access. Place any seed files there.",
+    "",
+    "mcp (do not put a \"$comment\" inside that map: every key there is a server name):",
+    "The filesystem MCP server is launched as a child process by the wrapper (type: 'stdio').",
+    "It receives the workspace directory as a positional argument, which the wrapper",
+    "resolves from the WORKSPACE_DIR environment variable at startup.",
+    "",
+    "The $WORKSPACE_DIR placeholder in args is substituted by the wrapper at runtime.",
+    "Do NOT set this to '/' or any sensitive path — the agent will have full read/write",
+    "access to everything under the path you specify.",
+    "Without start.sh, set WORKSPACE_DIR yourself."
   ],
 
   "agentCard": {
     "$comment": [
       "Describes this agent to A2A-compatible orchestrators and callers.",
-      "The agent card is served at GET /agent/card."
+      "The agent card is served at GET /.well-known/agent-card.json."
     ],
 
     "name": "Filesystem Assistant",
@@ -106,15 +116,6 @@
   },
 
   "mcp": {
-    "$comment": [
-      "The filesystem MCP server is launched as a child process by the wrapper (type: 'stdio').",
-      "It receives the workspace directory as a positional argument, which the wrapper",
-      "resolves from the WORKSPACE_DIR environment variable at startup.",
-      "",
-      "The $WORKSPACE_DIR placeholder in args is substituted by the wrapper at runtime.",
-      "Do NOT set this to '/' or any sensitive path — the agent will have full read/write",
-      "access to everything under the path you specify."
-    ],
     "filesystem": {
       "type": "stdio",
       "command": "npx",

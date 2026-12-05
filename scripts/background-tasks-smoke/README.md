@@ -15,8 +15,8 @@ rather than switching to `bypassPermissions`.
 ## Running
 
 ```bash
+npm install                          # at the repo root: brings the Claude Agent SDK
 cd scripts/background-tasks-smoke
-npm install @anthropic-ai/claude-agent-sdk@0.3.245
 node spike-single.mjs   # one background task: does a second result arrive at all
 node spike-chain.mjs    # two-stage chain: does the hold loop across rounds
 ```

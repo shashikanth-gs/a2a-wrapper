@@ -5,7 +5,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import {
   AgentEventEmitter,
-  resolveTransport,
   createTransport,
   resolveEventsConfig,
   substituteEnv,
@@ -14,6 +13,7 @@ import {
   MAX_PROPAGATED_BYTES,
   type AgentEvent,
 } from "../../index.js";
+import { resolveTransport } from "../../legacy.js";
 import { _resetEventsConfigWarnings } from "../../events/events-config.js";
 
 afterEach(() => {

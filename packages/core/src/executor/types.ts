@@ -14,7 +14,7 @@
  *
  * @example
  * ```typescript
- * import type { A2AExecutor } from "@a2a-wrapper/core";
+ * import type { A2AExecutor } from "@a2a-wrapper/core/legacy";
  *
  * class MyExecutor implements A2AExecutor {
  *   async initialize() { // connect to backend }

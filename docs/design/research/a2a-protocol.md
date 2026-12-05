@@ -1,5 +1,8 @@
 # A2A protocol and @a2a-js/sdk server behaviour: evidence for the core domain model
 
+> Historical research snapshot (2026-11-21), from before the implementation: what it says about the wrappers and core is
+> no longer current. For the present state see [core-data-model.md](../core-data-model.md).
+
 Research only. Date: 2026-11-21. Scope: the A2A specification, the `@a2a-js/sdk` server as installed in this repo, and ecosystem practice around `input-required` / `auth-required`.
 
 Claim labels: `[verified: URL]` (primary source read during this research), `[verified: file:line]` (file in this repo, `SDK` = `node_modules/@a2a-js/sdk/dist/server/index.js`), `[inferred]` (my deduction from verified facts), `not found` (searched, nothing located).

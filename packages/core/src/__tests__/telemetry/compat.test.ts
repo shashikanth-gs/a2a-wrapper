@@ -6,17 +6,16 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import type { RequestContext, ExecutionEventBus } from "@a2a-js/sdk/server";
 import {
   setOtelTracer,
-  instrumentExecutor,
   resolveCompat,
   compatRequestAttributes,
   compatToolAttributes,
   resolveOtelEmissionPolicy,
   runWithTaskOtelStore,
   observeAgentEvent,
-  type A2AExecutor,
   type OtelTracerLike,
   type OtelSpanLike,
 } from "../../index.js";
+import { instrumentExecutor, type A2AExecutor } from "../../legacy.js";
 
 afterEach(() => {
   setOtelTracer(undefined);

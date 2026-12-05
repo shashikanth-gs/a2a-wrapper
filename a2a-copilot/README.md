@@ -2,7 +2,7 @@
 
 [![npm version](https://img.shields.io/npm/v/a2a-copilot.svg)](https://www.npmjs.com/package/a2a-copilot)
 [![CI](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml/badge.svg)](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](../LICENSE)
 [![Node.js >=20](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](https://nodejs.org)
 
 GitHub Copilot is a production-grade agent. It already handles multi-step planning, MCP tool execution, context management, and streaming — everything you'd spend months rebuilding from scratch.
@@ -58,6 +58,9 @@ GitHub Copilot is a production-grade agent. It already handles multi-step planni
   - [`agentCard.skills` vs `memory.skills`](#agentcardskills-vs-memoryskills)
   - [Example](#example)
 - [Calling Other A2A Agents](#calling-other-a2a-agents)
+- [Conversations and restarts](#conversations-and-restarts)
+- [Steering a running task](#steering-a-running-task)
+- [Permissions and questions](#permissions-and-questions-interactions)
 - [Event Transport (Observability)](#event-transport-observability)
   - [Default (A2A sideband)](#default-a2a-sideband)
   - [HTTP collector](#http-collector)
@@ -112,14 +115,15 @@ LangGraph / ADK / Microsoft Agent Framework
 # Install globally
 npm install -g a2a-copilot
 
-# Run the bundled example agent
-a2a-copilot --config agents/example/config.json
+# Run the bundled example agent (it ships inside the package)
+a2a-copilot --config "$(npm root -g)/a2a-copilot/agents/example/config.json"
 ```
 
 Or run without installing:
 
 ```bash
-npx a2a-copilot --config agents/example/config.json
+# with your own config file
+npx a2a-copilot --config ./config.json
 ```
 
 > **⚠️ Authentication required:** You must set a `GITHUB_TOKEN` environment variable **or** run `gh auth login` before starting the server. Without valid GitHub credentials the server will fail with an auth error. You also need a GitHub account with Copilot access.
@@ -141,12 +145,14 @@ Express Server  (a2a-copilot)
   │  ├─ /context/build                → Trigger context discovery
   │  └─ /health                       → Health check
   │
-  │  @a2a-js/sdk  DefaultRequestHandler
+  │  @a2a-wrapper/core  (owns the A2A protocol and the A2A SDK)
+  │  ├─ run runtime      — task lifecycle, cancel, queue / steer / interrupt, input-required
+  │  └─ context binding  — contextId → Copilot session id (in memory unless you pass a persistent runStore)
   ▼
-CopilotExecutor  (AgentExecutor)
-  │  ├─ SessionManager  — contextId → Copilot session
-  │  ├─ Streaming       — delta events → A2A artifact chunks
-  │  └─ EventPublisher  — Copilot events → A2A events
+CopilotProvider  (core's provider contract; knows only Copilot)
+  │  ├─ sessions         — create / resume Copilot sessions, permission + question handlers
+  │  ├─ streaming        — Copilot events → status text, artifacts, trace events, usage
+  │  └─ steering         — native `mode: "immediate"` sends, abort, queue flush
   │
   │  @github/copilot-sdk
   ▼
@@ -205,6 +211,7 @@ a2a-copilot [options]
   --agent-description <desc>    Agent description
   --stream-artifacts            Stream chunks in real time (A2A spec mode)
   --no-stream-artifacts         Buffer artifacts — Inspector-compatible (default)
+  --interactions <mode>         auto | ask                       (default: auto, see "Permissions and questions")
   --log-level <level>           debug | info | warn | error      (default: info)
   --help                        Show this help
   --version                     Show version
@@ -215,11 +222,37 @@ a2a-copilot [options]
 ```typescript
 import { createA2AServer, resolveConfig } from 'a2a-copilot';
 
-const config = await resolveConfig({ configPath: 'agents/example/config.json' });
-const { server, url } = await createA2AServer(config);
+const config = resolveConfig('agents/example/config.json');
+const handle = await createA2AServer(config, {
+  // optional: where context bindings live (see "Conversations and restarts")
+  // runStore: myPersistentRunStore,
+  // optional: custom sideband event transport (Kafka, Redis, ...)
+  // eventTransport: async (event) => { /* ... */ },
+});
 
-console.log(`Agent running at ${url}`);
+// handle.provider: the CopilotProvider (a `ProviderExecutor` of @a2a-wrapper/core)
+// handle.registry: core's run runtime (cancel, steering, interactions, bindings)
+await handle.shutdown();
 ```
+
+`CopilotProvider` implements `@a2a-wrapper/core`'s `ProviderExecutor`; it does not depend on `@a2a-js/sdk`
+(only core does).
+
+#### Breaking changes (major release) and migration
+
+- **`CopilotExecutor` and `SessionManager` are removed**, with no shim. Use `CopilotProvider` (a `ProviderExecutor`: `run`,
+  `steer`, `abort`, `release`, `probeSession`) behind core's run runtime. It is not an SDK `AgentExecutor`: there is no
+  `execute(ctx, bus)` or `cancelTask`; cancel, steering and replies go through the A2A endpoints (or core's `RunRegistry`).
+- **`createA2AServer(config, options?)`** takes `{ runStore?, taskStore?, eventTransport? }` and returns `{ provider, registry,
+  server, app, shutdown }`: `provider` is the `CopilotProvider`, `registry` core's run runtime. There is no `executor` any more;
+  use `handle.provider.buildContext()` where you used `executor.buildContext()`.
+- **No A2A SDK types in the public API.** `buildAgentCard` returns `@a2a-wrapper/core`'s own `AgentCard` type (plain data; the card
+  served over HTTP is unchanged), and the server handle has `app`, `server`, `provider`, `registry`, `eventTransport` and
+  `shutdown()`: `handle.executor` is no longer part of the type. Cancel, steering and replies go through the A2A endpoints or
+  `handle.registry`; code that needs the SDK-typed objects uses `@a2a-wrapper/core/legacy`.
+- The `publishStatus`, `publishFinalArtifact`, `publishStreamingChunk` and `publishLastChunkMarker` re-exports (`a2a-copilot` and
+  `a2a-copilot/copilot`) are removed: import them from `@a2a-wrapper/core/legacy` if you publish on an SDK event bus yourself.
+- Custom event transports: pass `{ eventTransport }` (it used to be set on `executor.customTransport`).
 
 ## Configuration
 
@@ -292,6 +325,7 @@ Create a `config.json` (see `agents/example/config.json` for the fully annotated
 | `COPILOT_PROVIDER_WIRE_API` | BYOK wire API: `completions`\|`responses` | `completions` |
 | `WORKSPACE_DIR` | Workspace directory | _(empty)_ |
 | `STREAM_ARTIFACTS` | Stream chunks in real time | `false` |
+| `INTERACTIONS_MODE` | `auto` or `ask`: ask the A2A client for permissions and questions | `auto` |
 | `LOG_LEVEL` | `debug`\|`info`\|`warn`\|`error` | `info` |
 | `AGENT_NAME` | Override agent card name | _(from config)_ |
 | `AGENT_DESCRIPTION` | Override agent card description | _(from config)_ |
@@ -301,6 +335,102 @@ See [`.env.example`](.env.example) for the full reference.
 ### Choosing a model
 
 `copilot.model` (or `--model`, `COPILOT_MODEL`) defaults to `auto`: the Copilot runtime picks a model your account can use. Unset, empty and `default` mean the same. Set an explicit name (for example `gpt-4.1`) to pin one; names change over time and depend on your plan, so the wrapper does not hard-code any. With a custom BYOK provider (below) `auto` does not apply and `model` is required.
+
+## Conversations and restarts
+
+Messages that carry the same `contextId` continue the same Copilot session. The Copilot session id is bound to the
+`contextId` by core (`run.bind`, before the first output) and resumed with the SDK's `resumeSession` on the next turn, so
+the model remembers earlier turns. A session the Copilot runtime no longer has is not an error: core forgets the binding
+and runs the same turn on a fresh session.
+
+### What survives a restart
+
+- Core ships only an in-memory `RunStore` (the record of which Copilot session belongs to which `contextId`). The `a2a-copilot` CLI
+  offers no persistent one, so **when run from the CLI nothing resumes after a restart**: the next message on a `contextId`
+  starts a new Copilot session.
+- Resume works only when you embed the wrapper and pass your own persistent `runStore` (an implementation of core's
+  `RunStore` interface), and only while the context's binding has not expired (see the `session` settings):
+
+  <!-- snippet-prelude: declare const MyPersistentRunStore: new () => NonNullable<NonNullable<Parameters<typeof import("a2a-copilot").createA2AServer>[1]>["runStore"]>; -->
+  ```typescript
+  import { createA2AServer, resolveConfig } from 'a2a-copilot';
+
+  const handle = await createA2AServer(resolveConfig('agent.json'), { runStore: new MyPersistentRunStore() });
+  ```
+- The A2A task store (what `tasks/get` and `tasks/list` read) is in memory unless you also pass your own `taskStore` (core's
+  `TaskStore` interface, see the [core README](../packages/core/README.md#task-store)): `createA2AServer(config, { runStore,
+  taskStore })`. Task status, history and artifacts then survive a restart. Pass both: with a `taskStore` alone, a task the
+  restart interrupted is only marked failed when a client next asks for it, and its backend run is not stopped. The CLI
+  cannot configure either. One server process per task store.
+- In-flight tasks do not survive a restart either way: the running turn is lost.
+- A built-in persistent store is tracked in [#69](https://github.com/shashikanth-gs/a2a-wrapper/issues/69).
+
+- `session.reuseByContext: false` (or `session.ttl <= 0`) gives every turn its own session and binds nothing.
+- `session.ttl` (default 1 hour) is the **maximum age** of a context's session, as it always was: a context is resumed only
+  while its session is younger than `ttl`, however recently it was used; after that the next message starts a new session.
+- `session.idleTtl` (unset by default) is an optional **idle** expiry, measured from the last use of the context.
+- `session.cleanupInterval` only releases the idle in-process handle; the session stays on disk and resumes.
+
+## Steering a running task
+
+Send a second message to a task that is still running and choose what it means with the message metadata
+`urn:a2a-wrapper:delivery:v1`:
+
+| Delivery | What happens |
+|---|---|
+| `queue` (default) | The message waits and runs as the next turn of the same task, on the same session. |
+| `steer` | Sent with Copilot's native `mode: "immediate"`. The answer is `inserted` when Copilot reports it folded the message into the turn in flight, or `queued` (held by Copilot) when it did not consume it in time (`timeouts.steerAck`, default 5 s) or ran it as its own run; the task then continues with that message's own turn. |
+| `interrupt` | `session.abort()`, then the message runs next. Copilot's own queue is kept. |
+
+The caller gets one `Message` carrying the result under `urn:a2a-wrapper:delivery-result:v1`. A cancel (`tasks/cancel`)
+calls `session.abort()` and also clears Copilot's queue. `mode: "immediate"` is an experimental Copilot SDK surface.
+
+Known limitations:
+
+- A `steer` answered `queued` splits the task into turns. If Copilot later reports that it folded the message into the turn
+  in flight, the wrapper keeps that turn going (no split). Output that Copilot produces for a held message while an
+  `interrupt` is running is attributed to the held message's turn.
+- A task with a held (queued) message publishes the first turn's result as a non-final `working` status, so `x-usage` can
+  appear on a `working` status. Clients that read usage only from terminal metadata should read the completed status.
+- In `streamArtifactChunks` mode the stored task holds the response text twice (the chunks, then the last-chunk marker with
+  the full text, both appended). This is the behaviour of earlier releases and is kept.
+
+## Permissions and questions (`interactions`)
+
+By default the wrapper is headless: nobody is asked and **every permission request is approved** (this is what it has
+always done). Set `interactions.mode` to `ask` to route them through the A2A client instead:
+
+```json
+{
+  "interactions": {
+    "mode": "ask",
+    "timeoutMs": 600000,
+    "onTimeout": "fail",
+    "autoAnswer": [
+      { "match": { "risk": "low" }, "answer": { "kind": "allow_once" } },
+      { "match": { "tool": "shell" }, "answer": { "decline": true } }
+    ]
+  }
+}
+```
+
+- **`mode: "ask"`**: a permission request (run a command, write a file, fetch a URL, call a tool) parks the task as
+  `input-required`; the status message names it ("Run a shell command", the command, the risk) and lists the options
+  (`1. Allow`, `2. Deny`) with a short reply code. Reply with a new message on the same task: `1 K7M2` (the code is
+  required to approve), `no`, or a structured reply `{ "interactionId": "...", "optionId": "allow" | "reject",
+  "feedback": "..." }`. Only an explicit allow approves; a timeout, a cancel or any unusable reply denies. Copilot's
+  `ask_user` questions are offered to the model only in this mode and arrive as `question` interactions.
+- **`autoAnswer`**: rules answered without a person, first match wins, in both modes. `match` fields are `kind`, `risk`
+  (`low` for reads and read-only MCP tools, `medium` for URLs and other MCP tools, `high` for shell and writes), `tool`
+  (`shell`, `write`, `read`, `fetch`, `<server>/<tool>`) and `action`. In `auto` mode a rule decides what it matches and the
+  rest is still approved.
+- `timeoutMs` (default 10 minutes) and `onTimeout`: `fail` (default) ends the task, `deny` lets the run go on with the
+  request denied.
+- Also `--interactions ask` and `INTERACTIONS_MODE=ask`.
+- Whether the pre-tool hook may approve a tool call itself (nobody could answer) follows the interaction policy of the run
+  runtime (core reports it on every request), not only this wrapper's own `interactions` config. They are the same in a
+  normal deployment; the difference matters only for a program that builds the runtime with another policy.
+- After a restart a task waiting for an answer fails with "server restarted" (the Copilot request id is not re-attached).
 
 ## Bring Your Own Model (BYOK)
 
@@ -606,7 +736,7 @@ Every event goes through the configured transport (A2A sideband by default, or y
 
 | Event | When | `data` | A2A sideband artifact |
 |---|---|---|---|
-| `agent_started` | Once per task, right after the `working` status | `{ "backend": "copilot" }` | `trace.lifecycle` (`state: "started"`) |
+| `agent_started` | Once per task, right after the `working` status and the opening of the Copilot session | `{ "backend": "copilot" }` | `trace.lifecycle` (`state: "started"`) |
 | `tool_call_start` / `tool_call_end` | Around each MCP tool call | tool name, sanitized arguments / result, duration | `trace.mcp.start` / `trace.mcp` |
 | `thinking` | When the model streams reasoning | `{ "content": "…" }` | `trace.thinking` |
 | `context_window` | After each turn, when `trackUsage: true` | context-window snapshot | _none — transport only_ |
@@ -681,7 +811,7 @@ Add `trackUsage: true` to your `features` block:
 
 Every successfully completed task includes a `UsageTelemetryData` object under `metadata["x-usage"]` on the final status event — regardless of `trackUsage`. This gives you per-task totals with zero config.
 
-```json
+```jsonc
 {
   "kind": "status-update",
   "final": true,
@@ -773,8 +903,8 @@ Field names align with [OpenTelemetry Generative AI Semantic Conventions](https:
 ## Docker
 
 ```bash
-# Build
-docker build -t a2a-copilot:latest .
+# Build (from the monorepo root)
+docker build -f a2a-copilot/Dockerfile -t a2a-copilot:latest .
 
 # Run with a config file
 docker run -p 3000:3000 \
@@ -822,9 +952,10 @@ Example JSON-RPC request (`message/send`, v0.3-shaped — still accepted and aut
   "jsonrpc": "2.0",
   "id": 1,
   "method": "message/send",
-  "messageId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
   "params": {
     "message": {
+      "kind": "message",
+      "messageId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
       "role": "user",
       "parts": [{ "kind": "text", "text": "Hello, agent!" }]
     }
@@ -839,7 +970,8 @@ Streaming uses SSE for real-time status updates and artifact chunks. Set `--stre
 For debugging or sharing a single CLI instance across multiple agents:
 
 ```bash
-# Start CLI in headless mode
+# Start CLI in headless mode. Its protocol version must be one this release's
+# Copilot SDK supports, or the wrapper stops with "SDK protocol version mismatch".
 copilot --headless --port 4321
 
 # Point the wrapper at it
@@ -870,8 +1002,8 @@ This package is part of the [a2a-wrapper](https://github.com/shashikanth-gs/a2a-
 
 ## Contributing
 
-Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+Contributions are welcome! Please read [CONTRIBUTING.md](../CONTRIBUTING.md) first.
 
 ## License
 
-[MIT](LICENSE) © Shashi Kanth
+[MIT](../LICENSE) © Shashi Kanth

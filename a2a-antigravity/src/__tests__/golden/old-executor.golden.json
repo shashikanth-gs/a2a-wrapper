@@ -1,0 +1,2651 @@
+{
+  "plain-answer": {
+    "stream": [
+      {
+        "k": "task",
+        "state": "submitted"
+      },
+      {
+        "k": "status",
+        "state": "submitted",
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "working",
+        "text": "Processing request...",
+        "metaKeys": []
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "a2d79e21-ab99-4d69-b91e-151e39b60cfd",
+              "state": "started",
+              "backend": "antigravity"
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "094e2175-ca47-4763-ba5d-d9141674fb68",
+              "state": "finished",
+              "backend": "antigravity",
+              "usage": {
+                "inputTokens": 100,
+                "outputTokens": 20,
+                "cacheReadTokens": 40,
+                "cacheWriteTokens": 0,
+                "reasoningTokens": 5,
+                "totalTokens": 125,
+                "durationMs": 12
+              }
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "artifact",
+        "name": "trace.usage",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "model": "",
+              "inputTokens": 100,
+              "outputTokens": 20,
+              "cacheReadTokens": 40,
+              "cacheWriteTokens": 0,
+              "reasoningTokens": 5,
+              "durationMs": 12,
+              "timeToFirstTokenMs": null,
+              "cost": null,
+              "apiEndpoint": null,
+              "initiator": "antigravity"
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.usage"
+      },
+      {
+        "k": "artifact",
+        "name": "response",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "text": "Hello there"
+          }
+        ],
+        "extensions": [],
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "completed",
+        "metaKeys": [
+          "x-usage"
+        ],
+        "usage": {
+          "inputTokens": 100,
+          "outputTokens": 20,
+          "cacheReadTokens": 40,
+          "cacheWriteTokens": 0,
+          "reasoningTokens": 5,
+          "durationMs": 12,
+          "llmCalls": 1,
+          "model": "",
+          "cost": null,
+          "calls": [
+            {
+              "model": "",
+              "inputTokens": 100,
+              "outputTokens": 20,
+              "cacheReadTokens": 40,
+              "cacheWriteTokens": 0,
+              "reasoningTokens": 5,
+              "durationMs": 12,
+              "timeToFirstTokenMs": null,
+              "cost": null,
+              "apiEndpoint": null,
+              "initiator": "antigravity"
+            }
+          ]
+        }
+      }
+    ],
+    "blocking": {
+      "state": "completed",
+      "artifacts": [
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "trace.usage",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "response",
+          "text": "Hello there",
+          "parts": 1
+        }
+      ],
+      "metaKeys": [
+        "x-usage"
+      ]
+    }
+  },
+  "streamed-chunks": {
+    "stream": [
+      {
+        "k": "task",
+        "state": "submitted"
+      },
+      {
+        "k": "status",
+        "state": "submitted",
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "working",
+        "text": "Processing request...",
+        "metaKeys": []
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "97088a15-4512-4b49-8d3b-89787724faaf",
+              "state": "started",
+              "backend": "antigravity"
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "537fd044-99f7-40f1-95c1-13915127661a",
+              "state": "finished",
+              "backend": "antigravity",
+              "usage": {
+                "inputTokens": 100,
+                "outputTokens": 20,
+                "cacheReadTokens": 40,
+                "cacheWriteTokens": 0,
+                "reasoningTokens": 5,
+                "totalTokens": 125,
+                "durationMs": 12
+              }
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "artifact",
+        "name": "response",
+        "append": true,
+        "lastChunk": false,
+        "parts": [
+          {
+            "text": "Hel"
+          }
+        ],
+        "extensions": [],
+        "metaKeys": []
+      },
+      {
+        "k": "artifact",
+        "name": "response",
+        "append": true,
+        "lastChunk": false,
+        "parts": [
+          {
+            "text": "lo wor"
+          }
+        ],
+        "extensions": [],
+        "metaKeys": []
+      },
+      {
+        "k": "artifact",
+        "name": "response",
+        "append": true,
+        "lastChunk": false,
+        "parts": [
+          {
+            "text": "ld"
+          }
+        ],
+        "extensions": [],
+        "metaKeys": []
+      },
+      {
+        "k": "artifact",
+        "name": "trace.usage",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "model": "",
+              "inputTokens": 100,
+              "outputTokens": 20,
+              "cacheReadTokens": 40,
+              "cacheWriteTokens": 0,
+              "reasoningTokens": 5,
+              "durationMs": 12,
+              "timeToFirstTokenMs": null,
+              "cost": null,
+              "apiEndpoint": null,
+              "initiator": "antigravity"
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.usage"
+      },
+      {
+        "k": "artifact",
+        "name": "response",
+        "append": true,
+        "lastChunk": true,
+        "parts": [
+          {
+            "text": "Hello world"
+          }
+        ],
+        "extensions": [],
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "completed",
+        "metaKeys": [
+          "x-usage"
+        ],
+        "usage": {
+          "inputTokens": 100,
+          "outputTokens": 20,
+          "cacheReadTokens": 40,
+          "cacheWriteTokens": 0,
+          "reasoningTokens": 5,
+          "durationMs": 12,
+          "llmCalls": 1,
+          "model": "",
+          "cost": null,
+          "calls": [
+            {
+              "model": "",
+              "inputTokens": 100,
+              "outputTokens": 20,
+              "cacheReadTokens": 40,
+              "cacheWriteTokens": 0,
+              "reasoningTokens": 5,
+              "durationMs": 12,
+              "timeToFirstTokenMs": null,
+              "cost": null,
+              "apiEndpoint": null,
+              "initiator": "antigravity"
+            }
+          ]
+        }
+      }
+    ],
+    "blocking": {
+      "state": "completed",
+      "artifacts": [
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "response",
+          "text": "Hello worldHello world",
+          "parts": 4
+        },
+        {
+          "name": "trace.usage",
+          "text": "",
+          "parts": 1
+        }
+      ],
+      "metaKeys": [
+        "x-usage"
+      ]
+    }
+  },
+  "chunks-on-but-text-only-in-terminal": {
+    "stream": [
+      {
+        "k": "task",
+        "state": "submitted"
+      },
+      {
+        "k": "status",
+        "state": "submitted",
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "working",
+        "text": "Processing request...",
+        "metaKeys": []
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "0cba2019-0849-486d-b250-9e0353fa8f1f",
+              "state": "started",
+              "backend": "antigravity"
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "905ad6bb-c3c9-4860-b345-2c1743db887b",
+              "state": "finished",
+              "backend": "antigravity",
+              "usage": null
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "artifact",
+        "name": "response",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "text": "only at the end"
+          }
+        ],
+        "extensions": [],
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "completed",
+        "metaKeys": [
+          "x-usage"
+        ],
+        "usage": {
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0,
+          "reasoningTokens": 0,
+          "durationMs": 0,
+          "llmCalls": 0,
+          "model": null,
+          "cost": null,
+          "calls": []
+        }
+      }
+    ],
+    "blocking": {
+      "state": "completed",
+      "artifacts": [
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "response",
+          "text": "only at the end",
+          "parts": 1
+        }
+      ],
+      "metaKeys": [
+        "x-usage"
+      ]
+    }
+  },
+  "text-only-in-terminal": {
+    "stream": [
+      {
+        "k": "task",
+        "state": "submitted"
+      },
+      {
+        "k": "status",
+        "state": "submitted",
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "working",
+        "text": "Processing request...",
+        "metaKeys": []
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "6b85f2cf-c1e0-4be9-a69f-41e3960098ce",
+              "state": "started",
+              "backend": "antigravity"
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "6ea9f4fd-0d3b-454b-8614-3d6a456e9d89",
+              "state": "finished",
+              "backend": "antigravity",
+              "usage": null
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "artifact",
+        "name": "response",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "text": "only at the end"
+          }
+        ],
+        "extensions": [],
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "completed",
+        "metaKeys": [
+          "x-usage"
+        ],
+        "usage": {
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0,
+          "reasoningTokens": 0,
+          "durationMs": 0,
+          "llmCalls": 0,
+          "model": null,
+          "cost": null,
+          "calls": []
+        }
+      }
+    ],
+    "blocking": {
+      "state": "completed",
+      "artifacts": [
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "response",
+          "text": "only at the end",
+          "parts": 1
+        }
+      ],
+      "metaKeys": [
+        "x-usage"
+      ]
+    }
+  },
+  "empty-answer": {
+    "stream": [
+      {
+        "k": "task",
+        "state": "submitted"
+      },
+      {
+        "k": "status",
+        "state": "submitted",
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "working",
+        "text": "Processing request...",
+        "metaKeys": []
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "0426e369-122f-4b5a-a0f8-e7fff008a29e",
+              "state": "started",
+              "backend": "antigravity"
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "b987da35-efdd-484a-8ca2-7a7d6cbdaa89",
+              "state": "finished",
+              "backend": "antigravity",
+              "usage": null
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "artifact",
+        "name": "response",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "text": "No text response was returned."
+          }
+        ],
+        "extensions": [],
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "completed",
+        "metaKeys": [
+          "x-usage"
+        ],
+        "usage": {
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0,
+          "reasoningTokens": 0,
+          "durationMs": 0,
+          "llmCalls": 0,
+          "model": null,
+          "cost": null,
+          "calls": []
+        }
+      }
+    ],
+    "blocking": {
+      "state": "completed",
+      "artifacts": [
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "response",
+          "text": "No text response was returned.",
+          "parts": 1
+        }
+      ],
+      "metaKeys": [
+        "x-usage"
+      ]
+    }
+  },
+  "structured-output-only": {
+    "stream": [
+      {
+        "k": "task",
+        "state": "submitted"
+      },
+      {
+        "k": "status",
+        "state": "submitted",
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "working",
+        "text": "Processing request...",
+        "metaKeys": []
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "55deb38d-acf4-4624-84ff-ce6e73b0143a",
+              "state": "started",
+              "backend": "antigravity"
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "1a097940-6b19-46fa-9b7f-856001f490d2",
+              "state": "finished",
+              "backend": "antigravity",
+              "usage": null
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "artifact",
+        "name": "trace.structured_output",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "output": {
+                "answer": 42,
+                "items": [
+                  "a",
+                  "b"
+                ]
+              }
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.structured_output"
+      },
+      {
+        "k": "artifact",
+        "name": "response",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "text": "{\n  \"answer\": 42,\n  \"items\": [\n    \"a\",\n    \"b\"\n  ]\n}"
+          }
+        ],
+        "extensions": [],
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "completed",
+        "metaKeys": [
+          "x-usage"
+        ],
+        "usage": {
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0,
+          "reasoningTokens": 0,
+          "durationMs": 0,
+          "llmCalls": 0,
+          "model": null,
+          "cost": null,
+          "calls": []
+        }
+      }
+    ],
+    "blocking": {
+      "state": "completed",
+      "artifacts": [
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "trace.structured_output",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "response",
+          "text": "{\n  \"answer\": 42,\n  \"items\": [\n    \"a\",\n    \"b\"\n  ]\n}",
+          "parts": 1
+        }
+      ],
+      "metaKeys": [
+        "x-usage"
+      ]
+    }
+  },
+  "structured-output-with-text": {
+    "stream": [
+      {
+        "k": "task",
+        "state": "submitted"
+      },
+      {
+        "k": "status",
+        "state": "submitted",
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "working",
+        "text": "Processing request...",
+        "metaKeys": []
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "23911f7a-2d91-4d55-899a-0ccc1ec3f720",
+              "state": "started",
+              "backend": "antigravity"
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "3a789cc6-f58c-413e-baa4-2ab5836d58d2",
+              "state": "finished",
+              "backend": "antigravity",
+              "usage": null
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "artifact",
+        "name": "trace.structured_output",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "output": {
+                "ok": true
+              }
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.structured_output"
+      },
+      {
+        "k": "artifact",
+        "name": "response",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "text": "see data"
+          }
+        ],
+        "extensions": [],
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "completed",
+        "metaKeys": [
+          "x-usage"
+        ],
+        "usage": {
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0,
+          "reasoningTokens": 0,
+          "durationMs": 0,
+          "llmCalls": 0,
+          "model": null,
+          "cost": null,
+          "calls": []
+        }
+      }
+    ],
+    "blocking": {
+      "state": "completed",
+      "artifacts": [
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "trace.structured_output",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "response",
+          "text": "see data",
+          "parts": 1
+        }
+      ],
+      "metaKeys": [
+        "x-usage"
+      ]
+    }
+  },
+  "trace-events": {
+    "stream": [
+      {
+        "k": "task",
+        "state": "submitted"
+      },
+      {
+        "k": "status",
+        "state": "submitted",
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "working",
+        "text": "Processing request...",
+        "metaKeys": []
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "9b384992-8f17-4d47-9ff1-91ea4309681d",
+              "state": "started",
+              "backend": "antigravity"
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "artifact",
+        "name": "trace.thinking",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "7140cd1c-53f0-4b88-b56e-3d86f4c076f5",
+              "content": "thinking about it"
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.thinking"
+      },
+      {
+        "k": "artifact",
+        "name": "trace.mcp.start",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "d10ae521-7dfd-4580-bd31-eaecb193ab5e",
+              "backend": "antigravity",
+              "toolKind": "antigravity",
+              "tool": "view_file",
+              "itemId": "t1",
+              "args": {
+                "path": "a.txt"
+              }
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.mcp.start"
+      },
+      {
+        "k": "artifact",
+        "name": "trace.mcp.start",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "2d44ed49-65ed-460b-aacf-afa72e2afbf5",
+              "backend": "antigravity",
+              "toolKind": "antigravity",
+              "tool": "run_command",
+              "itemId": null,
+              "args": {
+                "command_line": "ls",
+                "api_key": "<redacted>",
+                "nested": {
+                  "Token": "<redacted>",
+                  "ok": 1
+                }
+              }
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.mcp.start"
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "b7cf8148-873d-4a9f-a57d-814cd8e07332",
+              "state": "finished",
+              "backend": "antigravity",
+              "usage": {
+                "inputTokens": 100,
+                "outputTokens": 20,
+                "cacheReadTokens": 40,
+                "cacheWriteTokens": 0,
+                "reasoningTokens": 5,
+                "totalTokens": 125,
+                "durationMs": 12
+              }
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "artifact",
+        "name": "trace.usage",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "model": "",
+              "inputTokens": 100,
+              "outputTokens": 20,
+              "cacheReadTokens": 40,
+              "cacheWriteTokens": 0,
+              "reasoningTokens": 5,
+              "durationMs": 12,
+              "timeToFirstTokenMs": null,
+              "cost": null,
+              "apiEndpoint": null,
+              "initiator": "antigravity"
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.usage"
+      },
+      {
+        "k": "artifact",
+        "name": "response",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "text": "done with tools"
+          }
+        ],
+        "extensions": [],
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "completed",
+        "metaKeys": [
+          "x-usage"
+        ],
+        "usage": {
+          "inputTokens": 100,
+          "outputTokens": 20,
+          "cacheReadTokens": 40,
+          "cacheWriteTokens": 0,
+          "reasoningTokens": 5,
+          "durationMs": 12,
+          "llmCalls": 1,
+          "model": "",
+          "cost": null,
+          "calls": [
+            {
+              "model": "",
+              "inputTokens": 100,
+              "outputTokens": 20,
+              "cacheReadTokens": 40,
+              "cacheWriteTokens": 0,
+              "reasoningTokens": 5,
+              "durationMs": 12,
+              "timeToFirstTokenMs": null,
+              "cost": null,
+              "apiEndpoint": null,
+              "initiator": "antigravity"
+            }
+          ]
+        }
+      }
+    ],
+    "blocking": {
+      "state": "completed",
+      "artifacts": [
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "trace.thinking",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "trace.mcp.start",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "trace.mcp.start",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "trace.usage",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "response",
+          "text": "done with tools",
+          "parts": 1
+        }
+      ],
+      "metaKeys": [
+        "x-usage"
+      ]
+    }
+  },
+  "trace-features-off": {
+    "stream": [
+      {
+        "k": "task",
+        "state": "submitted"
+      },
+      {
+        "k": "status",
+        "state": "submitted",
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "working",
+        "text": "Processing request...",
+        "metaKeys": []
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "39abe207-975c-45a3-9ce9-47312a49b480",
+              "state": "started",
+              "backend": "antigravity"
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "5ac017b1-f29e-4b8d-8e44-aaac9e951904",
+              "state": "finished",
+              "backend": "antigravity",
+              "usage": null
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "artifact",
+        "name": "response",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "text": "quiet"
+          }
+        ],
+        "extensions": [],
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "completed",
+        "metaKeys": [
+          "x-usage"
+        ],
+        "usage": {
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0,
+          "reasoningTokens": 0,
+          "durationMs": 0,
+          "llmCalls": 0,
+          "model": null,
+          "cost": null,
+          "calls": []
+        }
+      }
+    ],
+    "blocking": {
+      "state": "completed",
+      "artifacts": [
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "response",
+          "text": "quiet",
+          "parts": 1
+        }
+      ],
+      "metaKeys": [
+        "x-usage"
+      ]
+    }
+  },
+  "no-usage": {
+    "stream": [
+      {
+        "k": "task",
+        "state": "submitted"
+      },
+      {
+        "k": "status",
+        "state": "submitted",
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "working",
+        "text": "Processing request...",
+        "metaKeys": []
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "c5c14037-2a31-4ac6-9a23-c43eed203706",
+              "state": "started",
+              "backend": "antigravity"
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "205e82d4-7d94-41be-b34f-0025846d62fc",
+              "state": "finished",
+              "backend": "antigravity",
+              "usage": null
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "artifact",
+        "name": "response",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "text": "no usage reported"
+          }
+        ],
+        "extensions": [],
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "completed",
+        "metaKeys": [
+          "x-usage"
+        ],
+        "usage": {
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0,
+          "reasoningTokens": 0,
+          "durationMs": 0,
+          "llmCalls": 0,
+          "model": null,
+          "cost": null,
+          "calls": []
+        }
+      }
+    ],
+    "blocking": {
+      "state": "completed",
+      "artifacts": [
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "response",
+          "text": "no usage reported",
+          "parts": 1
+        }
+      ],
+      "metaKeys": [
+        "x-usage"
+      ]
+    }
+  },
+  "usage-only-in-terminal": {
+    "stream": [
+      {
+        "k": "task",
+        "state": "submitted"
+      },
+      {
+        "k": "status",
+        "state": "submitted",
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "working",
+        "text": "Processing request...",
+        "metaKeys": []
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "bb1eba99-0dc3-44ad-91e5-451700b5b6ab",
+              "state": "started",
+              "backend": "antigravity"
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "7a766080-d623-4978-a98f-482a1b614c75",
+              "state": "finished",
+              "backend": "antigravity",
+              "usage": {
+                "inputTokens": 100,
+                "outputTokens": 20,
+                "cacheReadTokens": 40,
+                "cacheWriteTokens": 0,
+                "reasoningTokens": 5,
+                "totalTokens": 125,
+                "durationMs": 12,
+                "model": "gemini-x"
+              }
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "artifact",
+        "name": "response",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "text": "late usage"
+          }
+        ],
+        "extensions": [],
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "completed",
+        "metaKeys": [
+          "x-usage"
+        ],
+        "usage": {
+          "inputTokens": 100,
+          "outputTokens": 20,
+          "cacheReadTokens": 40,
+          "cacheWriteTokens": 0,
+          "reasoningTokens": 5,
+          "durationMs": 12,
+          "llmCalls": 1,
+          "model": "gemini-x",
+          "cost": null,
+          "calls": [
+            {
+              "model": "gemini-x",
+              "inputTokens": 100,
+              "outputTokens": 20,
+              "cacheReadTokens": 40,
+              "cacheWriteTokens": 0,
+              "reasoningTokens": 5,
+              "durationMs": 12,
+              "timeToFirstTokenMs": null,
+              "cost": null,
+              "apiEndpoint": null,
+              "initiator": "antigravity"
+            }
+          ]
+        }
+      }
+    ],
+    "blocking": {
+      "state": "completed",
+      "artifacts": [
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "response",
+          "text": "late usage",
+          "parts": 1
+        }
+      ],
+      "metaKeys": [
+        "x-usage"
+      ]
+    }
+  },
+  "track-usage-off": {
+    "stream": [
+      {
+        "k": "task",
+        "state": "submitted"
+      },
+      {
+        "k": "status",
+        "state": "submitted",
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "working",
+        "text": "Processing request...",
+        "metaKeys": []
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "79c18a5a-bfcc-453f-97fd-2d963cb2a41e",
+              "state": "started",
+              "backend": "antigravity"
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "4e40e499-165d-487b-be0e-d2bb2d931d87",
+              "state": "finished",
+              "backend": "antigravity",
+              "usage": {
+                "inputTokens": 100,
+                "outputTokens": 20,
+                "cacheReadTokens": 40,
+                "cacheWriteTokens": 0,
+                "reasoningTokens": 5,
+                "totalTokens": 125,
+                "durationMs": 12
+              }
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "artifact",
+        "name": "response",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "text": "untracked"
+          }
+        ],
+        "extensions": [],
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "completed",
+        "metaKeys": [
+          "x-usage"
+        ],
+        "usage": {
+          "inputTokens": 100,
+          "outputTokens": 20,
+          "cacheReadTokens": 40,
+          "cacheWriteTokens": 0,
+          "reasoningTokens": 5,
+          "durationMs": 12,
+          "llmCalls": 1,
+          "model": "",
+          "cost": null,
+          "calls": [
+            {
+              "model": "",
+              "inputTokens": 100,
+              "outputTokens": 20,
+              "cacheReadTokens": 40,
+              "cacheWriteTokens": 0,
+              "reasoningTokens": 5,
+              "durationMs": 12,
+              "timeToFirstTokenMs": null,
+              "cost": null,
+              "apiEndpoint": null,
+              "initiator": "antigravity"
+            }
+          ]
+        }
+      }
+    ],
+    "blocking": {
+      "state": "completed",
+      "artifacts": [
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "response",
+          "text": "untracked",
+          "parts": 1
+        }
+      ],
+      "metaKeys": [
+        "x-usage"
+      ]
+    }
+  },
+  "model-from-config": {
+    "stream": [
+      {
+        "k": "task",
+        "state": "submitted"
+      },
+      {
+        "k": "status",
+        "state": "submitted",
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "working",
+        "text": "Processing request...",
+        "metaKeys": []
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "1bb782ea-ad23-4a43-8c30-96c69fdbf853",
+              "state": "started",
+              "backend": "antigravity"
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "3eb95cb8-79b8-42eb-b1b3-eff06c34fa67",
+              "state": "finished",
+              "backend": "antigravity",
+              "usage": null
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "artifact",
+        "name": "trace.usage",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "model": "gemini-3-pro",
+              "inputTokens": 100,
+              "outputTokens": 20,
+              "cacheReadTokens": 40,
+              "cacheWriteTokens": 0,
+              "reasoningTokens": 5,
+              "durationMs": 12,
+              "timeToFirstTokenMs": null,
+              "cost": null,
+              "apiEndpoint": null,
+              "initiator": "antigravity"
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.usage"
+      },
+      {
+        "k": "artifact",
+        "name": "response",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "text": "m"
+          }
+        ],
+        "extensions": [],
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "completed",
+        "metaKeys": [
+          "x-usage"
+        ],
+        "usage": {
+          "inputTokens": 100,
+          "outputTokens": 20,
+          "cacheReadTokens": 40,
+          "cacheWriteTokens": 0,
+          "reasoningTokens": 5,
+          "durationMs": 12,
+          "llmCalls": 1,
+          "model": "gemini-3-pro",
+          "cost": null,
+          "calls": [
+            {
+              "model": "gemini-3-pro",
+              "inputTokens": 100,
+              "outputTokens": 20,
+              "cacheReadTokens": 40,
+              "cacheWriteTokens": 0,
+              "reasoningTokens": 5,
+              "durationMs": 12,
+              "timeToFirstTokenMs": null,
+              "cost": null,
+              "apiEndpoint": null,
+              "initiator": "antigravity"
+            }
+          ]
+        }
+      }
+    ],
+    "blocking": {
+      "state": "completed",
+      "artifacts": [
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "trace.usage",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "response",
+          "text": "m",
+          "parts": 1
+        }
+      ],
+      "metaKeys": [
+        "x-usage"
+      ]
+    }
+  },
+  "bridge-failed-event": {
+    "stream": [
+      {
+        "k": "task",
+        "state": "submitted"
+      },
+      {
+        "k": "status",
+        "state": "submitted",
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "working",
+        "text": "Processing request...",
+        "metaKeys": []
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "65fa6b7e-658a-4c35-9440-c123d5749dd9",
+              "state": "started",
+              "backend": "antigravity"
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "ea6f90bf-1b36-4487-924c-d8f2ab0ac5ce",
+              "state": "error",
+              "backend": "antigravity",
+              "code": "AUTH_ERROR",
+              "message": "API key not valid. token=<redacted> and password=<redacted>"
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "status",
+        "state": "failed",
+        "text": "API key not valid. token=<redacted> and password=<redacted>",
+        "metaKeys": []
+      }
+    ],
+    "blocking": {
+      "state": "failed",
+      "text": "API key not valid. token=<redacted> and password=<redacted>",
+      "artifacts": [
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        }
+      ],
+      "metaKeys": []
+    }
+  },
+  "failed-after-partial-text": {
+    "stream": [
+      {
+        "k": "task",
+        "state": "submitted"
+      },
+      {
+        "k": "status",
+        "state": "submitted",
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "working",
+        "text": "Processing request...",
+        "metaKeys": []
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "b161c010-f7aa-482d-9cb2-2ba755f061a9",
+              "state": "started",
+              "backend": "antigravity"
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "0787f422-4799-48d6-a8b6-66e6c96db29a",
+              "state": "error",
+              "backend": "antigravity",
+              "code": "RUNTIMEERROR",
+              "message": "boom"
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "status",
+        "state": "failed",
+        "text": "boom",
+        "metaKeys": []
+      }
+    ],
+    "blocking": {
+      "state": "failed",
+      "text": "boom",
+      "artifacts": [
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        },
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        }
+      ],
+      "metaKeys": []
+    }
+  },
+  "bridge-dies": {
+    "stream": [
+      {
+        "k": "task",
+        "state": "submitted"
+      },
+      {
+        "k": "status",
+        "state": "submitted",
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "working",
+        "text": "Processing request...",
+        "metaKeys": []
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "b0b5597c-a4c4-4a25-bc76-06c53ec91d67",
+              "state": "started",
+              "backend": "antigravity"
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "status",
+        "state": "failed",
+        "text": "Antigravity bridge exited (1, null) secret=<redacted>",
+        "metaKeys": []
+      }
+    ],
+    "blocking": {
+      "state": "failed",
+      "text": "Antigravity bridge exited (1, null) secret=<redacted>",
+      "artifacts": [
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        }
+      ],
+      "metaKeys": []
+    }
+  },
+  "bridge-canceled-by-itself": {
+    "stream": [
+      {
+        "k": "task",
+        "state": "submitted"
+      },
+      {
+        "k": "status",
+        "state": "submitted",
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "working",
+        "text": "Processing request...",
+        "metaKeys": []
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "93dd5cf7-6d60-4c19-a46c-2f403ca4bc0f",
+              "state": "started",
+              "backend": "antigravity"
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "status",
+        "state": "canceled",
+        "text": "Canceled",
+        "metaKeys": []
+      }
+    ],
+    "blocking": {
+      "state": "canceled",
+      "text": "Canceled",
+      "artifacts": [
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        }
+      ],
+      "metaKeys": []
+    }
+  },
+  "events-disabled": {
+    "stream": [
+      {
+        "k": "task",
+        "state": "submitted"
+      },
+      {
+        "k": "status",
+        "state": "submitted",
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "working",
+        "text": "Processing request...",
+        "metaKeys": []
+      },
+      {
+        "k": "artifact",
+        "name": "response",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "text": "silent"
+          }
+        ],
+        "extensions": [],
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "completed",
+        "metaKeys": [
+          "x-usage"
+        ],
+        "usage": {
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0,
+          "reasoningTokens": 0,
+          "durationMs": 0,
+          "llmCalls": 0,
+          "model": null,
+          "cost": null,
+          "calls": []
+        }
+      }
+    ],
+    "blocking": {
+      "state": "completed",
+      "artifacts": [
+        {
+          "name": "response",
+          "text": "silent",
+          "parts": 1
+        }
+      ],
+      "metaKeys": [
+        "x-usage"
+      ]
+    }
+  },
+  "prompt-timeout": {
+    "stream": [
+      {
+        "k": "task",
+        "state": "submitted"
+      },
+      {
+        "k": "status",
+        "state": "submitted",
+        "metaKeys": []
+      },
+      {
+        "k": "status",
+        "state": "working",
+        "text": "Processing request...",
+        "metaKeys": []
+      },
+      {
+        "k": "artifact",
+        "name": "trace.lifecycle",
+        "append": false,
+        "lastChunk": true,
+        "parts": [
+          {
+            "data": {
+              "agent_id": "test-agent",
+              "agent_name": "Test Agent",
+              "trace_id": "ctx-g",
+              "event_id": "ba5b5bf6-a773-4c9a-8f1e-a2540a157df3",
+              "state": "started",
+              "backend": "antigravity"
+            },
+            "mimeType": "application/json"
+          }
+        ],
+        "extensions": [
+          "urn:x-a2a:trace:v1"
+        ],
+        "metaKeys": [
+          "eventId",
+          "timestamp",
+          "traceType"
+        ],
+        "traceType": "trace.lifecycle"
+      },
+      {
+        "k": "status",
+        "state": "failed",
+        "text": "Prompt timeout after 40ms",
+        "metaKeys": []
+      }
+    ],
+    "blocking": {
+      "state": "failed",
+      "text": "Prompt timeout after 40ms",
+      "artifacts": [
+        {
+          "name": "trace.lifecycle",
+          "text": "",
+          "parts": 1
+        }
+      ],
+      "metaKeys": []
+    }
+  }
+}

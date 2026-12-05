@@ -1,15 +1,11 @@
 /**
  * Copilot Module — Public API barrel
  *
- * Re-exports core Copilot integration classes and event-publisher helpers
- * for programmatic use without importing subdirectory modules directly.
+ * Re-exports the Copilot provider for programmatic
+ * use without importing subdirectory modules directly.
  */
 
-export { CopilotExecutor } from "./executor.js";
-export { SessionManager } from "./session-manager.js";
-export {
-  publishStatus,
-  publishFinalArtifact,
-  publishStreamingChunk,
-  publishLastChunkMarker,
-} from "@a2a-wrapper/core";
+export { CopilotProvider, SESSION_FORMAT, isSessionNotFound } from "./provider.js";
+export type { CopilotProviderOptions } from "./provider.js";
+export { CopilotTurn } from "./turn.js";
+export type { CopilotClientLike, CopilotSession } from "./types.js";

@@ -1,5 +1,8 @@
 # Provider research: Claude Code via the Claude Agent SDK
 
+> Historical research snapshot (2026-11-21), from before the implementation: what it says about the wrappers and core is
+> no longer current. For the present state see [core-data-model.md](../core-data-model.md).
+
 Date: 2026-11-21. Scope: evidence for the core-owned domain model in `docs/design/core-owned-a2a-boundary.md`.
 Label convention: [verified: ...] = read in a file / ran a command / fetched a page; [inferred] = reasoning from the above.
 Paths: `SDK.d.ts` = `C:\Users\shash\Views\a2a-wrapper\node_modules\@anthropic-ai\claude-agent-sdk\sdk.d.ts` (line numbers are for the installed 0.3.286). `SDK-TOOLS.d.ts` = same dir, `sdk-tools.d.ts`. `W/` = `a2a-claude/src/claude/`.
