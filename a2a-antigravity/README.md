@@ -593,15 +593,19 @@ This package is part of the [a2a-wrapper](https://github.com/shashikanth-gs/a2a-
 | [`a2a-claude`](https://www.npmjs.com/package/a2a-claude) | A2A wrapper for Claude |
 | [`a2a-codex`](https://www.npmjs.com/package/a2a-codex) | A2A wrapper for OpenAI Codex |
 
-## What is not verified
+## What was verified live
 
-No Gemini or Vertex key was available while this release was prepared. Checked
-against the real `google-antigravity` 0.1.24 SDK (with a wrong key): setup, the
-bridge handshake, conversation creation and resume by id, the "conversation not
-found" answer and the credential error. **Not** checked against a real model:
-streaming output and tool events, usage numbers (read from the SDK source to be
-per turn), how fast and how completely a halt request stops a running turn, and
-that a resumed conversation remembers its content.
+Checked with `google-antigravity` 0.1.24 and `gemini-3.1-flash-lite` (Gemini API
+key, Windows): blocking and streamed turns, memory across turns of a context,
+resume by conversation id after a wrapper restart, cancel and a follow-up on the
+same conversation, queue (steer fallback) and interrupt, an MCP stdio tool call,
+and usage, which the SDK reports **per turn** (input tokens of three turns of one
+conversation: 7493, 7574, 7653).
+
+**Not** checked: structured output, thought events (this model produced none),
+built-in tools such as `run_command`, Vertex/ADC, Linux and macOS, and whether the
+model backend stops generating after a halt request (the turn itself ends within
+milliseconds).
 
 The tests include a real bridge subprocess over a fake SDK, and an opt-in test
 against the real SDK (`A2A_ANTIGRAVITY_REAL_SDK_PYTHON`).

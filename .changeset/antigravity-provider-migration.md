@@ -26,4 +26,4 @@ Client-visible differences: the redundant `submitted` status is gone; a complete
 - Messages to a running task are queued by core (Antigravity has no steering) and `interrupt` works.
 - `session.idleTtl` (optional). `session.ttl` keeps its meaning: the maximum age of a context's conversation.
 
-Not verified against a real model (no key available): streaming and tool events, usage numbers, halt latency, and the content of a resumed conversation.
+Verified live with `gemini-3.1-flash-lite`: send, streaming, multi-turn, resume after restart, cancel, queue and interrupt, an MCP tool call, and per-turn usage. Not verified: structured output, thought events, built-in tools such as `run_command`, Vertex/ADC.

@@ -1579,7 +1579,7 @@ handler (`a2a-antigravity/src/__tests__/golden/`); the differences are listed in
   (cannot resume)`, which is `session-not-found`. A ref that does not match the SDK's id shape is never handed to it; a resume that
   reports another id is halted and is `session-not-found`. Without `antigravity.saveDir` a conversation does not outlive the Python
   process.
-- **Usage is per turn.** Read from the SDK source (not measured against a model): `ChatResponse.usage_metadata` is
+- **Usage is per turn.** Measured with `gemini-3.1-flash-lite` (three turns of one conversation reported 7493, 7574 and 7653 input tokens, where a running total would about double and triple), as the SDK source says: `ChatResponse.usage_metadata` is
   `last_turn_usage`, the connection's cumulative usage minus the usage at the start of the turn. So usage is a call record, not a
   cumulative reading.
 - **Abort.** The SDK's halt request through the bridge; confirmed when the run ends, `discard` if it does not within 5.5 s. The old
