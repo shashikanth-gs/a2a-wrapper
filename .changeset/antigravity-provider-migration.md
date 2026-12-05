@@ -35,4 +35,4 @@ Verified live with `gemini-3.1-flash-lite`: send, streaming, multi-turn, resume 
 - `buildAgentCard` returns `@a2a-wrapper/core`'s own `AgentCard` type (the served card is byte-for-byte unchanged).
 - The server handle is core-typed (`app`, `server`, `provider`, `registry`, `eventTransport`, `shutdown()`); `handle.executor` is no longer part of the type. SDK-typed objects are in `@a2a-wrapper/core/legacy`.
 - The build now removes `dist` first, so removed files can no longer be published.
-- A warning is logged at start-up when `antigravity.conversationId` is set without `saveDir` (every message would start without history).
+- A warning is logged at start-up when `antigravity.conversationId` is set without `saveDir` (there is no stored conversation to resume).

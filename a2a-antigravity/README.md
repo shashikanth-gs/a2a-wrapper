@@ -316,8 +316,12 @@ a bound context stays open for its next message.
 
   Also set `antigravity.saveDir`, where the SDK keeps its conversations. Without it each session uses a temporary directory
   and the conversation is lost with the process (this includes a restart of the Python process alone).
-- A fixed `antigravity.conversationId` (see below) involves no `contextId` mapping. Whether that conversation is resumed
-  after a restart, also with `saveDir`, has not been verified: do not rely on it.
+- One exception: with `antigravity.saveDir` and a fixed `antigravity.conversationId`, that conversation is resumed after a
+  restart, also from the CLI, but **only if it already exists in `saveDir`**. The option cannot create a conversation with an
+  id of your choice: with an id that does not exist there, every message fails with the SDK's error
+  `conversation "<id>" not found in "<saveDir>" (cannot resume)`. To get an id, run once with `saveDir` and without
+  `conversationId`, send a message, and take the name of the `<id>.db` file (32 hexadecimal characters) written to
+  `saveDir`. (Checked with `google-antigravity` 0.1.24 on Windows.)
 - In-flight tasks do not survive a restart either way, and the A2A task store (what `tasks/get` reads) is in memory.
 - A built-in persistent store is tracked in [#69](https://github.com/shashikanth-gs/a2a-wrapper/issues/69).
 
@@ -327,8 +331,8 @@ corrupt or locked conversation file) fails the task, and keeps failing for that
 context until its binding expires (`session.ttl`).
 
 With `antigravity.conversationId` all contexts share that one fixed conversation
-(it must exist in `saveDir`; without `saveDir` every message starts without history, and the wrapper
-logs a warning at start-up). No context is bound, `reuseByContext`, `ttl` and
+(it must already exist in `saveDir`, see [What survives a restart](#what-survives-a-restart); the wrapper
+logs a warning at start-up when `saveDir` is not set). No context is bound, `reuseByContext`, `ttl` and
 `idleTtl` do not apply, and every message opens its own SDK session on it.
 
 After a server restart a task found still active is reported as stopped: the
