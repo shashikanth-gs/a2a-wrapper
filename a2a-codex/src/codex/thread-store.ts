@@ -31,13 +31,49 @@ export function buildThreadOptions(config: Required<AgentConfig>): ThreadOptions
     workingDirectory: codex.workingDirectory || undefined,
     model: codex.model || undefined,
     sandboxMode: codex.sandboxMode ?? "workspace-write",
-    approvalPolicy: codex.approvalPolicy ?? "never",
+    // `codex exec` ran `on-failure` as `never` until CLI 0.171; later releases honor it (as `on-request`, which asks a
+    // person and saves that on the thread). Nobody can answer here, so keep passing what has always happened.
+    approvalPolicy: codex.approvalPolicy === "on-failure" ? "never" : (codex.approvalPolicy ?? "never"),
     networkAccessEnabled: codex.networkAccessEnabled ?? false,
     webSearchMode: codex.webSearchMode ?? "disabled",
     skipGitRepoCheck: codex.skipGitRepoCheck ?? false,
     additionalDirectories:
       codex.additionalDirectories && codex.additionalDirectories.length > 0 ? codex.additionalDirectories : undefined,
   };
+}
+
+const stringList = (v: unknown): string[] | undefined =>
+  Array.isArray(v) && v.every((x) => typeof x === "string") ? (v as string[]) : undefined;
+
+/** The `sandbox_workspace_write.writable_roots` the user set in `codex.configOverrides`. */
+export function configuredWritableRoots(config: Required<AgentConfig>): string[] {
+  const section = config.codex.configOverrides?.sandbox_workspace_write as { writable_roots?: unknown } | undefined;
+  return stringList(section?.writable_roots) ?? [];
+}
+
+/**
+ * The directories besides the workspace that this config makes writable. Since CLI 0.172+ `codex exec resume` restores
+ * the ones saved with the thread, so a directory removed from the config stays writable unless the resume resets them.
+ */
+export function writableDirs(config: Required<AgentConfig>): string[] {
+  return [...new Set([...(config.codex.additionalDirectories ?? []), ...configuredWritableRoots(config)])].sort();
+}
+
+/**
+ * Resuming a thread bound with `saved` directories under a config that makes `current` writable. `reset`: the thread may
+ * hold a directory the config no longer has (or it is not known what it holds). `record`: what to keep with the binding.
+ * Only a `workspace-write` turn replaces the thread's directories; in the other modes they stay saved with it.
+ */
+export function resumeDirs(
+  saved: unknown,
+  current: string[],
+  sandboxMode: string,
+): { reset: boolean; record: string[] | undefined } {
+  const known = stringList(saved);
+  if (sandboxMode !== "workspace-write") {
+    return { reset: false, record: known && [...new Set([...known, ...current])].sort() };
+  }
+  return { reset: !known || known.some((d) => !current.includes(d)), record: current };
 }
 
 async function listNames(dir: string): Promise<string[] | undefined> {
@@ -58,12 +94,14 @@ export async function threadExistsOnDisk(threadId: string, home: string = codexH
   const root = join(home, "sessions");
   const years = await listNames(root);
   if (!years) return undefined;
+  // Codex compresses older rollouts in place (`.jsonl.zst`); it still resumes them.
   const suffix = `-${threadId.toLowerCase()}.jsonl`;
+  const suffixes = [suffix, `${suffix}.zst`];
   for (const year of years) {
     for (const month of (await listNames(join(root, year))) ?? []) {
       for (const day of (await listNames(join(root, year, month))) ?? []) {
         const files = await listNames(join(root, year, month, day));
-        if (files?.some((f) => f.toLowerCase().endsWith(suffix))) return true;
+        if (files?.some((f) => suffixes.some((s) => f.toLowerCase().endsWith(s)))) return true;
       }
     }
   }

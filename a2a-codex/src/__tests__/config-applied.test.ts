@@ -59,7 +59,7 @@ describe("buildContext", () => {
     expect(response).toBe("# Repo\n\nA small service.");
     expect(readFileSync(join(ctx.ws, "context.md"), "utf-8")).toBe("# Repo\n\nA small service.\n");
     expect(await provider.getContextContent()).toBe("# Repo\n\nA small service.\n");
-    expect(opened[0]).toMatchObject({ sandboxMode: "read-only" }); // Codex itself still cannot write
+    expect(opened[0]).toMatchObject({ sandboxMode: "read-only", approvalPolicy: "never" }); // Codex itself still cannot write
     await provider.shutdown();
   });
 

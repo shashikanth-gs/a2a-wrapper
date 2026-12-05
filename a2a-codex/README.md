@@ -17,7 +17,7 @@ OpenAI Codex is a production-grade software engineering agent. It handles reposi
 
 **Features:**
 - Native [A2A v1.0](https://a2a-protocol.org) protocol, backward compatible with v0.3.x clients — Agent Card, JSON-RPC, REST, streaming
-- Powered by `@openai/codex-sdk` `^0.171.0` (the exec SDK: one `codex exec` process per turn) — any model your account lists (`codex debug models`); default `auto`
+- Powered by `@openai/codex-sdk` `^0.174.0` (the exec SDK: one `codex exec` process per turn) — any model your account lists (`codex debug models`); default `auto`
 - Repository sandboxing — `read-only`, `workspace-write`, `danger-full-access` modes
 - MCP tool support — stdio and Streamable HTTP transports
 - Multi-turn context continuity — each A2A `contextId` maps to a Codex thread that is resumed by id on the next message
@@ -249,8 +249,8 @@ Notes on the keys above, and keys not shown:
 | Policy | Behaviour |
 |---|---|
 | `never` | Codex never asks (default — the setting meant for headless A2A). What the sandbox does not allow fails inside Codex |
-| `on-failure` | Passed to Codex as is. Codex would ask when a sandboxed command fails; nobody can answer here |
-| `untrusted` | Passed to Codex as is. Codex would ask before commands it does not trust; nobody can answer here |
+| `on-failure` | Deprecated. Passed to Codex as `never`, which is how `codex exec` has always run it |
+| `untrusted` | Rejected by the Codex CLI (`approval_policy = "untrusted" is no longer supported`): every task fails |
 | `on-request` | **Rejected at startup** — interactive approvals are incompatible with headless A2A execution |
 
 **There are no approvals and no questions to answer.** a2a-codex drives Codex through the exec SDK (`@openai/codex-sdk`, one `codex exec` process per turn), which has no channel for asking a person: Codex runs with the approval policy above, and a tool call it cannot run unapproved fails inside Codex. So, unlike a2a-copilot, a2a-claude and a2a-opencode, there is no `interactions` config section and a task never goes to `input-required`. (For MCP tools that need approval under `never`, see `defaultToolsApprovalMode` in the MCP section.) Interactive approvals would need Codex's app-server protocol, which is experimental and not used here.
@@ -531,6 +531,14 @@ console.log(summary);
 - **The default model is `auto`.** With no model configured, 1.7.2 let Codex use its own default (for example the one pinned in `~/.codex/config.toml`); now the wrapper picks the first model your account lists. Set `codex.model` or `CODEX_MODEL` to keep a specific one.
 - **`@openai/codex-sdk` is `^0.171.0`** (it was `^0.137.0`), which bundles Codex CLI 0.171.0.
 - New and additive: `queue` / `interrupt` for a running task, MCP `defaultToolsApprovalMode` / `toolApprovalModes`, the `otel` config section, the `taskStore` and `runStore` options.
+
+## Upgrading to Codex 0.174
+
+`@openai/codex-sdk` is now `^0.174.0` (Codex CLI 0.174.0). The CLI changed three things that the wrapper compensates for:
+
+- **Writable directories and resumed threads.** `codex exec resume` now restores the directories saved with the thread, so one you removed from `codex.additionalDirectories` would stay writable. The wrapper records them with the context binding and, when one was removed (or the binding was made by an older release), resumes with `sandbox_workspace_write.writable_roots` set from `codex.configOverrides` (default: none). That replaces the directories saved with the thread; `writable_roots` from `~/.codex/config.toml` does not apply to turns resumed this way. For a binding made by an older release that is the first resumed turn.
+- **MCP servers that start slowly.** Codex now runs a turn without a server that is not ready after 1 second. When the wrapper configures MCP servers it sets `mcp_optional_startup_grace_ms = 0`, so a turn waits for them (up to `startupTimeoutSec`). Set the key in `codex.configOverrides` to choose another value. Servers configured only in `~/.codex/config.toml` follow Codex's own setting.
+- **`approvalPolicy: "on-failure"`** is now honored by `codex exec` as `on-request`. The wrapper keeps passing `never`.
 
 ## Live Smoke Test
 
