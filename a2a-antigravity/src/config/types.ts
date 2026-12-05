@@ -88,11 +88,18 @@ export interface AntigravityConfig {
   model?: string;
   /** Appended system instructions. Omitted by default. */
   systemInstructions?: string;
-  /** Persistent SDK save directory. Omitted by default. Supports `${ENV_VAR}`. */
+  /**
+   * Persistent SDK save directory (where the SDK keeps its conversations). Omitted by default: each session then uses a
+   * temporary directory and its conversation does not outlive the Python process, so a context cannot be resumed after a
+   * restart. Set it (and give the server a persistent `runStore`) to resume conversations across restarts. Supports `${ENV_VAR}`.
+   */
   saveDir?: string;
   /** SDK app data directory. Must be absolute when set. Supports `${ENV_VAR}`. */
   appDataDir?: string;
-  /** Existing SDK conversation id to resume. Omitted by default. */
+  /**
+   * An SDK conversation id every NEW session resumes (one fixed conversation shared by all contexts). Omitted by default.
+   * A context's own conversation is resumed through the context binding, not through this.
+   */
   conversationId?: string;
   /** JSON schema object or path string for structured output. */
   responseSchema?: Record<string, unknown> | string;
@@ -111,8 +118,25 @@ export interface AntigravityConfig {
 
 export interface SessionConfig {
   titlePrefix?: string;
+  /** Resume the Antigravity conversation of a context on its next message (default: true). With false every task starts a new conversation. */
   reuseByContext?: boolean;
+  /**
+   * Maximum age of a context's conversation in ms, measured from when the conversation was created, not from last use. A
+   * context resumes its conversation only while it is younger than this; after that its next message starts a new one. 0 or
+   * less means a context never reuses a conversation.
+   * @default 3600000
+   */
   ttl?: number;
+  /**
+   * Optional idle expiry in ms, measured from the last use of a context (unset by default: a context that keeps being used
+   * is only limited by `ttl`). A context unused for this long starts a new conversation on its next message.
+   */
+  idleTtl?: number;
+  /**
+   * How often the background sweep forgets the contexts unused for longer than `ttl` and closes their open Antigravity
+   * sessions, in ms. 0 or less disables it, leaving expiry to the check made when the context is next used.
+   * @default 300000
+   */
   cleanupInterval?: number;
 }
 
