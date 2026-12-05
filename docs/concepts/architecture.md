@@ -27,7 +27,7 @@ flowchart TB
     antigravity --> core
     core --> sdk
 
-    copilot -.-> b1["@github/copilot-sdk"]
+    copilot -.-> b1["@microsoft/copilot-sdk"]
     claude -.-> b2["@anthropic-ai/claude-agent-sdk"]
     opencode -.-> b3["OpenCode server<br/>1.x and 2.x clients"]
     codex -.-> b4["@openai/codex-sdk"]
