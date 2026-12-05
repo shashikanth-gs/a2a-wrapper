@@ -58,7 +58,7 @@ import type {
   SDKMessageLike,
 } from "./client-factory.js";
 import { buildQueryOptions } from "./client-factory.js";
-import { EventMapper, sanitizeMessage } from "./event-mapper.js";
+import { EventMapper, apiError, sanitizeMessage } from "./event-mapper.js";
 import { InputQueue } from "./input-queue.js";
 import {
   UNAVAILABLE_MESSAGE,
@@ -229,6 +229,7 @@ export class ClaudeTurn {
     const { run } = this.opts;
     let rateLimited: RateLimitSnapshot | null = null;
     let resultError: string | null = null;
+    let resultErrorCode: "backend" | "auth" = "backend";
     let opened = false;
     const resumeRef = this.request.session?.ref;
 
@@ -303,7 +304,11 @@ export class ClaudeTurn {
 
         // ── A result message: decide whether this ends the A2A Task ──
         this.results++;
-        if (msg.subtype === "success" && typeof msg.result === "string") {
+        const failure = apiError(msg);
+        if (failure) {
+          resultError = failure.message;
+          resultErrorCode = failure.code;
+        } else if (msg.subtype === "success" && typeof msg.result === "string") {
           seg.finalText = msg.result;
           seg.structured = msg.structured_output;
         } else if (msg.subtype !== "success") {
@@ -359,7 +364,7 @@ export class ClaudeTurn {
       }
 
       if (resultError) {
-        this.failTurn(sanitizeMessage(resultError), "backend");
+        this.failTurn(sanitizeMessage(resultError), resultErrorCode);
         return;
       }
 
@@ -460,7 +465,7 @@ export class ClaudeTurn {
     const series = sid ?? "session";
     const fresh = this.request.session === undefined && !this.readSeries.has(series);
     const ru = resultUsage(msg, this.cfg.claude.model, series, fresh);
-    if (msg.subtype !== "success" && !(typeof msg.total_cost_usd === "number" && msg.total_cost_usd > 0)) {
+    if ((msg.subtype !== "success" || msg.is_error === true) && !(typeof msg.total_cost_usd === "number" && msg.total_cost_usd > 0)) {
       // A crash or startup-error result "may carry zeroed values" (the SDK says so): its totals are no reading of the session. Its
       // own tokens still count, but the cost stays out of core's baseline (a zero would make the next task report the whole total).
       seg.obs.recordCall({ ...ru.call, cost: null });
@@ -514,7 +519,7 @@ export class ClaudeTurn {
     this.ended = true;
   }
 
-  private failTurn(message: string, code: "backend" | "timeout"): void {
+  private failTurn(message: string, code: "backend" | "timeout" | "auth"): void {
     this.end();
     this.dropAllHeld("the turn failed");
     this.seg.view.fail({ message, code, ...this.failureUsage(this.seg) });
