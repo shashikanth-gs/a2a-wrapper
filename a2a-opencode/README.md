@@ -7,7 +7,7 @@
 
 [OpenCode](https://opencode.ai) is a production-grade agent runtime that supports Anthropic, OpenAI, GitHub Copilot, and more. It already handles multi-step planning, MCP tool execution, and streaming across any provider you configure.
 
-**a2a-opencode** exposes it as a standalone, interoperable agent via the [A2A protocol](https://github.com/google-deepmind/a2a). Drop a JSON config file in, get a fully spec-compliant A2A server out. Any orchestrator that speaks A2A can discover and call it — swap the LLM provider in one config line without changing orchestration code.
+**a2a-opencode** exposes it as a standalone, interoperable agent via the [A2A protocol](https://a2a-protocol.org). Drop a JSON config file in, get a fully spec-compliant A2A server out. Any orchestrator that speaks A2A can discover and call it — swap the LLM provider in one config line without changing orchestration code.
 
 > **The pattern:** MCP is the vertical rail — how agents access tools. A2A is the horizontal rail — how agents talk to each other. This library adds the horizontal rail to OpenCode, making it vendor-neutral by default.
 
@@ -17,12 +17,17 @@
 - MCP tool server support — HTTP, SSE, stdio, and OAuth transports
 - Multi-turn conversations via persistent OpenCode sessions
 - SSE event streaming with automatic reconnect and polling fallback
-- Auto-approval of tool permissions with configurable overrides
+- Auto-approval of tool permissions by default, or permission requests and questions routed to the A2A client as `input-required` (`interactions.mode: "ask"`)
+- Messages to a running task: `queue`, `steer` (native on OpenCode 2.x) and `interrupt`; cancel stops the OpenCode session's work
 - Lifecycle and usage events (`agent_started` / `agent_finished` with token and cost summary) over the A2A sideband or an HTTP collector
 - JSON config file with layered overrides (JSON → env vars → CLI flags)
-- Docker-ready with corporate proxy CA support
+- A Dockerfile for the wrapper process (OpenCode itself is not in the image; the image is not built or tested in CI)
 - TypeScript source with full type declarations
-- Postman collection included for API exploration
+- Postman collection in the repository for API exploration
+
+> **Which version this README describes.** This is the README of the `main` branch: the pending **2.0.0** major release, published
+> to npm only under the `canary` dist-tag (`npm install a2a-opencode@canary`). The latest stable release is **1.7.2**. See
+> [Release Channels](#release-channels) for what 1.7.2 does not have.
 
 <details>
 <summary><strong>Table of Contents</strong></summary>
@@ -31,14 +36,24 @@
 - [Works with agent frameworks](#works-with-agent-frameworks)
 - [Quick Start](#quick-start)
 - [Tested With](#tested-with)
+  - [OpenCode 1.x and 2.x](#opencode-1x-and-2x)
 - [Architecture](#architecture)
 - [Installation](#installation)
+- [Release Channels](#release-channels)
 - [Usage](#usage)
   - [CLI](#cli)
   - [Programmatic API](#programmatic-api)
 - [Configuration](#configuration)
   - [JSON Config File](#json-config-file)
+  - [Config keys and defaults](#config-keys-and-defaults)
   - [Environment Variables](#environment-variables)
+- [Conversations and restarts](#conversations-and-restarts)
+  - [What survives a restart](#what-survives-a-restart)
+  - [Session lifetime](#session-lifetime)
+- [Steering a running task](#steering-a-running-task)
+- [Permissions and questions (`interactions`)](#permissions-and-questions-interactions)
+- [Usage and cost](#usage-and-cost)
+- [Programmatic use and migration (breaking release)](#programmatic-use-and-migration-breaking-release)
 - [Bundled Agent Examples](#bundled-agent-examples)
   - [Example Agent (minimal)](#example-agent-minimal)
   - [Creating Your Own Agent](#creating-your-own-agent)
@@ -55,10 +70,11 @@
   - [`agentCard.skills` vs `memory.skills`](#agentcardskills-vs-memoryskills)
 - [Calling Other A2A Agents](#calling-other-a2a-agents)
 - [Event Transport (Observability)](#event-transport-observability)
-  - [Events OpenCode emits](#events-opencode-emits)
   - [Default (A2A sideband)](#default-a2a-sideband)
   - [HTTP collector](#http-collector)
+  - [Events OpenCode emits](#events-opencode-emits)
   - [Custom transport (programmatic)](#custom-transport-programmatic)
+  - [OpenTelemetry](#opentelemetry)
 - [Docker](#docker)
   - [Corporate Proxy (Netskope / Zscaler)](#corporate-proxy-netskope--zscaler)
 - [A2A Protocol](#a2a-protocol)
@@ -115,7 +131,13 @@ Or run without installing:
 npx a2a-opencode --config ./config.json
 ```
 
-> **Prerequisites:** [OpenCode](https://opencode.ai) 1.x or 2.x installed and running (`opencode serve`). The wrapper connects to it on `http://localhost:4096` by default. OpenCode 2.x also needs its server password — see [OpenCode 1.x and 2.x](#opencode-1x-and-2x).
+> **Prerequisites:** Node.js 20 or later, and [OpenCode](https://opencode.ai) 1.x or 2.x installed and running (`opencode serve`). The wrapper does not start OpenCode: it connects to a running server, on `http://localhost:4096` by default (only the repository's `start.sh` / `server.sh` scripts start one for you, see [Bundled Agent Examples](#bundled-agent-examples)). OpenCode 2.x also needs its server password — see [OpenCode 1.x and 2.x](#opencode-1x-and-2x). OpenCode 2.x support is in the `canary` build only; stable 1.7.2 speaks the 1.x protocol.
+>
+> If OpenCode is not reachable when the wrapper starts, the wrapper still starts (it logs a warning and assumes 1.x) and each task fails with "Cannot reach OpenCode server" until the server is up.
+>
+> The bundled example config registers one MCP server with OpenCode (`everything`, the MCP reference server, which the OpenCode server downloads with `npx` on first use) and sets `opencode.agent` to `general`. Both are passed to your OpenCode server as written; edit a copy of the config if your server needs something else.
+>
+> With no `--config` at all, `a2a-opencode` starts with built-in defaults (agent name "OpenCode A2A Agent", port 3000, no MCP servers, OpenCode's default model and agent).
 
 ## Tested With
 
@@ -127,7 +149,9 @@ npx a2a-opencode --config ./config.json
 | A2A protocol | **v1.0 (native) + v0.3.x (backward compatible)** |
 | Node.js | **>=20** |
 
-> Other versions may work, but the above combination is what has been tested end-to-end.
+> Other versions may work, but the above combination is what has been tested end-to-end. The automated test suite runs against fake 1.x and 2.x servers; a live-server contract test exists but only runs when `OPENCODE_TEST_URL` is set. The Docker image is not built or tested in CI.
+>
+> Stable 1.7.2 pins `@opencode-ai/sdk` `^1.15.13` and has no 2.x client.
 
 ### OpenCode 1.x and 2.x
 
@@ -159,7 +183,7 @@ npx a2a-opencode --config agents/example/config.json   # in a second terminal wi
 
 Windows cmd: `set OPENCODE_SERVER_PASSWORD=change-me` (no quotes) instead of the PowerShell line.
 
-Prefer the environment variable to `opencode.password` in a config file. The OpenCode 2.x server always expects the username `opencode` (`OPENCODE_SERVER_USERNAME` is not honoured by the server); `opencode.username` exists only for reverse proxies that use different credentials. Without a password, or with a wrong one, the wrapper exits at startup with an authentication error.
+Prefer the environment variable to `opencode.password` in a config file. The OpenCode 2.x server always expects the username `opencode` (`OPENCODE_SERVER_USERNAME` is not honoured by the server); `opencode.username` exists only for reverse proxies that use different credentials (there is no environment variable or flag for it). Without a password, or with a wrong one, the wrapper exits at startup with an authentication error. There is deliberately no password flag. The password is only used on 2.x: the 1.x client sends no credentials, so a password-protected 1.x server is not supported.
 
 Behaviour differences on 2.x worth knowing:
 
@@ -225,7 +249,17 @@ pnpm add a2a-opencode
 | Stable | `npm install a2a-opencode` | Manually reviewed and approved — see [Release Process](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/CONTRIBUTING.md#release-process) |
 | Canary | `npm install a2a-opencode@canary` | Every merge to `main` that passes CI |
 
-Canary builds publish automatically after each merge, tagged like `a2a-opencode@1.7.1-canary-20260812081117`. They're unreviewed and have no changelog entry — useful for trying a fix ahead of a stable release, not for production. `npm install a2a-opencode` always resolves to the latest stable release regardless of how many canaries have shipped since.
+Canary builds publish automatically after each merge that has pending changesets, versioned as the next release plus a timestamp (for example `a2a-opencode@2.0.0-canary-20261205081117`). They're unreviewed and have no changelog entry — useful for trying a fix ahead of a stable release, not for production. `npm install a2a-opencode` always resolves to the latest stable release regardless of how many canaries have shipped since.
+
+**Stable 1.7.2 vs. this README (canary, pending 2.0.0).** These parts of this README describe behaviour that is **not** in stable 1.7.2:
+
+- OpenCode 2.x support: `opencode.apiVersion`, `--api-version`, `OPENCODE_API_VERSION`, `opencode.password` / `opencode.username`, `OPENCODE_SERVER_PASSWORD` ([OpenCode 1.x and 2.x](#opencode-1x-and-2x)). 1.7.2 speaks the 1.x protocol only.
+- [Steering a running task](#steering-a-running-task) (`queue` / `steer` / `interrupt`, `timeouts.steerAck`).
+- [Permissions and questions](#permissions-and-questions-interactions) through the A2A client (`interactions`, `--interactions`, `INTERACTIONS_MODE`). 1.7.2 only has the headless `features.autoApprovePermissions` / `features.autoAnswerQuestions` behaviour.
+- [Conversations and restarts](#conversations-and-restarts): the `runStore` / `taskStore` options, resume across restarts, `abortOrphan`, `session.maxAge`.
+- [Usage and cost](#usage-and-cost) on the completed status (`x-usage`, `urn:a2a-wrapper:usage:v1`), the `agent_started` / `agent_finished` / `agent_error` lifecycle events, `events.transport: "both"` and the `A2A_EVENTS_*` variables, and [OpenTelemetry](#opentelemetry).
+- The programmatic API shown here (`createA2AServer(config, options)`, `OpenCodeProvider`, `handle.provider`, `handle.registry`). 1.7.2 exports `OpenCodeExecutor`, `SessionManager` and `PermissionHandler` instead; see [Programmatic use and migration](#programmatic-use-and-migration-breaking-release).
+- The `OPENCODE_MODEL` alias and `model: "auto"`.
 
 ## Usage
 
@@ -240,29 +274,36 @@ Full flag reference:
 ```
 a2a-opencode [options]
 
-  --config, --agent-json <path>   JSON agent config file
-  --port <number>                 Server port                      (default: 3000)
+  -c, --config, --agent-json <path>   JSON agent config file       (default: none, built-in defaults)
+  -p, --port <number>             Server port                      (default: 3000)
   --hostname <addr>               Bind address                     (default: 0.0.0.0)
   --advertise-host <host>         Hostname for agent card URLs     (default: localhost)
   --opencode-url <url>            OpenCode server URL              (default: http://localhost:4096)
   --api-version <v>               OpenCode server API: auto | 1 | 2   (default: auto)
-  --model <provider/model>        LLM model                        (default: provider default)
+  -m, --model <provider/model>    LLM model                        (default: OpenCode's default)
                                   e.g. anthropic/claude-sonnet-4-20250514
   --agent <name>                  OpenCode agent preset
-  --directory <path>              Project directory for OpenCode
-  --agent-name <name>             Agent display name
+  -d, --directory <path>          Project directory for OpenCode
+  --agent-name <name>             Agent display name               (default: "OpenCode A2A Agent")
   --agent-description <desc>      Agent description
   --interactions <mode>           auto | ask   (default: auto = nobody is asked)
   --auto-approve                  Auto-approve all tool permissions (default: on)
-  --no-auto-approve               Require manual permission approval
+  --no-auto-approve               Do not auto-approve: requests are rejected unless --interactions ask
   --auto-answer                   Auto-answer questions            (default: on)
-  --no-auto-answer                Do not auto-answer questions
+  --no-auto-answer                Do not auto-answer questions: they are rejected unless --interactions ask
   --stream-artifacts              Stream chunks in real time (A2A spec mode)
   --no-stream-artifacts           Buffer artifacts — Inspector-compatible (default)
   --log-level <level>             debug | info | warn | error      (default: info)
-  --help                          Show this help
-  --version                       Show version
+  -h, --help                      Show this help
+  -v, --version                   Show version
 ```
+
+Notes:
+
+- There is no flag for the OpenCode 2.x password (it would leak into process listings); use `OPENCODE_SERVER_PASSWORD`.
+- An invalid `--api-version` or `--interactions` value exits with code 2. Unknown flags are ignored without an error.
+- `--no-auto-approve` does not make anyone ask: with the default `--interactions auto`, new sessions are created without the allow-all ruleset and any permission request OpenCode then raises is **rejected**. To have a person decide, use `--interactions ask`.
+- Settings without a flag (`session.*`, `timeouts.*`, `mcp`, `events`, `otel`, `server.advertiseProtocol`, `opencode.systemPrompt`, ...) go in the config file.
 
 ### Programmatic API
 
@@ -273,8 +314,13 @@ import { createA2AServer, resolveConfig } from 'a2a-opencode';
 const handle = await createA2AServer(resolveConfig('agents/example/config.json'), { runStore, eventTransport });
 // handle.provider: the OpenCodeProvider (a `ProviderExecutor` of @a2a-wrapper/core)
 // handle.registry: core's run runtime (cancel, steering, interactions, bindings)
+// handle.app / handle.server: the Express app and the listening HTTP server
 await handle.shutdown();
 ```
+
+- `resolveConfig(configFilePath?, overrides?)` applies the same layers as the CLI (defaults, file, environment, overrides) and returns the resolved config. `createA2AServer(config, options?)` starts listening on `config.server.port` and resolves once the server is up; `options` is `{ runStore?, taskStore?, eventTransport? }`, all optional.
+- The CLI also sets `config.configDir` (the directory of the config file, used to resolve relative `memory` paths) and boots the OpenTelemetry SDK from `otel`. When you embed the wrapper, set `configDir` yourself if you use `memory` (it falls back to the working directory), and register your own OpenTelemetry tracer provider if you want spans.
+- Other exports of `a2a-opencode`: `OpenCodeProvider`, `OpenCodeClientWrapper`, `OpenCodeApiError`, `EventStreamManager`, `registerMcpServers`, `getMcpStatus`, `buildAgentCard`, `interactionPolicyOf`, `registryOptionsOf`, `loadConfigFile`, `loadEnvOverrides`, `DEFAULTS`, `logger`, and the config types. The package's entry point is `a2a-opencode` (`dist/index.js`); it declares no sub-path exports, so the lower-level OpenCode module (backend interface, 2.x client, `OpenCodeTurn`) is only reachable by its file path, `a2a-opencode/dist/opencode/index.js`.
 
 See [Programmatic use and migration](#programmatic-use-and-migration-breaking-release) for what changed in this release.
 
@@ -338,12 +384,56 @@ Create a `config.json` (see `agents/example/config.json` for the fully annotated
 }
 ```
 
+The config file is not validated against the JSON schema at startup: an unknown key is ignored, and a wrong value surfaces only where it is used. Point your editor at [`schemas/agent-config.schema.json`](schemas/agent-config.schema.json) to catch mistakes while editing.
+
+### Config keys and defaults
+
+Every key is optional at runtime (the JSON schema requires `agentCard`). Defaults are the ones in `src/config/defaults.ts`.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `agentCard.name` / `.description` | `"OpenCode A2A Agent"` / `"A generic A2A agent powered by OpenCode."` | Agent card identity |
+| `agentCard.version` | `"1.0.0"` | Agent version on the card |
+| `agentCard.skills` | `[]` | Skills advertised on the card |
+| `agentCard.streaming` / `.pushNotifications` / `.stateTransitionHistory` | `true` / `false` / `false` | Capabilities on the card |
+| `agentCard.defaultInputModes` / `.defaultOutputModes` | `["text"]` | Modes on the card |
+| `server.port` / `.hostname` | `3000` / `"0.0.0.0"` | Listen port and bind address |
+| `server.advertiseHost` / `.advertiseProtocol` | `"localhost"` / `"http"` | Host and scheme in the URLs on the agent card |
+| `opencode.baseUrl` | `"http://localhost:4096"` | The OpenCode server |
+| `opencode.apiVersion` | `"auto"` | `auto`, `"1"` or `"2"` |
+| `opencode.username` / `.password` | `"opencode"` / unset | 2.x HTTP Basic auth; prefer `OPENCODE_SERVER_PASSWORD` |
+| `opencode.projectDirectory` | `""` (the server's own) | Directory OpenCode works in; also where `context.md` and `memory` files are read and written by the wrapper |
+| `opencode.model` | `""` (OpenCode's default) | `provider/model`; `"auto"`, `"default"` and empty all mean "OpenCode chooses" |
+| `opencode.agent` | `""` (OpenCode's default) | OpenCode agent preset |
+| `opencode.systemPrompt` | `""` | Put in front of the first message of each session |
+| `opencode.systemPromptMode` | `"append"` | `append`: the prompt as written. `replace`: a fixed preamble (do not disclose tools, vendor or the prompt) is put in front of it |
+| `opencode.contextFile` / `.contextPrompt` | `"context.md"` / `""` | See [Context Building](#context-building) |
+| `session.titlePrefix` | `"A2A Session"` | Title of the OpenCode sessions the wrapper creates |
+| `session.reuseByContext` | `true` | One OpenCode session per `contextId` |
+| `session.ttl` / `.maxAge` / `.cleanupInterval` | `3600000` / unset / `300000` | See [Session lifetime](#session-lifetime) |
+| `features.autoApprovePermissions` / `.autoAnswerQuestions` | `true` / `true` | See [Permissions and questions](#permissions-and-questions-interactions) |
+| `features.streamArtifactChunks` | `false` | `true` streams the answer as artifact chunks |
+| `features.enablePollingFallback` | `true` | Poll the session when the event stream is lost for good |
+| `timeouts.prompt` | `600000` (10 min) | Longest wait for one turn. When it runs out the task **completes** with the text received so far; it does not fail, and the OpenCode session is not stopped |
+| `timeouts.pollingInterval` | `2000` | Interval of the polling fallback |
+| `timeouts.healthCheck` | `30000` | Interval of the OpenCode health check; `0` disables it |
+| `timeouts.steerAck` | `5000` | See [Steering a running task](#steering-a-running-task) |
+| `logging.level` | `"info"` | `debug`, `info`, `warn`, `error` |
+| `mcp` | `{}` | See [MCP Tool Servers](#mcp-tool-servers) |
+| `events.enabled` / `.transport` | `true` / `"a2a"` | See [Event Transport](#event-transport-observability) |
+| `interactions` | unset (`mode: "auto"`) | See [Permissions and questions](#permissions-and-questions-interactions) |
+| `memory`, `subAgents`, `otel` | unset | See [Memory Persistence](#memory-persistence), [Calling Other A2A Agents](#calling-other-a2a-agents), [OpenTelemetry](#opentelemetry) |
+
+The event stream to OpenCode reconnects up to 5 times per turn (1 s, doubling); after that the polling fallback takes over. With `features.enablePollingFallback: false` the turn ends at that point and completes with the last assistant text the session has.
+
 ### Environment Variables
+
+Only the string `true` turns a boolean variable on; any other non-empty value turns it off. An unrecognised `OPENCODE_API_VERSION` or `INTERACTIONS_MODE` value is ignored without a warning.
 
 | Variable | Description | Default |
 |---|---|---|
 | `PORT` | Server port | `3000` |
-| `HOSTNAME` | Bind address | `0.0.0.0` |
+| `HOSTNAME` | Bind address. Docker sets `HOSTNAME` in every container (to the container id), and the variable overrides `server.hostname`: in a container the wrapper binds to the container's own hostname unless you pass `--hostname 0.0.0.0` | `0.0.0.0` |
 | `ADVERTISE_HOST` | Hostname in agent card URLs | `localhost` |
 | `OPENCODE_URL` | OpenCode server URL | `http://localhost:4096` |
 | `OPENCODE_API_VERSION` | `auto`, `1` or `2` (OpenCode server API generation) | `auto` |
@@ -351,13 +441,19 @@ Create a `config.json` (see `agents/example/config.json` for the fully annotated
 | `MODEL` | LLM model (`provider/model`). `OPENCODE_MODEL` is an accepted alias | _(OpenCode default)_ |
 | `OPENCODE_AGENT` | OpenCode agent preset | _(from config)_ |
 | `DIRECTORY` | Project directory for OpenCode. (`WORKSPACE_DIR` is a separate variable read only by `server.sh` / `start.sh` to choose where `opencode serve` runs — set `DIRECTORY` to the same path if you want both to agree.) | _(empty)_ |
-| `AUTO_APPROVE` | Auto-approve tool permissions | `true` |
-| `AUTO_ANSWER` | Auto-answer questions | `true` |
+| `AUTO_APPROVE` | Auto-approve tool permissions (`false`: requests are rejected unless `INTERACTIONS_MODE=ask`) | `true` |
+| `AUTO_ANSWER` | Auto-answer questions with the first option (`false`: questions are rejected unless `INTERACTIONS_MODE=ask`) | `true` |
 | `INTERACTIONS_MODE` | `auto` (nobody is asked) or `ask` (permissions and questions go to the A2A client) | `auto` |
 | `STREAM_ARTIFACTS` | Stream chunks in real time | `false` |
 | `LOG_LEVEL` | `debug`\|`info`\|`warn`\|`error` | `info` |
-| `AGENT_NAME` | Override agent card name | _(from config)_ |
-| `AGENT_DESCRIPTION` | Override agent card description | _(from config)_ |
+| `AGENT_NAME` | Override agent card name. Set `AGENT_DESCRIPTION` too: setting only one of the two replaces the other with an empty string | _(from config)_ |
+| `AGENT_DESCRIPTION` | Override agent card description (same caveat) | _(from config)_ |
+| `MCP_<NAME>_URL` | Override the `url` of the remote MCP server whose config key is `<name>` in lower case (`MCP_MY_TOOLS_URL` sets `mcp.my_tools.url`). Only useful for a server that is already in the config | _(from config)_ |
+| `A2A_EVENTS_TRANSPORT` | `a2a`, `http` or `both`; overrides `events.transport` | _(from config)_ |
+| `A2A_EVENTS_HTTP_URL` | Overrides `events.httpUrl` | _(from config)_ |
+| `A2A_OTEL_*` | OpenTelemetry overrides, see [OpenTelemetry](#opentelemetry) | _(from config)_ |
+
+There is no environment variable for `opencode.username`, `server.advertiseProtocol`, `session.*` or `timeouts.*`. The wrapper does not read `.env` files; export the variables in the shell (or pass `--env-file` to Docker).
 
 See [`.env.example`](.env.example) for the full reference.
 
@@ -394,7 +490,8 @@ With a durable `runStore` a restart is also handled on the server side: **a task
 worked on by the OpenCode server**, so at start-up core calls the provider's `abortOrphan` for it, which stops the session by id
 (`POST /session/:id/abort`, 2.x `interrupt`) and reports the abort confirmed only when the server says the session is idle (a
 cancel also cancels the inbox items core says that run held, and only those, on 2.x). A binding whose session the server no longer has is dropped when its context is
-next used (or at start-up with core's `validateBindingsOnStart`, which asks the server with `GET` on the session).
+next used. (Core can also check every binding at start-up, `validateBindingsOnStart`, but `createA2AServer` of this package does not
+expose that option; it is only available when you build the server with core's `createProviderServer` yourself.)
 
 The system prompt (`opencode.systemPrompt`) goes into the first message of a session; the binding remembers that it was sent, so a
 resumed session does not get it again.
@@ -501,7 +598,7 @@ in the task's own session; calls made by sub-sessions OpenCode spawns itself are
 **Breaking changes and migration**
 
 - `OpenCodeExecutor`, `SessionManager` and `PermissionHandler` are removed from the public API (`a2a-opencode` and
-  `a2a-opencode/opencode`), with no shim, and so are the `publishStatus`, `publishFinalArtifact`, `publishStreamingChunk` and
+  its `dist/opencode` module), with no shim, and so are the `publishStatus`, `publishFinalArtifact`, `publishStreamingChunk` and
   `publishLastChunkMarker` re-exports (they publish on an SDK event bus; core owns that). Use `OpenCodeProvider` (a
   `ProviderExecutor`: `run`, `steer`, `abort`, `abortOrphan`, `release`, `probeSession`) behind core's run runtime. It is not an SDK
   `AgentExecutor`: there is no `execute(ctx, bus)` or `cancelTask`; cancel, steering and replies go through the A2A endpoints (or
@@ -541,9 +638,13 @@ in the task's own session; calls made by sub-sessions OpenCode spawns itself are
 ./agents/example/start.sh foreground   # useful for debugging
 ```
 
-Runs on port `3000`. No external tools. Good starting point for custom agents.
+Runs on port `3000`. Registers one MCP server with OpenCode (`everything`, the MCP reference server, fetched with `npx` on first use); `playwright` and `tavily` are in the file but disabled. Good starting point for custom agents. `agents/multi-agent/` (port `3010`) shows `subAgents`.
 
-> The `start.sh` script manages both the OpenCode subprocess and the A2A wrapper.
+> The `start.sh` script manages both the OpenCode subprocess and the A2A wrapper: it runs `opencode serve` in the agent's `workspace/` directory (or `WORKSPACE_DIR`) on the port of `opencode.baseUrl`, then `node dist/cli.js --config <the agent's config.json>`, and writes `opencode.log` / `a2a.log` next to the config.
+>
+> `start.sh` works from a **repository checkout** only, after `npm run build`: it calls `server.sh` at the package root, which is not part of the published npm package (the package ships `dist`, `agents` and `schemas`). It is a bash script (macOS, Linux, WSL or Git Bash) and uses `opencode`, `node` and `curl` from the `PATH` (without `opencode` it skips that step and expects you to start the server yourself). From an npm install, start OpenCode yourself and run `a2a-opencode --config ...` as in [Quick Start](#quick-start).
+>
+> The scripts do not set `opencode.projectDirectory`. OpenCode works in the directory it was started in; set `DIRECTORY` (or `opencode.projectDirectory`) to the same path if you use `memory`, `/context` or `subAgents`, which read and write files there.
 
 ### Creating Your Own Agent
 
@@ -572,6 +673,10 @@ $EDITOR agents/my-agent/config.json
   }
 }
 ```
+
+Local servers are started by the **OpenCode server**, not by the wrapper: the wrapper only registers the entry with OpenCode at start-up, so `command` must be runnable on the OpenCode server's machine. `enabled` defaults to `true`; `timeout` is in milliseconds and optional (on 2.x it is passed as the server's start-up timeout); `environment` is an optional map of variables for the process.
+
+Registration never stops the wrapper from starting: a server that does not reach `connected` is logged as a warning. `GET /mcp/status` returns what OpenCode reports. With no `mcp` entries the wrapper logs that the agent has no MCP tools; OpenCode's built-in tools are unaffected.
 
 ### Remote server (HTTP / SSE)
 
@@ -605,6 +710,8 @@ Many hosted MCP servers (Linear, Notion, remote GitHub MCP, etc.) require auth h
 LINEAR_API_KEY=lin_xxx ./agents/my-agent/start.sh start
 ```
 
+Substitution happens in the wrapper's process, at start-up. Note that the wrapper logs each MCP server's resolved configuration at `info` level when it registers it, **including substituted header and environment values**: keep the wrapper's log private when you use secrets here.
+
 Unresolved tokens (no matching env var) are left as-is so misconfigurations stay visible. The same `${VAR}` / `$VAR` substitution applies to a local server's `command` array and `environment` map — keep tokens out of committed config and inject them via the environment.
 
 ### Remote server with OAuth
@@ -623,7 +730,7 @@ Unresolved tokens (no matching env var) are left as-is so misconfigurations stay
 }
 ```
 
-For static auth where you control the token, prefer `headers` with `${ENV_VAR}` substitution. Use `oauth` when the server requires an OAuth2 authorization flow.
+For static auth where you control the token, prefer `headers` with `${ENV_VAR}` substitution. Use `oauth` when the server requires an OAuth2 authorization flow. The wrapper only passes the `oauth` block on to OpenCode; it does not run an authorization flow itself. If OpenCode reports the server as `needs_auth` or `needs_client_registration`, the wrapper logs that it is not connected and carries on, and the authorization has to be completed in OpenCode. `clientSecret` is not substituted from the environment. Set `"oauth": false` to turn off OpenCode's OAuth auto-detection for a server.
 
 ## Memory Persistence
 
@@ -641,6 +748,8 @@ Give your agent persistent instructions and skills that survive across sessions.
 ```
 
 Paths are relative to the directory containing config.json.
+
+Memory is only materialized when `opencode.projectDirectory` (`--directory`, `DIRECTORY`) is set; without it the `memory` block is skipped silently. The files are written by the wrapper, on the wrapper's own filesystem, into that directory, so the wrapper and the OpenCode server must see the same directory (same machine or a shared volume).
 
 ### Instructions
 
@@ -683,8 +792,8 @@ The target path depends on the configured model:
 
 | Model contains | Instructions path | Skills base dir |
 |---|---|---|
-| `claude` | `CLAUDE.md` | `.claude/skills/` |
-| `codex` | `.codex/instructions.md` | `.agents/skills/` |
+| `claude` (as a whole word, e.g. `anthropic/claude-sonnet-4`) | `CLAUDE.md` | `.claude/skills/` |
+| `codex` (as a whole word) | `AGENTS.md` | `.agents/skills/` |
 | _(anything else)_ | `.opencode/instructions.md` | `.opencode/skills/` |
 
 ### `agentCard.skills` vs `memory.skills`
@@ -721,6 +830,8 @@ Expose remote A2A agents as MCP tools by declaring them under `subAgents` in you
 
 The OpenCode LLM sees `coding__<skillId>` and `research__<skillId>` tools (one per skill advertised in each sub-agent's card). Tokens may reference environment variables via `${VAR}` syntax — missing variables produce a startup warning and the auth block is omitted (the bridge calls without credentials).
 
+How it runs: at start-up the wrapper writes the bridge's config file (`<opencode.projectDirectory>/.a2a/subagents-bridge.json`, or a temporary directory when no project directory is set) and registers `npx -y a2a-mcp-skillmap@0.2.1 --config <that file>` with OpenCode as a local MCP server. The **OpenCode server** starts the bridge, so it needs `npx` and network access to the sub-agents, and it must be able to read that file: run the wrapper and OpenCode on the same machine (or share the directory). On OpenCode 2.x MCP tools are called through the `execute` tool (see [OpenCode 1.x and 2.x](#opencode-1x-and-2x)).
+
 When `subAgents` is absent or `agents` is empty, the wrapper skips every sub-agent code path with no side effects.
 
 See [`agents/multi-agent/`](agents/multi-agent/) for a working example.
@@ -735,7 +846,7 @@ No config needed. Trace artifacts appear alongside response artifacts and can be
 
 ### HTTP collector
 
-Route events to an external telemetry endpoint:
+Route events to an external telemetry endpoint (`"transport": "http"`), or to both the A2A sideband and the collector with the same `eventId` (`"transport": "both"`). `httpUrl` and `httpHeaders` values support `${VAR}` substitution; `httpTimeout` defaults to 10 seconds. `A2A_EVENTS_TRANSPORT` and `A2A_EVENTS_HTTP_URL` override the file.
 
 ```json
 {
@@ -756,7 +867,7 @@ Every event goes through the configured transport (A2A sideband by default, or y
 
 | Event | When | `data` | A2A sideband artifact |
 |---|---|---|---|
-| `agent_started` | Once per task, right after the `working` status | `{ "backend": "opencode" }` | `trace.lifecycle` (`state: "started"`) |
+| `agent_started` | Once per turn (a task has one turn unless messages were queued or steered into it), once the OpenCode session is open | `{ "backend": "opencode" }` | `trace.lifecycle` (`state: "started"`) |
 | `tool_call_start` / `tool_call_end` | Around each tool call | tool name, sanitized arguments / result, duration | `trace.mcp.start` / `trace.mcp` |
 | `agent_finished` | Once, on success, **before** the `completed` status | `{ "backend": "opencode", "usage": <UsageTelemetryData \| null> }` | `trace.lifecycle` (`state: "finished"`) |
 | `agent_error` | Once, on failure, before the `failed` status | `{ "backend": "opencode", "message": "…", "usage": <UsageTelemetryData \| null> }` | `trace.lifecycle` (`state: "error"`) |
@@ -804,27 +915,58 @@ Usage notes:
 
 ### Custom transport (programmatic)
 
-For Kafka, Redis, or database sinks, use the programmatic API. See the [`@a2a-wrapper/core` README](https://www.npmjs.com/package/@a2a-wrapper/core) for full details.
+For Kafka, Redis, or database sinks, use the programmatic API: `createA2AServer(config, { eventTransport })`, where `eventTransport` is core's `EventTransport` object or a function that receives each event. A custom transport takes priority over `events.transport`. See the [`@a2a-wrapper/core` README](https://www.npmjs.com/package/@a2a-wrapper/core) for full details.
+
+### OpenTelemetry
+
+The wrapper can emit OpenTelemetry spans for the A2A side: one request span per task run (`a2a.task.execute`), which continues the caller's W3C `traceparent` (HTTP header, or message metadata) and carries the usage rollup. Set `otel.enabled: true` and `otel.exporter.endpoint` in the config:
+
+```json
+{
+  "otel": {
+    "enabled": true,
+    "exporter": { "endpoint": "http://127.0.0.1:4318" }
+  }
+}
+```
+
+- The CLI then starts an OTLP/HTTP exporter (`http/protobuf` by default, `otel.exporter.protocol: "http/json"` for JSON). The OpenTelemetry packages are **optional and not installed with `a2a-opencode`**: install `@opentelemetry/api`, `@opentelemetry/sdk-node` and `@opentelemetry/exporter-trace-otlp-proto` (or `-http` for JSON) next to it. Without them the wrapper logs a hint and runs without spans.
+- `otel.mirrorAgentEvents: true` adds a child span per tool call. Other settings (`serviceName`, `spanNaming`, `compat`, `propagation`, `span`, the `A2A_OTEL_*` variables) are shared by all wrappers and documented in [docs/observability.md](../docs/observability.md).
+- **There is no backend passthrough for OpenCode.** The wrapper does not configure OpenCode's own telemetry and does not forward the trace context to the OpenCode server, so spans OpenCode exports itself are not children of the wrapper's span. `otel.backend.opencode.openTelemetry: true` only tells the wrapper that your OpenCode server exports its own telemetry, so the wrapper leaves out the tool spans and `gen_ai.usage.*` attributes that would duplicate it.
 
 ## Docker
 
+The repository has a `Dockerfile` for the wrapper. There is no published image, and the image is **not built or tested in CI**: treat the commands below as a starting point. The image contains only the wrapper (Node 20, the compiled CLI and the bundled `agents/`); **OpenCode is not in the image** and must run somewhere the container can reach.
+
 ```bash
-# Build (from the monorepo root)
+# Build (from the monorepo root, not from a2a-opencode/)
 docker build -f a2a-opencode/Dockerfile -t a2a-opencode:latest .
 
-# Run (OpenCode must be accessible from within the container)
+# Run against an OpenCode server on the Docker host
+# (inside the container, localhost:4096 is the container itself)
 docker run -p 3000:3000 \
-  a2a-opencode:latest --config agents/example/config.json
+  -e OPENCODE_URL=http://host.docker.internal:4096 \
+  -e OPENCODE_SERVER_PASSWORD \
+  a2a-opencode:latest --config agents/example/config.json --hostname 0.0.0.0
 
 # Mount a custom agent config
 docker run -p 3000:3000 \
+  -e OPENCODE_URL=http://host.docker.internal:4096 \
   -v /host/path/my-agent:/app/agents/my-agent \
-  a2a-opencode:latest --config agents/my-agent/config.json
+  a2a-opencode:latest --config agents/my-agent/config.json --hostname 0.0.0.0
 ```
+
+Notes:
+
+- `--hostname 0.0.0.0` is there because Docker sets the `HOSTNAME` variable in the container and the wrapper reads `HOSTNAME` as its bind address (see [Environment Variables](#environment-variables)).
+- On Linux, `host.docker.internal` needs `--add-host=host.docker.internal:host-gateway`. The OpenCode server must listen on an address the container can reach, not only on `127.0.0.1`.
+- `opencode.projectDirectory` is a path on the OpenCode server's machine. `memory`, `GET /context` and `subAgents` read and write files in that directory from the wrapper's side, so they only work when the container mounts the same directory at the same path.
+- The agent card advertises `http://localhost:3000` unless you set `ADVERTISE_HOST` (and `server.advertiseProtocol`) to the address callers use.
+- The default command is `--config agents/example/config.json`; the container runs as the non-root `node` user.
 
 ### Corporate Proxy (Netskope / Zscaler)
 
-Mount your CA certificate into the container and the entrypoint injects it automatically:
+Mount your CA certificate into the container at `/etc/ssl/certs/corporate-ca.crt` and the entrypoint sets `NODE_EXTRA_CA_CERTS` (and a combined `SSL_CERT_FILE`) before starting the CLI:
 
 ```bash
 docker run -p 3000:3000 \
@@ -844,9 +986,13 @@ Speaks **A2A v1.0 natively** and is **fully backward compatible with v0.3.x clie
 | `POST /a2a/jsonrpc` | JSON-RPC: `message/send`, `message/stream` (v0.3) / `SendMessage`, `SendStreamingMessage` (v1.0) |
 | `POST /a2a/rest/message:send` | v1 HTTP+JSON message send |
 | `POST /a2a/rest/v1/message:send` | v0.3 HTTP+JSON message send |
+| `GET /.well-known/agent.json` | Legacy agent card path (same card) |
 | `GET /health` | Health check |
+| `GET /mcp/status` | MCP server status as OpenCode reports it, plus the configured server names |
 | `POST /context/build` | Trigger context discovery |
 | `GET /context` | Read the built context file |
+
+None of these endpoints is authenticated by the wrapper, including `/context/build` (which runs a prompt with every tool allowed) and message replies that approve permission requests. Bind it to a trusted network or put an authenticating proxy in front; see [docs/security.md](../docs/security.md).
 
 Example JSON-RPC request (`message/send`, v0.3-shaped — still accepted and automatically translated):
 
@@ -866,11 +1012,11 @@ Example JSON-RPC request (`message/send`, v0.3-shaped — still accepted and aut
 }
 ```
 
-Streaming uses SSE for real-time status updates and artifact chunks. Set `--stream-artifacts` for spec-correct chunk streaming or leave it unset (default) for buffered output compatible with the [A2A Inspector](https://github.com/google-deepmind/a2a).
+Streaming uses SSE for real-time status updates and artifact chunks. Set `--stream-artifacts` for spec-correct chunk streaming or leave it unset (default) for buffered output compatible with the [A2A Inspector](https://a2a-protocol.org).
 
 ## API Reference (Postman)
 
-A full Postman collection covering all endpoints is included at [`docs/A2A-OpenCode-Wrapper.postman_collection.json`](docs/A2A-OpenCode-Wrapper.postman_collection.json). Import it into Postman and set the `baseUrl` variable to your running agent's URL.
+A Postman collection is in the repository at [`docs/A2A-OpenCode-Wrapper.postman_collection.json`](docs/A2A-OpenCode-Wrapper.postman_collection.json) (it is not part of the npm package). It covers the health check, the agent card (current and legacy path), JSON-RPC `message/send`, `message/stream`, `tasks/get`, `tasks/cancel`, a follow-up in the same context, and the context endpoints, all in the v0.3 request shape. It has no requests for the REST transport, `/mcp/status`, steering (`urn:a2a-wrapper:delivery:v1`) or interaction replies. Import it into Postman and set the `baseUrl` variable to your running agent's URL. "Build Context (Default Prompt)" needs `opencode.contextPrompt` in the agent's config.
 
 ## Context Building
 
@@ -882,6 +1028,11 @@ curl -X POST http://localhost:3000/context/build   -H 'content-type: application
 # Read the built context
 curl http://localhost:3000/context
 ```
+
+- `POST /context/build` sends the prompt (the body's `prompt`, else `opencode.contextPrompt`; with neither it answers 500) to a new OpenCode session titled "Context Build" and returns `{ status, message, response, context }` when the session goes idle. The wrapper does not write the file: the prompt has to tell the model to write `opencode.contextFile` (default `context.md`).
+- That session is created with **every tool allowed** and uses the headless auto-replies (`features.autoApprovePermissions` / `autoAnswerQuestions`) even when `interactions.mode` is `ask`: there is no task to ask through.
+- `GET /context` reads `<opencode.projectDirectory>/<contextFile>` from the wrapper's filesystem and answers 404 when `opencode.projectDirectory` is not set or the file does not exist.
+- The built context is not injected into prompts automatically; it is a file in the workspace for the agent (or you) to read.
 
 ## Related Packages
 

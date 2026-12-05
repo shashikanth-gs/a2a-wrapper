@@ -11,7 +11,7 @@ hooks, MCP integration, and multi-turn agent sessions through the
 `google-antigravity` Python SDK.
 
 **a2a-antigravity** exposes Antigravity as a standalone, interoperable agent via
-the [A2A protocol](https://github.com/google-deepmind/a2a). Drop a JSON config
+the [A2A protocol](https://a2a-protocol.org). Drop a JSON config
 file in, get a spec-compliant A2A server out. Any orchestrator that speaks A2A
 can discover and call it without embedding Antigravity-specific integration
 code.
@@ -29,12 +29,14 @@ code.
 - Native [A2A v1.0](https://a2a-protocol.org) protocol, backward compatible with v0.3.x clients — Agent Card, JSON-RPC, REST, and SSE-compatible behavior, all provided by `@a2a-wrapper/core`
 - Powered by the Google Antigravity Python SDK through a private Python bridge
 - Explicit `a2a-antigravity setup` command for managed Python virtualenv creation
-- Gemini API key and Vertex/ADC auth modes exposed through JSON/env/CLI config
+- Gemini API key and Vertex/ADC auth modes exposed through JSON/env/CLI config (Vertex/ADC is passed to the SDK but was not verified live, see [What was verified live](#what-was-verified-live))
 - Tested with `gemini-3.1-flash-lite`
 - Antigravity policy support, including `run_command` enablement for trusted workspaces
 - MCP server config passthrough for Antigravity-supported stdio and Streamable HTTP transports
 - Multi-turn context continuity — each A2A `contextId` is bound to an Antigravity conversation; resume after a restart needs your own persistent `runStore` and `saveDir` (see [Sessions and resume](#sessions-and-resume))
-- Sideband trace artifacts for lifecycle, tool-call start, usage, errors, and structured output
+- Sideband trace artifacts for lifecycle, tool-call start, thoughts, usage, errors, and structured output (thoughts and structured output are mapped but were not verified live)
+- Token usage per turn on the completed status (`x-usage` and `urn:a2a-wrapper:usage:v1`); the SDK reports no cost
+- Optional OpenTelemetry tracing of the wrapper (`otel` config, see [docs/observability.md](../docs/observability.md)); the Antigravity SDK itself is not instrumented (no backend passthrough)
 - JSON config file with layered overrides (JSON → env vars → CLI flags)
 - TypeScript source with full type declarations
 
@@ -92,8 +94,12 @@ Or run without installing globally:
 
 ```bash
 npx a2a-antigravity setup
-GEMINI_API_KEY=... WORKSPACE_DIR=/path/to/repo npx a2a-antigravity --workspace /path/to/repo   # or --config ./config.json
+GEMINI_API_KEY=... npx a2a-antigravity --workspace /path/to/repo   # or --config ./config.json
 ```
+
+Without `--config` the built-in defaults apply: auth mode `sdkDefault` (the SDK reads `GEMINI_API_KEY` from the
+environment itself), the SDK's default model and the SDK's default command policy. Python 3.10 or newer must be installed
+for `setup`.
 
 The agent card is available at
 `http://localhost:3040/.well-known/agent-card.json`.
@@ -109,7 +115,8 @@ The agent card is available at
 | Python | **>=3.10** |
 
 Other versions may work, but the above combination is what has been tested
-end-to-end.
+end-to-end (on Windows, with a Gemini API key). What exactly was and was not checked is listed in
+[What was verified live](#what-was-verified-live).
 
 ## Architecture
 
@@ -163,7 +170,11 @@ pnpm add a2a-antigravity
 | Stable | `npm install a2a-antigravity` | Manually reviewed and approved — see [Release Process](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/CONTRIBUTING.md#release-process) |
 | Canary | `npm install a2a-antigravity@canary` | Every merge to `main` that passes CI |
 
-Canary builds publish automatically after each merge, tagged like `a2a-antigravity@0.2.1-canary-20260812081117`. They're unreviewed and have no changelog entry — useful for trying a fix ahead of a stable release, not for production. `npm install a2a-antigravity` always resolves to the latest stable release regardless of how many canaries have shipped since.
+Canary builds publish automatically after each merge, tagged like `a2a-antigravity@1.0.0-canary-20260812081117`. They're unreviewed and have no changelog entry — useful for trying a fix ahead of a stable release, not for production. `npm install a2a-antigravity` always resolves to the latest stable release regardless of how many canaries have shipped since.
+
+This README describes the 1.0.0 major release. Until it is published as stable, `npm install a2a-antigravity` installs
+0.2.2, which differs as listed in [Breaking changes and migration](#breaking-changes-and-migration); 1.0.0 is available
+only as `a2a-antigravity@canary`.
 
 ## Python Runtime Setup
 
@@ -175,11 +186,18 @@ environment or run `pip` automatically. Run the explicit setup command once:
 npx a2a-antigravity setup
 ```
 
-`setup` creates a managed Python virtual environment in the user's cache
-directory and installs the bundled `requirements.txt`
-(`google-antigravity==0.1.24`). Later server starts automatically use this
-managed environment when `ANTIGRAVITY_PYTHON`, `--python`, and
-`antigravity.pythonPath` are not set.
+`setup` needs Python 3.10 or newer. It looks for one (`$PYTHON`, `python3.14` down to `python3.10`, `python3`, `python`,
+then common Homebrew and `/usr/local` paths; or exactly the one given with `--python`), creates a managed Python virtual
+environment, upgrades `pip` in it, installs the bundled `requirements.txt` (`google-antigravity==0.1.24`) and checks that
+`google.antigravity` can be imported. It needs network access to PyPI.
+
+The managed environment is `$A2A_ANTIGRAVITY_HOME/venv` if `A2A_ANTIGRAVITY_HOME` is set, else `$A2A_ANTIGRAVITY_VENV`
+if that is set, else `%LOCALAPPDATA%\a2a-antigravity\venv` (Windows), `~/Library/Caches/a2a-antigravity/venv` (macOS)
+or `${XDG_CACHE_HOME:-~/.cache}/a2a-antigravity/venv` (Linux).
+
+Later server starts automatically use this managed environment when it exists and no Python was chosen explicitly:
+`ANTIGRAVITY_PYTHON` and `--python` are not set and `antigravity.pythonPath` is unset or `python3` (its default).
+Without a managed environment and without an explicit Python the server runs `python3` from `PATH`.
 
 Useful setup options:
 
@@ -189,11 +207,14 @@ npx a2a-antigravity setup --venv-dir /path/to/venv
 npx a2a-antigravity setup --force
 ```
 
+A server start does not know about `--venv-dir`: start the server with `A2A_ANTIGRAVITY_VENV` set to the same directory
+(or point `ANTIGRAVITY_PYTHON` at its Python).
+
 If you prefer to manage Python yourself, install the SDK in the Python
 environment used by `antigravity.pythonPath` or `ANTIGRAVITY_PYTHON`:
 
 ```bash
-python3 -m pip install google-antigravity
+python3 -m pip install google-antigravity==0.1.24
 ```
 
 Then run with:
@@ -217,12 +238,16 @@ wrapper handles the normal production failure paths:
 - CLI `SIGINT`, `SIGTERM`, and `SIGHUP` handlers close the HTTP server before
   shutting down the provider and bridge.
 
-Live smoke tests covered both parent and child failure paths:
+Live smoke tests (made with the 0.2.x releases on macOS; not repeated for 1.0.0) covered both parent and child failure
+paths:
 
 - Sending `SIGTERM` to the Node server closed the HTTP server and removed the
   Python child process.
 - Killing the Python bridge with `SIGKILL` logged the bridge exit, kept the Node
   server alive, and `/health` continued to respond.
+
+After the bridge exits, the next request starts a new bridge process. The SDK sessions of the old process are gone: a
+context continues its conversation only with `antigravity.saveDir` (see [Sessions and resume](#sessions-and-resume)).
 
 Operational limits still apply. If the Node process is terminated with
 `SIGKILL`, the runtime cannot run cleanup handlers. If Antigravity or a tool
@@ -245,28 +270,37 @@ Full flag reference:
 a2a-antigravity [options]
        a2a-antigravity setup [options]
 
-  --config, --agent-json <path>  JSON agent config file
-  --port <number>                A2A server port                 (default: 3040)
+  --config, -c, --agent-json <path>  JSON agent config file
+  --port, -p <number>            A2A server port                 (default: 3040)
   --hostname <addr>              Bind address                    (default: 0.0.0.0)
   --advertise-host <host>        Hostname for agent card URLs    (default: localhost)
-  --workspace <path>             Primary Antigravity workspace
-  --model <model>                Antigravity/Gemini model
-  --auth-mode <mode>             sdkDefault | apiKey | adc
+  --workspace, -w, --working-dir <path>  Primary Antigravity workspace
+  --model, -m <model>            Antigravity/Gemini model        (default: the SDK's; "auto" means the same)
+  --auth-mode <mode>             sdkDefault | apiKey | adc       (default: sdkDefault)
   --api-key <key>                Gemini API key                  (prefer GEMINI_API_KEY)
   --project <id>                 Vertex/ADC project
   --location <region>            Vertex/ADC location
   --python <path>                Python executable for the bridge
+  --agent-name <name>            Agent display name
+  --agent-description <desc>     Agent description
   --stream-artifacts             Stream artifact chunks
   --no-stream-artifacts          Buffer artifacts (default)
-  --log-level <level>            debug | info | warn | error
-  --help                         Show this help
-  --version                      Show version
+  --log-level <level>            debug | info | warn | error     (default: info)
+  --help, -h                     Show this help
+  --version, -v                  Show version
 
 Setup options:
   setup --python <path>          Python 3.10+ executable used to create the managed venv
   setup --venv-dir <path>        Override managed venv directory
   setup --force                  Recreate the managed venv before installing requirements
 ```
+
+Notes:
+
+- The server command ignores options it does not know (no error). `setup` rejects them.
+- Pass `--agent-name` and `--agent-description` together: one alone sets the other to an empty string. The same holds
+  for the `AGENT_NAME` / `AGENT_DESCRIPTION` environment variables.
+- `server.advertiseProtocol` (`http` or `https`, default `http`) has no flag: set it in the config file.
 
 ### Programmatic API
 
@@ -283,7 +317,15 @@ await handle.shutdown();
 `createA2AServer(config, { runStore?, taskStore?, eventTransport? })` returns core's provider
 server handle (`app`, `server`, `provider`, `registry`, `eventTransport`, `shutdown()`).
 `AntigravityProvider` implements core's `ProviderExecutor`, so it can also be
-served with core's own factory.
+served with core's own factory (`createProviderServer`).
+
+Also exported: `AntigravityProvider`, `SESSION_FORMAT`, `BridgeClient`, `BridgeRequestFailed`, `EventMapper`,
+`ANTIGRAVITY_BACKEND_PATHS`, `DEFAULTS`, `loadConfigFile`, `loadEnvOverrides`, `resolveConfig`, `registryOptionsOf`,
+`buildAgentCard`, and the config and bridge types.
+
+Differences from the CLI: `resolveConfig` leaves `configDir` at the current working directory (the CLI sets it to the
+directory of the config file; relative `memory` paths are resolved against it), and `createA2AServer` does not start an
+OpenTelemetry SDK (the CLI does when `otel.enabled` and `otel.exporter.endpoint` are set).
 
 ## Sessions and resume
 
@@ -297,8 +339,9 @@ a bound context stays open for its next message.
 - `session.ttl` (default 1 hour): the maximum **age** of a context's conversation,
   from its creation. `0` or less: never reuse.
 - `session.idleTtl` (optional, new): also expire a context unused for this long.
-- `session.cleanupInterval` (default 5 minutes): how often idle contexts are
-  swept and their sessions closed.
+- `session.cleanupInterval` (default 5 minutes): how often the contexts unused for
+  longer than `session.ttl` are forgotten and their open sessions closed. `0` or
+  less: no background sweep, an expired context is only dropped when it is next used.
 
 ### What survives a restart
 
@@ -348,26 +391,34 @@ process that outlived the server is not looked for.
 
 ## Messages to a running task, cancel and timeouts
 
+- The delivery mode of a message sent to a running task is read from its message
+  metadata key `urn:a2a-wrapper:delivery:v1` (`queue`, `steer` or `interrupt`;
+  absent means `queue`).
 - The wrapper has no native steering. A message sent to a running task is queued
-  by core and runs as the next turn (`steer` is answered `steer-unsupported`);
+  by core and runs as the next turn (`steer` is queued too, and the answer says so
+  with the reason `steer-unsupported`);
   `interrupt` halts the turn and runs the message next on the same conversation
   (a new one if the bridge did not answer the halt: that session is discarded).
 - Cancel sends the SDK's halt request. A canceled task that is still waiting its
   turn is never started. If the bridge does not end the turn within about 5
   seconds, its session is abandoned and closed.
-- `timeouts.prompt` halts the turn the same way and fails the task with code
-  `timeout`.
+- `timeouts.prompt` (default 600000 ms) halts the turn the same way and fails the
+  task with code `timeout`.
+- `timeouts.bridgeStartup` (default 30000 ms) limits the Python import check at
+  start-up and every request to the bridge (open a session, start a turn, cancel).
 
 ## Permissions and questions
 
 None reach the A2A caller. The bridge installs no ask or approval handler in the
 SDK: `antigravity.policies` allows or denies tools, a denial is visible only to
-the model, and a task never becomes `input-required`.
+the model, and no permission or question ever makes a task `input-required` (an
+`interrupt` without content still parks the task there until the next message).
+`google-antigravity` 0.1.24 no longer has `ASK_QUESTION` in its default tool set.
 
 ## Breaking changes and migration
 
-This major release moves the wrapper onto `@a2a-wrapper/core`'s provider contract.
-The HTTP/A2A surface, config file, CLI and environment variables are compatible.
+This major release (0.2.x to 1.0.0, with `@a2a-wrapper/core` 3.0.0) moves the wrapper onto `@a2a-wrapper/core`'s
+provider contract. The HTTP/A2A surface, config file, CLI and environment variables are compatible.
 
 | Before | After |
 |---|---|
@@ -378,6 +429,8 @@ The HTTP/A2A surface, config file, CLI and environment variables are compatible.
 | `BridgeClient.openSession(sessionId, contextId)` | `openSession(sessionId, { conversationId? })` |
 | bridge protocol version 1 (custom `antigravity.bridgePath`) | version 2 |
 | `@a2a-js/sdk` a dependency of this package | not any more |
+| `google-antigravity==0.1.5` | `google-antigravity==0.1.24`: run `a2a-antigravity setup` again (or upgrade your own environment) |
+| with `antigravity.conversationId`, a context kept its SDK session between messages | every message opens its own SDK session on that conversation |
 
 **No A2A SDK types in the public API.** `buildAgentCard` returns `@a2a-wrapper/core`'s own `AgentCard` type (plain data; the card
 served over HTTP is unchanged), and the server handle has `app`, `server`, `provider`, `registry`, `eventTransport` and
@@ -396,27 +449,47 @@ Client-visible differences:
 - A turn the backend cancels on its own fails the task (before: `canceled`).
 - Cancel publishes `canceled` once, and a canceled queued turn never runs.
 - `subAgents` no longer fails start-up with the reserved `a2a-subagents` key.
+- SDK 0.1.24: `ASK_QUESTION` is no longer in the default tool set and the built-in
+  `START_SUBAGENT` tool is named `INVOKE_SUBAGENT` (relevant for
+  `capabilities.enabledTools` / `disabledTools` and policy rules).
+- `model` values `auto`, `default` and an empty string now mean "unset" (the SDK's default model).
+
+Not in 0.2.2 (new in 1.0.0): everything in [Sessions and resume](#sessions-and-resume) about bindings, resume by
+conversation id, `session.idleTtl`, `runStore` and `taskStore`; queueing and `interrupt` in
+[Messages to a running task, cancel and timeouts](#messages-to-a-running-task-cancel-and-timeouts); the failure `code`
+and `urn:a2a-wrapper:usage:v1`; the start-up warning for `conversationId` without `saveDir`; the `otel` config; the
+exports `AntigravityProvider`, `SESSION_FORMAT`, `BridgeRequestFailed`, `registryOptionsOf` and `buildAgentCard`.
+In 0.2.2 a context kept one SDK session in memory until `session.ttl`, and nothing was resumed after a restart of the
+server or of the Python process.
 
 ## Environment Variables
 
 | Variable | Required | Description |
 |---|---|---|
-| `GEMINI_API_KEY` | Yes for `apiKey` auth | Gemini Developer API / AI Studio key |
-| `WORKSPACE_DIR` | Yes* | Workspace directory Antigravity can operate in |
+| `GEMINI_API_KEY` | For `apiKey` and `sdkDefault` auth, unless the key is in `provider.apiKey` | Gemini Developer API / AI Studio key. Read by the SDK itself; the wrapper only uses it where the config says `${GEMINI_API_KEY}` |
+| `WORKSPACE_DIR` | No* | Workspace directory Antigravity can operate in (must exist). Unset: the SDK's default; `memory` needs a workspace |
 | `ANTIGRAVITY_MODEL` / `GEMINI_MODEL` | No | Override model, e.g. `gemini-3.1-flash-lite` |
 | `ANTIGRAVITY_AUTH_MODE` | No | `sdkDefault`, `apiKey`, or `adc` |
 | `ANTIGRAVITY_PYTHON` | No | Explicit Python executable for the bridge |
-| `A2A_ANTIGRAVITY_HOME` | No | Base directory for managed Python environment |
+| `A2A_ANTIGRAVITY_HOME` | No | Base directory for managed Python environment (`<dir>/venv`); wins over `A2A_ANTIGRAVITY_VENV` |
 | `A2A_ANTIGRAVITY_VENV` | No | Exact managed Python virtualenv directory |
+| `PYTHON` | No | First Python candidate tried by `setup` (when `--python` is not given) |
 | `GOOGLE_CLOUD_PROJECT` / `GOOGLE_PROJECT` | Required for `adc` | Vertex project |
 | `GOOGLE_CLOUD_LOCATION` / `GOOGLE_LOCATION` | Required for `adc` | Vertex location |
 | `PORT` | No | A2A server port |
 | `HOSTNAME` | No | Bind address |
 | `ADVERTISE_HOST` | No | Hostname embedded in agent card URLs |
-| `STREAM_ARTIFACTS` | No | Set `"true"` to stream artifact chunks |
+| `STREAM_ARTIFACTS` | No | Set `"true"` to stream artifact chunks (any other value turns it off) |
 | `LOG_LEVEL` | No | `debug` \| `info` \| `warn` \| `error` |
+| `AGENT_NAME` / `AGENT_DESCRIPTION` | No | Agent card name and description (set both, see the CLI notes) |
 
-*Can also be set via `antigravity.workingDirectory` in config or `--workspace`.
+*Can also be set via `antigravity.workingDirectory` in config or `--workspace`. `WORKSPACE_DIR` is an override like the
+others; the example configs additionally reference it as `${WORKSPACE_DIR}`.
+
+Environment variables override the config file, and CLI flags override both. `${VAR}` tokens are substituted in
+`antigravity.workingDirectory`, `workspaces`, `model`, `saveDir`, `appDataDir`, `conversationId`, `skillsPaths`,
+`pythonPath`, `bridgePath`, a `responseSchema` string, `provider.apiKey` / `project` / `location`, and in MCP `command`,
+`args`, `env`, `url` and `headers`. A single-value setting whose variable is not set is treated as unset.
 
 ## Model Access
 
@@ -424,7 +497,11 @@ The wrapper supports the auth surfaces exposed by the current Python SDK:
 
 - `sdkDefault`: omit provider auth fields and let the SDK read environment/defaults.
 - `apiKey`: Gemini Developer API / AI Studio key via `GEMINI_API_KEY` or `provider.apiKey`.
-- `adc`: Vertex / Gemini Enterprise Agent Platform with Application Default Credentials.
+- `adc`: Vertex / Gemini Enterprise Agent Platform with Application Default Credentials. `provider.project` and
+  `provider.location` are required (start-up fails without them). Not verified live.
+
+In `apiKey` mode without `provider.apiKey` nothing is passed either, so the SDK falls back to its environment lookup.
+The default mode is `sdkDefault`. `antigravity.model` is optional: unset, `auto` or `default` leave the choice to the SDK.
 
 Google AI Pro/Ultra product-login OAuth is not exposed by `google-antigravity`
 0.1.24 as a public Python SDK config surface, so this wrapper does not implement
@@ -492,7 +569,8 @@ commands through Antigravity's built-in `run_command` tool.
 GEMINI_API_KEY=... WORKSPACE_DIR="$PWD" npm run dev -w a2a-antigravity -- --config agents/example/config.run-command.json
 ```
 
-Or, from the example directory:
+Or, from the example directory (`start.sh` runs the built package through `npx`, so build it first with
+`npm run build -w a2a-antigravity`; `WORKSPACE_DIR` defaults to the monorepo root):
 
 ```bash
 cd a2a-antigravity/agents/example
@@ -504,7 +582,8 @@ GEMINI_API_KEY=... CONFIG_FILE="$PWD/config.run-command.json" ./start.sh
 Live tests confirmed the wrapper works with `gemini-3.1-flash-lite` through the
 Google Antigravity SDK and Gemini API key auth. The request completed through
 the A2A JSON-RPC endpoint and usage telemetry reported
-`model: "gemini-3.1-flash-lite"`.
+`model: "gemini-3.1-flash-lite"`. The model name in usage is the configured
+`antigravity.model` (the SDK reports none); it is empty when no model is configured.
 
 `gemini-3.5-flash` is listed by Google as a Flash model, but
 `gemini-3.5-flash-lite` was not available from the Gemini model list at the
@@ -516,6 +595,10 @@ current model IDs before changing the example:
 - https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite
 
 ## Command Policy and `run_command`
+
+The observations in this section were made with the 0.2.x releases
+(`google-antigravity` 0.1.5, macOS). Built-in tools such as `run_command` were not
+tested again with 0.1.24 (see [What was verified live](#what-was-verified-live)).
 
 The Antigravity SDK default policy denies `run_command` unless command execution
 is explicitly allowed. With the default example config, the model can attempt a
@@ -545,7 +628,10 @@ The wrapper supports these policy modes under `antigravity.policies`:
 - `sdkDefault`: omit SDK policy config and use Antigravity defaults.
 - `allowAll`: pass `policy.allow_all()`; this allows `run_command`.
 - `denyAll`: pass `policy.deny_all()`.
-- `custom`: pass explicit allow/deny rules.
+- `custom`: pass explicit allow/deny rules (`policy.allow(tool)` / `policy.deny(tool)`, in the order given; at least
+  one rule is required).
+
+A denial is not reported to the A2A caller (see [Permissions and questions](#permissions-and-questions)).
 
 For a deny-by-default config that allows only shell commands:
 
@@ -573,16 +659,25 @@ semantics, priority rules, and safety guidance:
 
 ## Sideband Events
 
-When `events.transport` is `"a2a"`, sideband events are returned as A2A
-`trace.*` artifacts. In live tests, the Antigravity wrapper emitted:
+When `events.transport` is `"a2a"` (the default; `"http"` and `"both"` post them to `events.httpUrl`), sideband
+events are returned as A2A `trace.*` artifacts. The wrapper can emit:
 
-- `trace.lifecycle`: agent start and finish.
-- `trace.mcp.start`: built-in tool call start, including `tool:
-  "run_command"` and arguments such as `command_line` and `working_dir`.
-- `trace.usage`: token usage and model name.
+- `trace.lifecycle`: agent start, finish and error (a canceled turn is reported as an error event, `Task canceled`).
+- `trace.mcp.start`: a tool call start (built-in or MCP tool) with its name and arguments, when
+  `features.emitToolEvents` is on (default). Values of keys such as `token`, `api_key` or `password` are redacted.
+- `trace.thinking`: thought text, when `features.emitReasoning` is on (default) and the SDK sends thought chunks.
+- `trace.usage`: token usage of the turn and the configured model name, when `features.trackUsage` is on (default).
+- `trace.structured_output`: the SDK's structured output, when `antigravity.responseSchema` is set.
 
-Current limitation found in testing: command output did not appear as a separate
-tool-result sideband artifact. When `run_command` was allowed, the command
+The completed status carries the usage totals as `x-usage` and `urn:a2a-wrapper:usage:v1` metadata. Cost is always
+`null`: the SDK reports token counts only.
+
+In live tests with the 0.2.x releases, the wrapper emitted `trace.lifecycle`, `trace.mcp.start` (with `tool:
+"run_command"` and arguments such as `command_line` and `working_dir`) and `trace.usage`. `trace.thinking` and
+`trace.structured_output` have not been observed live.
+
+Current limitation: the bridge reports tool call starts only, so there is no
+tool-result sideband artifact (`trace.mcp`). When `run_command` was allowed, the command
 output appeared in the final `response` artifact. No `trace.thinking` artifact
 was observed with `gemini-3.1-flash-lite` for the command test.
 
@@ -622,6 +717,45 @@ auth and routing stay under `antigravity.provider`.
 
 Unset SDK-owned fields are omitted from the Python bridge config so SDK defaults
 remain authoritative.
+
+The JSON schema is `schemas/agent-config.schema.json`; unknown keys are rejected by it (the server itself does not
+validate the file against the schema). Only `agentCard.name` and `agentCard.description` are required.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `server.port` / `hostname` / `advertiseHost` / `advertiseProtocol` | `3040` / `0.0.0.0` / `localhost` / `http` | Bind address and the URLs written into the agent card |
+| `antigravity.workingDirectory` | unset | Primary workspace; used as the only workspace when `workspaces` is unset. Must be an existing directory |
+| `antigravity.workspaces` | unset | Workspace list passed to the SDK |
+| `antigravity.model` | unset (SDK default) | Model name; `auto` / `default` mean unset |
+| `antigravity.systemInstructions` | unset | Appended system instructions |
+| `antigravity.saveDir` | unset (temporary directory per session) | Where the SDK keeps conversations; needed for any resume |
+| `antigravity.appDataDir` | unset | SDK app data directory (absolute path) |
+| `antigravity.conversationId` | unset | One fixed, existing conversation for all contexts (see [Sessions and resume](#sessions-and-resume)) |
+| `antigravity.responseSchema` | unset | JSON schema (object, or a string handed to the SDK as is) for structured output. Not verified live |
+| `antigravity.skillsPaths` | unset | Skill directories passed to the SDK |
+| `antigravity.pythonPath` | `python3` (the managed environment is preferred, see [Python Runtime Setup](#python-runtime-setup)) | Python for the bridge |
+| `antigravity.bridgePath` | bundled `bridge.py` | Custom bridge (must speak bridge protocol version 2) |
+| `antigravity.provider.authMode` / `apiKey` / `project` / `location` | `sdkDefault` / unset | See [Model Access](#model-access) |
+| `antigravity.capabilities.enableSubagents` | unset (SDK default) | The SDK's own sub-agents |
+| `antigravity.capabilities.enabledTools` / `disabledTools` | unset | Built-in tools to expose or hide (not both) |
+| `antigravity.capabilities.compactionThreshold` | unset | Token threshold, passed as the SDK's `CompactionConfig` |
+| `antigravity.policies.mode` / `rules` | `sdkDefault` | See [Command Policy and `run_command`](#command-policy-and-run_command) |
+| `session.reuseByContext` / `ttl` / `idleTtl` / `cleanupInterval` | `true` / `3600000` / unset / `300000` | See [Sessions and resume](#sessions-and-resume). `session.titlePrefix` is accepted and ignored |
+| `features.streamArtifactChunks` | `false` | Stream the response artifact in chunks instead of one final artifact |
+| `features.emitReasoning` / `emitToolEvents` / `trackUsage` | `true` | See [Sideband Events](#sideband-events) |
+| `timeouts.prompt` / `bridgeStartup` | `600000` / `30000` | Milliseconds |
+| `logging.level` | `info` | `debug`, `info`, `warn`, `error` |
+| `events.enabled` / `transport` | `true` / `a2a` | Sideband events |
+| `otel` | unset (off) | Wrapper tracing: `enabled`, `exporter.endpoint`, ... (see [docs/observability.md](../docs/observability.md)). The CLI starts an exporter only when the optional `@opentelemetry/*` packages are installed |
+
+`mcp` maps a server name to a `stdio` server (`command`, `args`, `env`) or an `http` (Streamable HTTP) server (`url`,
+`headers`, `sseReadTimeoutSeconds`, `terminateOnClose`); both take `enabled`, `timeoutSeconds` and `enabledTools` or
+`disabledTools` (not both). Any other `type` fails start-up, and the name `a2a-subagents` is reserved. An entry with
+`enabled: false` is not passed to the SDK.
+
+`subAgents` (core's A2A sub-agents) are given to Antigravity as one stdio MCP server named `a2a-subagents`. `memory`
+(core) is written into the workspace as `AGENTS.md` and `.antigravity/skills`, and needs a workspace. Neither was
+verified live with this wrapper.
 
 ## Related Packages
 
