@@ -68,7 +68,7 @@ describe("default policy (auto): the headless behaviour is unchanged", () => {
     const h = boot();
     const { live, options } = await running(h);
     for (const req of [shell, readReq, { kind: "mcp", serverName: "s", toolName: "t" }, { kind: "url", url: "https://x" }]) {
-      const res = await options.onPermissionRequest(req, invocation);
+      const res = await options.permissions.onRequest(req, invocation);
       expect(res.kind, req.kind).toBe("approve-once");
     }
     finish(h);
@@ -80,8 +80,8 @@ describe("default policy (auto): the headless behaviour is unchanged", () => {
   it("the pre-tool hook still answers allow, and ask_user is not offered to the model", async () => {
     const h = boot();
     const { live, options } = await running(h);
-    expect(options.onUserInputRequest).toBeUndefined();
-    const out = await options.hooks.onPreToolUse({ toolName: "x", toolArgs: {} }, { sessionId: "s" });
+    expect(options.interaction).toBeUndefined();
+    const out = await options.hooks.handlers.onPreToolUse({ toolName: "x", toolArgs: {} }, { sessionId: "s" });
     expect(out).toEqual({ permissionDecision: "allow" });
     finish(h);
     await live.done;
@@ -90,8 +90,8 @@ describe("default policy (auto): the headless behaviour is unchanged", () => {
   it("an autoAnswer rule decides what it matches; the rest is still approved (nobody is asked)", async () => {
     const h = boot({ interactions: { mode: "auto", autoAnswer: [{ match: { tool: "shell" }, answer: { decline: true } }] } });
     const { live, options } = await running(h);
-    expect((await options.onPermissionRequest(shell, invocation)).kind).toBe("reject");
-    expect((await options.onPermissionRequest(readReq, invocation)).kind).toBe("approve-once");
+    expect((await options.permissions.onRequest(shell, invocation)).kind).toBe("reject");
+    expect((await options.permissions.onRequest(readReq, invocation)).kind).toBe("approve-once");
     finish(h);
     await live.done;
   });
@@ -102,7 +102,7 @@ describe("default policy (auto): the headless behaviour is unchanged", () => {
     finish(h);
     await live.done;
     await new Promise((r) => setTimeout(r, 5));
-    expect((await options.onPermissionRequest(shell, invocation)).kind).toBe("approve-once");
+    expect((await options.permissions.onRequest(shell, invocation)).kind).toBe("approve-once");
   });
 });
 
@@ -112,7 +112,7 @@ describe("ask mode: permission requests reach the client", () => {
   it("parks the task as input-required (stream ends), and an allow reply resumes the Copilot handler", async () => {
     const h = boot(ask);
     const { live, options, taskId } = await running(h);
-    const decision = options.onPermissionRequest(shell, invocation);
+    const decision = options.permissions.onRequest(shell, invocation);
 
     const { events } = await live.done; // the stream ends at input-required
     const prompt = inputRequired(events)!;
@@ -131,13 +131,13 @@ describe("ask mode: permission requests reach the client", () => {
   it("a deny reply rejects it, also with the client's feedback in a structured reply", async () => {
     const h = boot(ask);
     const { live, options, taskId } = await running(h);
-    const decision = options.onPermissionRequest(shell, invocation);
+    const decision = options.permissions.onRequest(shell, invocation);
     const first = inputRequired((await live.done).events)!;
 
     // "no" denies; the second request parks the run again, which is what the blocking reply returns
     const reply1 = h.server.send({ text: "no", contextId: "ctx", taskId });
     expect(await decision).toEqual({ kind: "reject" });
-    const decision2 = options.onPermissionRequest(shell, invocation);
+    const decision2 = options.permissions.onRequest(shell, invocation);
     const second = promptOf(await reply1);
 
     const reply2 = h.server.send({
@@ -154,7 +154,7 @@ describe("ask mode: permission requests reach the client", () => {
   it("an unanswered request does not approve: canceling the task answers the handler user-not-available", async () => {
     const h = boot(ask);
     const { live, options, taskId } = await running(h);
-    const decision = options.onPermissionRequest(shell, invocation);
+    const decision = options.permissions.onRequest(shell, invocation);
     await live.done;
     await h.server.cancel(taskId);
     expect(await decision).toEqual({ kind: "user-not-available" });
@@ -163,7 +163,7 @@ describe("ask mode: permission requests reach the client", () => {
   it("an expired request fails the task and answers the handler without approving", async () => {
     const h = boot({ interactions: { mode: "ask", timeoutMs: 30, onTimeout: "fail" } });
     const { live, options, taskId } = await running(h);
-    const decision = options.onPermissionRequest(shell, invocation);
+    const decision = options.permissions.onRequest(shell, invocation);
     await live.done;
     const res = await decision;
     expect(res.kind).not.toBe("approve-once");
@@ -173,7 +173,7 @@ describe("ask mode: permission requests reach the client", () => {
   it("with onTimeout deny the task goes on and the request is denied", async () => {
     const h = boot({ interactions: { mode: "ask", timeoutMs: 30, onTimeout: "deny" } });
     const { live, options, taskId } = await running(h);
-    const decision = options.onPermissionRequest(shell, invocation);
+    const decision = options.permissions.onRequest(shell, invocation);
     await live.done;
     expect((await decision).kind).toBe("user-not-available");
     finish(h);
@@ -183,8 +183,8 @@ describe("ask mode: permission requests reach the client", () => {
   it("an autoAnswer rule answers without asking: low risk is allowed, shell still goes to the client", async () => {
     const h = boot({ interactions: { mode: "ask", autoAnswer: [{ match: { risk: "low" }, answer: { kind: "allow_once" } }] } });
     const { live, options } = await running(h);
-    expect((await options.onPermissionRequest(readReq, invocation)).kind).toBe("approve-once"); // risk low: answered by the rule
-    const pending = options.onPermissionRequest(shell, invocation);
+    expect((await options.permissions.onRequest(readReq, invocation)).kind).toBe("approve-once"); // risk low: answered by the rule
+    const pending = options.permissions.onRequest(shell, invocation);
     const { events } = await live.done;
     expect(inputRequired(events)?.text).toContain("Run a shell command");
     void pending;
@@ -196,13 +196,13 @@ describe("ask mode: permission requests reach the client", () => {
     await h.server.cancel(taskId);
     await live.done;
     await new Promise((r) => setTimeout(r, 5));
-    expect((await options.onPermissionRequest(shell, invocation)).kind).toBe("user-not-available");
+    expect((await options.permissions.onRequest(shell, invocation)).kind).toBe("user-not-available");
   });
 
   it("the pre-tool hook leaves the decision to the permission handler", async () => {
     const h = boot(ask);
     const { live, options } = await running(h);
-    expect(await options.hooks.onPreToolUse({ toolName: "x", toolArgs: {} }, { sessionId: "s" })).toEqual({});
+    expect(await options.hooks.handlers.onPreToolUse({ toolName: "x", toolArgs: {} }, { sessionId: "s" })).toEqual({});
     finish(h);
     await live.done;
   });
@@ -214,8 +214,8 @@ describe("ask mode: ask_user questions", () => {
   it("is offered to the model only in ask mode, and a structured answer resumes the tool call", async () => {
     const h = boot(ask);
     const { live, options, taskId } = await running(h);
-    expect(typeof options.onUserInputRequest).toBe("function");
-    const answer = options.onUserInputRequest({ question: "Which color?", choices: ["red", "blue"], allowFreeform: true });
+    expect(typeof options.interaction.onUserInputRequest).toBe("function");
+    const answer = options.interaction.onUserInputRequest({ question: "Which color?", choices: ["red", "blue"], allowFreeform: true });
     const prompt = inputRequired((await live.done).events)!;
     expect(prompt.data.interaction).toMatchObject({ kind: "question", questions: [{ id: "answer", prompt: "Which color?" }] });
 
@@ -228,12 +228,12 @@ describe("ask mode: ask_user questions", () => {
   it("a free-text answer is freeform; an unanswered question ends the tool call with an error", async () => {
     const h = boot(ask);
     const { live, options, taskId } = await running(h);
-    const answer = options.onUserInputRequest({ question: "Name?" });
+    const answer = options.interaction.onUserInputRequest({ question: "Name?" });
     const prompt = inputRequired((await live.done).events)!;
     const reply1 = h.server.send({ contextId: "ctx", taskId, parts: dataReply({ interactionId: prompt.data.interactionId, answers: { answer: { text: "Ada" } } }) });
     expect(await answer).toEqual({ answer: "Ada", wasFreeform: true });
 
-    const none = options.onUserInputRequest({ question: "again?" });
+    const none = options.interaction.onUserInputRequest({ question: "again?" });
     none.catch(() => {});
     await reply1; // parks again
     await h.server.cancel(taskId);
@@ -286,7 +286,7 @@ describe("the mapping", () => {
   it("the pre-tool hook follows the RUNTIME's interaction policy, not the provider's own config (a programmatic mismatch)", async () => {
     const preTool = async (h: H) => {
       const { live, options } = await running(h);
-      const decision = await options.hooks.onPreToolUse({ toolName: "t", toolArgs: {} }, { sessionId: "sess-1" });
+      const decision = await options.hooks.handlers.onPreToolUse({ toolName: "t", toolArgs: {} }, { sessionId: "sess-1" });
       finish(h);
       await live.done;
       return decision;

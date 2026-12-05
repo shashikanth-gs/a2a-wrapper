@@ -155,7 +155,7 @@ describe("non-streaming: the prompt timer is paused while a person decides", () 
     await vi.waitFor(() => expect(session.sendAndWait).toHaveBeenCalledTimes(1));
     const options = client.createOptions[0] as any;
     const shell = { kind: "shell", intention: "Create perm.txt", fullCommandText: "echo hi > perm.txt", hasWriteFileRedirection: true };
-    const decision = options.onPermissionRequest(shell, { sessionId: "sess-1" });
+    const decision = options.permissions.onRequest(shell, { sessionId: "sess-1" });
     decision.catch(() => {});
 
     // three times the prompt limit passes while the request waits for an answer
