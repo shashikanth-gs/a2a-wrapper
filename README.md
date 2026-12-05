@@ -121,10 +121,10 @@ Each wrapper implements core's `ProviderExecutor` interface and a thin config/CL
   the details.
 - The A2A task store (task status, history and artifacts: what `tasks/get` and `tasks/list` read) is in memory too, unless
   you embed a wrapper and pass your own `taskStore` (core's `TaskStore` interface): `createA2AServer(config, { runStore,
-  taskStore })`. Task history then survives a restart. Pass both stores: with a persistent `taskStore` alone, a task that was
-  interrupted by the restart stays unfinished in the store, and a late answer to a secret question is not redacted. The CLI
-  cannot configure either. See the [core README](packages/core/README.md#task-store).
-- In-flight tasks do not survive a restart either way: with both stores, core marks them failed at start-up.
+  taskStore })`. Task history then survives a restart. Pass both stores. With a persistent `taskStore` alone, a task the
+  restart interrupted is only marked failed when a client next asks for it, and its backend run is not stopped. The CLI
+  cannot configure either. One server process per task store. See the [core README](packages/core/README.md#task-store).
+- In-flight tasks do not survive a restart either way: core marks them failed (at start-up with both stores).
 - A built-in persistent store is tracked in [#69](https://github.com/shashikanth-gs/a2a-wrapper/issues/69).
 
 ## Calling Other A2A Agents (Sub-Agents)

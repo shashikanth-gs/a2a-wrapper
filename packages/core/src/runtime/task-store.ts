@@ -65,8 +65,9 @@ export interface TaskPage {
  * - Every method is scoped: never return a record whose `tenant` or `owner` differ from the ones asked for.
  * - `save` inserts or replaces the whole record under (`tenant`, `owner`, `id`): the last write wins. Core hands the saves
  *   of one task to the store one at a time, in order (within one server process).
- * - A method that cannot do its job rejects. The request that needed it fails; the error message can reach the client,
- *   so it must not carry connection strings or other secrets.
+ * - A method that cannot do its job rejects. The request that needed it fails; the client is told only that the task
+ *   store is unavailable, and the cause is logged. A call with no answer after 30 seconds counts as failed.
+ * - One server process per store: sharing it between instances is not supported yet.
  */
 export interface TaskStore {
   save(record: TaskRecord): Promise<void>;

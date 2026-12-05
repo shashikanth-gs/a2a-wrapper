@@ -71,6 +71,8 @@ export class CoreExecutor implements A2AExecutor {
   async execute(ctx: RequestContext, bus: ExecutionEventBus): Promise<void> {
     // A message to a task that is running (or a second reply to a parked one) has a private bus: answer it with one Message.
     if (isPrivateBus(bus)) return this.answer(ctx, bus);
+    // A message that passed every check just before the run ended, with the store still behind: never a new run.
+    if (ctx.task && this.registry.hasEnded?.(ctx.taskId)) return this.answer(ctx, bus);
 
     // A stream must open with a Task event. Only when core has no live run for the task: with
     // one, the bus is shared with the stream that is already open.

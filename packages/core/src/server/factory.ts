@@ -67,12 +67,14 @@ import type { AgentCardConfig } from "../config/types.js";
 import type { EventTransport, EventTransportFn } from "../events/transport.js";
 import { RunEventBusManager } from "../a2a/bus-manager.js";
 import { OrphanGuardTaskStore, endTaskInStore } from "../a2a/orphan-task-store.js";
+import { OrphanAwareRequestHandler } from "../a2a/orphan-request-handler.js";
 import { createStorePublisherFactory } from "../a2a/store-publisher.js";
 import { toSdkTaskStore } from "../a2a/task-store-adapter.js";
 import { CoreExecutor } from "../a2a/core-executor.js";
 import type { ProviderExecutor } from "../model/index.js";
 import { RunRegistry, type RunRegistryOptions } from "../runtime/run-registry.js";
 import type { TaskStore } from "../runtime/task-store.js";
+import { InMemoryRunStore } from "../runtime/run-store.js";
 import { instrumentExecutor } from "../telemetry/instrument.js";
 import { PEER_HEADER } from "../telemetry/propagation.js";
 import type { OtelConfig } from "../telemetry/types.js";
@@ -389,8 +391,9 @@ export async function createA2AServer<T extends BuildAgentCardInput>(
   const runRegistry = options?.runRegistry;
   // Everything below that reads or writes tasks goes through this one object.
   const baseTaskStore: SdkTaskStore = options?.taskStore ? toSdkTaskStore(options.taskStore) : new InMemoryTaskStore();
-  const taskStore: SdkTaskStore = runRegistry ? new OrphanGuardTaskStore(baseTaskStore, runRegistry) : baseTaskStore;
-  const requestHandler = new DefaultRequestHandler(
+  const guard = runRegistry ? new OrphanGuardTaskStore(baseTaskStore, runRegistry) : undefined;
+  const taskStore: SdkTaskStore = guard ?? baseTaskStore;
+  const handlerArgs: ConstructorParameters<typeof DefaultRequestHandler> = [
     agentCard,
     taskStore,
     executor as any, // executor satisfies AgentExecutor at runtime; cast avoids coupling core to SDK's full AgentExecutor shape
@@ -399,7 +402,8 @@ export async function createA2AServer<T extends BuildAgentCardInput>(
     undefined, // pushNotificationSender
     undefined, // extendedAgentCardProvider
     agentCardSignatureGenerator,
-  );
+  ];
+  const requestHandler = guard ? new OrphanAwareRequestHandler(guard, ...handlerArgs) : new DefaultRequestHandler(...handlerArgs);
 
   // A run parked at input-required has no stream attached; what core does to it on its own (an expiry, a
   // withdrawal, the next queued interaction) is written to this store through the SDK's ResultManager.
@@ -589,9 +593,10 @@ export async function createProviderServer<T extends BuildAgentCardInput>(
 ): Promise<ProviderServerHandle> {
   const built = typeof provider === "function" ? provider(config) : provider;
   const { registry: registryOptions, ...serverOptions } = options;
-  if (options.taskStore && !registryOptions?.store) {
-    // Tasks outlive the process but the run records do not: nothing would end an interrupted task or redact a late secret answer.
-    log.warn("taskStore is set without a persistent run store (runStore): if tasks outlive the process, pass both");
+  if (options.taskStore && (!registryOptions?.store || registryOptions.store instanceof InMemoryRunStore)) {
+    log.warn(
+      "taskStore is set without a persistent run store (runStore): after a restart an interrupted task is only failed when a client next asks for it, and its backend run is not stopped",
+    );
   }
   const registry = new RunRegistry({ ...(registryOptions ?? {}), provider: built });
   const handle = await createA2AServer(config, () => new CoreExecutor(registry), { ...serverOptions, runRegistry: registry });

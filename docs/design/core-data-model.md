@@ -1635,10 +1635,19 @@ The A2A task store is a core capability of the protocol, so a server can replace
 - **Default unchanged.** Without the option the SDK's `InMemoryTaskStore` is used directly.
 - **One store for everything.** The request handler (behind the orphan guard, which redacts secrets), the detached store
   publisher, `endTaskInStore` and the start-up sweep all use the same adapted object.
-- **Limits.** Persisted history does not resume work. Without a persistent `RunStore` beside it, nothing ends an
-  interrupted task and a late secret answer cannot be recognised (the server logs a warning). If the store is down during
-  the start-up sweep, the run record is ended but the stored task keeps its old state. The SDK stores no task data this
-  record does not carry: properties outside the protocol's `Task` are not kept.
+- **Orphans, fail closed.** A persisted unfinished task with no run behind it would take a late reply as a new prompt,
+  and nothing would know it answers a secret question. The request handler (`a2a/orphan-request-handler.ts`) therefore
+  reconciles the named task before `message/send`, `message/stream`, `tasks/get` and resubscribe
+  (`OrphanGuardTaskStore.reconcile`, `RunRegistry.recoverOrphan`): live here, leave it; ended here (the store is behind),
+  write nothing and take no message; otherwise apply the sweep's policy to its record (abort or reattach), and end the
+  task `failed` if it is still unfinished. If that write fails the request fails. This is done at the handler and not in
+  `load`, because the SDK also loads while it records a run's last events, when the run is already gone. `tasks/cancel`
+  keeps the path of 3.10. A reply whose save fails the secret check is not stored. If a run ends between the check and the
+  SDK's save, the executor refuses to start a new turn, but that one message can still be stored.
+- **Errors.** Store failures reach clients only as `task store unavailable` / `run store unavailable`.
+- **Limits.** Persisted history does not resume work. One server process per task store and run store: records do not say
+  which instance runs a task. A run that ended here is remembered for the last 10000 tasks. A data part with a `null`
+  value and properties outside the protocol's types are not kept (the SDK's JSON form).
 
 ---
 

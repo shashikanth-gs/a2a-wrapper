@@ -14,11 +14,16 @@ import type { ServerCallContext, TaskStore as SdkTaskStore } from "@a2a-js/sdk/s
 import type { JsonObject } from "../model/json.js";
 import type { CoreTaskState } from "../model/primitives.js";
 import type { TaskKey, TaskQuery, TaskRecord, TaskStore } from "../runtime/task-store.js";
+import { callStore } from "../utils/store-guard.js";
 
 type ListParams = Parameters<SdkTaskStore["list"]>[0];
 type ListResult = Awaited<ReturnType<SdkTaskStore["list"]>>;
 
 const DEFAULT_PAGE_SIZE = 50;
+/** How long one store call may take. A save that never settled would otherwise hold back every later save of its task. */
+export const TASK_STORE_TIMEOUT_MS = 30_000;
+/** All a client learns of a failing store. */
+export const TASK_STORE_UNAVAILABLE = "task store unavailable";
 
 /** `TASK_STATE_INPUT_REQUIRED` as `input-required`. */
 const coreState = (state: TaskState | undefined): CoreTaskState =>
@@ -57,7 +62,14 @@ class CoreTaskStoreAdapter implements SdkTaskStore {
   /** The last pending save per task, so that saves reach the store in the order they were made. */
   private readonly writes = new Map<string, Promise<void>>();
 
-  constructor(private readonly store: TaskStore) {}
+  constructor(
+    private readonly store: TaskStore,
+    private readonly timeoutMs: number,
+  ) {}
+
+  private call<T>(operation: string, run: () => Promise<T>): Promise<T> {
+    return callStore(TASK_STORE_UNAVAILABLE, operation, run, this.timeoutMs);
+  }
 
   save(task: Task, context: ServerCallContext): Promise<void> {
     let record: TaskRecord;
@@ -72,10 +84,10 @@ class CoreTaskStoreAdapter implements SdkTaskStore {
         data: JSON.parse(JSON.stringify(Task.toJSON(task))) as JsonObject,
       };
     } catch (e) {
-      return Promise.reject(e);
+      return this.call("serializing a task", () => Promise.reject(e));
     }
     const key = JSON.stringify([record.tenant, record.owner, record.id]);
-    const write = (this.writes.get(key) ?? Promise.resolve()).then(() => this.store.save(record));
+    const write = (this.writes.get(key) ?? Promise.resolve()).then(() => this.call("save", () => this.store.save(record)));
     // A failed save is the caller's to see; it must not fail the next one.
     const settled: Promise<void> = write.then(
       () => this.release(key, settled),
@@ -91,8 +103,10 @@ class CoreTaskStoreAdapter implements SdkTaskStore {
 
   async load(taskId: string, context: ServerCallContext): Promise<Task | undefined> {
     const scope = scopeOf(context);
-    const record = await this.store.load({ ...scope, id: taskId });
-    return record && record.id === taskId && inScope(record, scope) ? toTask(record) : undefined;
+    return this.call("load", async () => {
+      const record = await this.store.load({ ...scope, id: taskId });
+      return record && record.id === taskId && inScope(record, scope) ? toTask(record) : undefined;
+    });
   }
 
   async list(params: ListParams, context: ServerCallContext): Promise<ListResult> {
@@ -114,20 +128,20 @@ class CoreTaskStoreAdapter implements SdkTaskStore {
       const cursor = decodePageToken(pageToken);
       // As the SDK does: when the cursor's task no longer sits where the token says, the page is empty.
       if (!(await this.holds({ ...scope, id: cursor.id }, cursor.updatedAt, query))) {
-        return empty((await this.store.list({ ...query, limit: 1 })).total);
+        return empty((await this.call("list", () => this.store.list({ ...query, limit: 1 }))).total);
       }
       query.before = cursor;
     }
 
-    const { records, total } = await this.store.list(query);
-    const page = records.filter((r) => inScope(r, scope)).slice(0, pageSize);
+    const { records, total, page, tasks } = await this.call("list", async () => {
+      const found = await this.store.list(query);
+      const mine = found.records.filter((r) => inScope(r, scope)).slice(0, pageSize);
+      return { ...found, page: mine, tasks: mine.map(toTask) };
+    });
+    if (!includeArtifacts) for (const task of tasks) task.artifacts = [];
     const last = page[page.length - 1];
     return {
-      tasks: page.map((r) => {
-        const task = toTask(r);
-        if (!includeArtifacts) task.artifacts = [];
-        return task;
-      }),
+      tasks,
       nextPageToken: last && records.length > page.length ? encodePageToken(last.updatedAt, last.id) : "",
       pageSize,
       totalSize: total,
@@ -136,7 +150,7 @@ class CoreTaskStoreAdapter implements SdkTaskStore {
 
   /** Whether the record under `key` is still at `updatedAt` and still matches the query's filters. */
   private async holds(key: TaskKey, updatedAt: string, query: TaskQuery): Promise<boolean> {
-    const r = await this.store.load(key);
+    const r = await this.call("load", () => this.store.load(key));
     return (
       !!r &&
       inScope(r, key) &&
@@ -149,6 +163,6 @@ class CoreTaskStoreAdapter implements SdkTaskStore {
 }
 
 /** The SDK `TaskStore` over a core {@link TaskStore}. Create one per store and server. */
-export function toSdkTaskStore(store: TaskStore): SdkTaskStore {
-  return new CoreTaskStoreAdapter(store);
+export function toSdkTaskStore(store: TaskStore, options: { timeoutMs?: number } = {}): SdkTaskStore {
+  return new CoreTaskStoreAdapter(store, options.timeoutMs ?? TASK_STORE_TIMEOUT_MS);
 }

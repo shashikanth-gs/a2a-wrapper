@@ -334,9 +334,9 @@ A thread Codex no longer has (`codex exec resume` answers `no rollout found for 
   ```
 - The A2A task store (what `tasks/get` and `tasks/list` read) is in memory unless you also pass your own `taskStore` (core's
   `TaskStore` interface, see the [core README](../packages/core/README.md#task-store)): `createA2AServer(config, { runStore,
-  taskStore })`. Task status, history and artifacts then survive a restart. Pass both: with a `taskStore` alone, a task
-  interrupted by the restart stays unfinished and a late answer to a secret question is not redacted. The CLI cannot
-  configure either.
+  taskStore })`. Task status, history and artifacts then survive a restart. Pass both: with a `taskStore` alone, a task the
+  restart interrupted is only marked failed when a client next asks for it, and its backend run is not stopped. The CLI
+  cannot configure either. One server process per task store.
 - In-flight tasks do not survive a restart either way: the running turn is lost.
 - A built-in persistent store is tracked in [#69](https://github.com/shashikanth-gs/a2a-wrapper/issues/69).
 

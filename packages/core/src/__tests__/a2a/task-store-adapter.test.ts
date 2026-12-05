@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { toSdkTaskStore } from "../../a2a/task-store-adapter.js";
 import { InMemoryTaskStore, type TaskRecord, type TaskStore } from "../../runtime/task-store.js";
 import { callContext, sdkTask, taskStoreAdapterTests } from "./task-store-adapter-contract.js";
@@ -56,9 +56,29 @@ describe("the task store adapter", () => {
     });
     const first = store.save(sdkTask("t1"), callContext());
     const second = store.save(sdkTask("t1", { timestamp: at(7) }), callContext());
-    await expect(first).rejects.toThrow("disk full");
+    await expect(first).rejects.toThrow("task store unavailable");
     await second;
     expect((await store.load("t1", callContext()))!.status!.timestamp).toBe(at(7));
+  });
+
+  it("gives up on a call the store never answers, so the next save of the task is not held back for ever", async () => {
+    const inner = new InMemoryTaskStore();
+    let hang = true;
+    const store = toSdkTaskStore(
+      {
+        load: (k) => inner.load(k),
+        list: (q) => inner.list(q),
+        save: (r) => (hang ? ((hang = false), new Promise<void>(() => {})) : inner.save(r)),
+      },
+      { timeoutMs: 20 },
+    );
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const first = store.save(sdkTask("t1"), callContext());
+    const second = store.save(sdkTask("t1", { timestamp: at(7) }), callContext());
+    await expect(first).rejects.toThrow("task store unavailable");
+    await second;
+    expect((await store.load("t1", callContext()))!.status!.timestamp).toBe(at(7));
+    errors.mockRestore();
   });
 
   it("does not hand out a record of another scope, even if the store returns one", async () => {

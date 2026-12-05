@@ -427,51 +427,48 @@ export class InteractionsRuntime implements InteractionRuntime {
     parts: readonly CorePart[],
     isNew: boolean,
   ): Promise<readonly CorePart[] | undefined> {
-    try {
-      let changed = false;
-      const out: CorePart[] = [];
-      let hasStructured = false;
-      for (const p of parts) {
-        const d = p.kind === "data" && p.data && typeof p.data === "object" ? (p.data as { interactionId?: unknown; answers?: unknown }) : undefined;
-        if (!d || typeof d.interactionId !== "string") {
-          out.push(p);
-          continue;
-        }
-        hasStructured = true;
-        const rec = d.answers && typeof d.answers === "object" ? await this.host?.store.getPending(target.taskId, d.interactionId) : undefined;
-        const secretIds = new Set(
-          ((rec?.interaction as { questions?: readonly { id: string; secret?: boolean }[] } | undefined)?.questions ?? []).filter((q) => q.secret).map((q) => q.id),
-        );
-        if (secretIds.size === 0) {
-          out.push(p);
-          continue;
-        }
-        const answers: Record<string, unknown> = {};
-        for (const [qid, a] of Object.entries(d.answers as Record<string, unknown>)) {
-          if (secretIds.has(qid) && a && typeof a === "object") {
-            const { text, freeText, ...rest } = a as { text?: unknown; freeText?: unknown };
-            if (text !== undefined || freeText !== undefined) changed = true;
-            answers[qid] = rest;
-          } else answers[qid] = a;
-        }
-        out.push({ ...(p as Extract<CorePart, { kind: "data" }>), data: { ...d, answers } as never });
+    // Errors propagate: the caller must not store what could not be checked.
+    let changed = false;
+    const out: CorePart[] = [];
+    let hasStructured = false;
+    for (const p of parts) {
+      const d = p.kind === "data" && p.data && typeof p.data === "object" ? (p.data as { interactionId?: unknown; answers?: unknown }) : undefined;
+      if (!d || typeof d.interactionId !== "string") {
+        out.push(p);
+        continue;
       }
-      if (!hasStructured) {
-        const st = target.handle ? this.states.get(target.handle) : undefined;
-        const presentedSecret = isNew && !!st?.items.some((i) => i.rec.state === "presented" && hasSecretQuestion(i.interaction));
-        if (presentedSecret) {
-          if (this.secretMessageIds.size >= 1000) this.secretMessageIds.delete(this.secretMessageIds.values().next().value!);
-          this.secretMessageIds.add(messageId);
-        }
-        if (this.secretMessageIds.has(messageId)) {
-          return parts.map((p) => (p.kind === "text" && p.text.trim() !== "" ? { ...p, text: "[answer to a secret question removed]" } : p));
-        }
-        return undefined;
+      hasStructured = true;
+      const rec = d.answers && typeof d.answers === "object" ? await this.host?.store.getPending(target.taskId, d.interactionId) : undefined;
+      const secretIds = new Set(
+        ((rec?.interaction as { questions?: readonly { id: string; secret?: boolean }[] } | undefined)?.questions ?? []).filter((q) => q.secret).map((q) => q.id),
+      );
+      if (secretIds.size === 0) {
+        out.push(p);
+        continue;
       }
-      return changed ? out : undefined;
-    } catch {
+      const answers: Record<string, unknown> = {};
+      for (const [qid, a] of Object.entries(d.answers as Record<string, unknown>)) {
+        if (secretIds.has(qid) && a && typeof a === "object") {
+          const { text, freeText, ...rest } = a as { text?: unknown; freeText?: unknown };
+          if (text !== undefined || freeText !== undefined) changed = true;
+          answers[qid] = rest;
+        } else answers[qid] = a;
+      }
+      out.push({ ...(p as Extract<CorePart, { kind: "data" }>), data: { ...d, answers } as never });
+    }
+    if (!hasStructured) {
+      const st = target.handle ? this.states.get(target.handle) : undefined;
+      const presentedSecret = isNew && !!st?.items.some((i) => i.rec.state === "presented" && hasSecretQuestion(i.interaction));
+      if (presentedSecret) {
+        if (this.secretMessageIds.size >= 1000) this.secretMessageIds.delete(this.secretMessageIds.values().next().value!);
+        this.secretMessageIds.add(messageId);
+      }
+      if (this.secretMessageIds.has(messageId)) {
+        return parts.map((p) => (p.kind === "text" && p.text.trim() !== "" ? { ...p, text: "[answer to a secret question removed]" } : p));
+      }
       return undefined;
     }
+    return changed ? out : undefined;
   }
 
   // ─── Restart ────────────────────────────────────────────────────────────────
