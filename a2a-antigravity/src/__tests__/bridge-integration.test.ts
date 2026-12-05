@@ -202,6 +202,28 @@ describe.skipIf(!python)("real bridge subprocess, fake SDK", { timeout: 30_000 }
     await new Promise((r) => proc.once("close", r));
   });
 
+  it("writes to file descriptor 1 (native code, child processes) go to stderr, not into the protocol", async () => {
+    const proc = spawn(python!, [resolveBridgePath()], { stdio: ["pipe", "pipe", "pipe"], env: process.env });
+    const lines: string[] = [];
+    let stderr = "";
+    proc.stderr.on("data", (d) => (stderr += d));
+    createInterface({ input: proc.stdout }).on("line", (l) => lines.push(l));
+    const request = (id: string, command: string, extra: object = {}) => `${JSON.stringify({ protocolVersion: 2, id, command, ...extra })}\n`;
+    try {
+      proc.stdin.write(request("o", "open_session", { sessionId: "s", config: {} }));
+      await until(() => lines.some((l) => l.includes('"requestId":"o"')), 10_000);
+      proc.stdin.write(request("r", "run", { taskId: "t", sessionId: "s", prompt: "native" }));
+      await until(() => lines.some((l) => l.includes('"completed"')), 15_000);
+    } finally {
+      proc.stdin.end();
+    }
+    await new Promise((r) => proc.once("close", r));
+    expect(lines.filter((l) => l.includes("junk"))).toEqual([]);
+    for (const line of lines) expect(() => JSON.parse(line)).not.toThrow();
+    expect(stderr).toContain("native-junk");
+    expect(stderr).toContain("child-junk");
+  });
+
   it("bridge.py answers malformed input and a wrong protocol version, and keeps serving", async () => {
     const proc = spawn(python!, [resolveBridgePath()], { stdio: ["pipe", "pipe", "pipe"], env: process.env });
     const lines: any[] = [];

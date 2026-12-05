@@ -11,6 +11,8 @@ tests assert about the SDK side is appended to `$FAKE_SDK_LOG`.
 import asyncio
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import uuid
 
@@ -89,6 +91,10 @@ class _Response:
     if prompt.startswith("think"):
       yield Thought("pondering")
       yield ToolCall("view_file", {"path": "a.txt", "api_key": "sk-live"}, "call-1")
+    if prompt.startswith("native"):
+      # What a native library or a child process does: write to file descriptor 1, no newline.
+      os.write(1, b"native-junk")
+      subprocess.run([sys.executable, "-c", "import sys; sys.stdout.write('child-junk')"], check=True)
     turn = agent._record(prompt)
     self.reply = f"turn {turn}: {prompt}"
     yield Text(f"turn {turn}: ")

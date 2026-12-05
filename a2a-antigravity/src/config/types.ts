@@ -97,8 +97,9 @@ export interface AntigravityConfig {
   /** SDK app data directory. Must be absolute when set. Supports `${ENV_VAR}`. */
   appDataDir?: string;
   /**
-   * An SDK conversation id every NEW session resumes (one fixed conversation shared by all contexts). Omitted by default.
-   * A context's own conversation is resumed through the context binding, not through this.
+   * An SDK conversation id every session resumes: one fixed conversation shared by all contexts. Omitted by default.
+   * While it is set no context is bound to a conversation (`session.reuseByContext`, `ttl` and `idleTtl` do not apply) and
+   * every message opens its own SDK session on it. Needs `saveDir`.
    */
   conversationId?: string;
   /** JSON schema object or path string for structured output. */

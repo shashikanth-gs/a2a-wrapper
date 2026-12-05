@@ -277,7 +277,7 @@ const config = resolveConfig("agents/example/config.json");
 const handle = await createA2AServer(config);
 
 console.log("Antigravity A2A server running");
-await await handle.shutdown();
+await handle.shutdown();
 ```
 
 `createA2AServer(config, { runStore?, eventTransport? })` returns core's provider
@@ -310,13 +310,25 @@ Resuming a conversation after a restart (or after the Python process died) needs
    default keeps the context bindings in memory, so the CLI forgets them on
    restart.
 
-When a bound conversation cannot be resumed, the turn runs on a new conversation.
+When a bound conversation cannot be resumed because it does not exist, the turn
+runs on a new conversation. A resume that fails for another reason (for example a
+corrupt or locked conversation file) fails the task, and keeps failing for that
+context until its binding expires (`session.ttl`).
+
+With `antigravity.conversationId` all contexts share that one fixed conversation
+(it must exist in `saveDir`). No context is bound, `reuseByContext`, `ttl` and
+`idleTtl` do not apply, and every message opens its own SDK session on it.
+
+After a server restart a task found still active is reported as stopped: the
+Python process died with the server. This is best effort; a harness or tool
+process that outlived the server is not looked for.
 
 ## Messages to a running task, cancel and timeouts
 
 - The wrapper has no native steering. A message sent to a running task is queued
   by core and runs as the next turn (`steer` is answered `steer-unsupported`);
-  `interrupt` halts the turn and runs the message next on the same conversation.
+  `interrupt` halts the turn and runs the message next on the same conversation
+  (a new one if the bridge did not answer the halt: that session is discarded).
 - Cancel sends the SDK's halt request. A canceled task that is still waiting its
   turn is never started. If the bridge does not end the turn within about 5
   seconds, its session is abandoned and closed.

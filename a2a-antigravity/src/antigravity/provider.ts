@@ -69,6 +69,8 @@ export class AntigravityProvider implements ProviderExecutor {
   private readonly turns = new Map<string, AntigravityTurn>();
   /** contextId to the open bridge session of its bound conversation. */
   private readonly live = new Map<string, { ref: string; sessionId: string }>();
+  /** Bridge sessions with a running turn; `true` once `release` asked for one to be closed when its turn is over. */
+  private readonly busy = new Map<string, boolean>();
   private initializing: Promise<void> | null = null;
   private initialized = false;
   /** Optional custom event transport supplied via programmatic API. */
@@ -93,10 +95,13 @@ export class AntigravityProvider implements ProviderExecutor {
   }
 
   /**
-   * Resume the conversation of a context on its next message? `session.reuseByContext: false` and `session.ttl <= 0` have always
-   * meant "every task starts a new conversation".
+   * Bind a context to its conversation and resume it on the next message? `session.reuseByContext: false` and `session.ttl <= 0`
+   * have always meant "every task starts a new conversation". With `antigravity.conversationId` every new session resumes that
+   * one conversation, shared by all contexts: there is nothing per context to bind (and releasing one context's binding
+   * must not touch another's session), so each turn opens its own session on it.
    */
   private get reuseSessions(): boolean {
+    if (this.config.antigravity.conversationId) return false;
     return this.config.session.reuseByContext !== false && (this.config.session.ttl ?? 3_600_000) > 0;
   }
 
@@ -165,6 +170,7 @@ export class AntigravityProvider implements ProviderExecutor {
     await Promise.all([...this.turns.values()].map((t) => t.abort().catch(() => {})));
     this.turns.clear();
     this.live.clear();
+    this.busy.clear();
     await this.bridge?.shutdown(); // closes every open session
     this.bridge = null;
     this.initialized = false;
@@ -188,9 +194,11 @@ export class AntigravityProvider implements ProviderExecutor {
     const { sessionId, resumeRef } = opened;
     if (run.signal.aborted) {
       // Canceled while the session was opening: the turn does not start.
-      if (!opened.live) this.closeQuietly(sessionId);
+      if (opened.live) this.finishSession(req.contextId, sessionId);
+      else this.closeQuietly(sessionId);
       return;
     }
+    if (!this.busy.has(sessionId)) this.busy.set(sessionId, false);
     const turn = new AntigravityTurn({
       config: this.config,
       bridge: this.bridge!,
@@ -231,12 +239,20 @@ export class AntigravityProvider implements ProviderExecutor {
         const open = this.live.get(req.contextId);
         if (open && open.ref === ref && bridge.hasSession(open.sessionId)) {
           log.info("Reusing Antigravity session", { contextId: req.contextId });
+          this.busy.set(open.sessionId, false); // from here on `release` must not close it under this turn
           return { sessionId: open.sessionId, resumeRef: ref, live: true };
         }
         this.dropContext(req.contextId);
         const sessionId = `ag-${randomUUID()}`;
         log.info("Resuming Antigravity conversation", { contextId: req.contextId });
-        await bridge.openSession(sessionId, { conversationId: ref });
+        const opened = await bridge.openSession(sessionId, { conversationId: ref });
+        if (opened.conversationId && opened.conversationId !== ref) {
+          // Not the conversation that was asked for: say so before the prompt is sent to it.
+          log.warn("Antigravity opened another conversation than the one to resume", { contextId: req.contextId });
+          this.closeQuietly(sessionId);
+          run.fail({ message: "Antigravity has no such conversation", code: SESSION_NOT_FOUND });
+          return "failed";
+        }
         return { sessionId, resumeRef: ref, live: false };
       }
       const sessionId = `ag-${randomUUID()}`;
@@ -257,6 +273,7 @@ export class AntigravityProvider implements ProviderExecutor {
 
   /** After a turn: keep the session open for the context's next message, or close it (nothing is bound to it). */
   private settleSession(contextId: string, turn: AntigravityTurn, sessionId: string, resumeRef: string | undefined): void {
+    if (this.finishSession(contextId, sessionId)) return;
     const ref = turn.conversationId ?? resumeRef;
     const open = this.live.get(contextId);
     if (ref && turn.keepSession && !turn.discardSession) {
@@ -266,6 +283,16 @@ export class AntigravityProvider implements ProviderExecutor {
     }
     if (open?.sessionId === sessionId) this.live.delete(contextId);
     this.closeQuietly(sessionId);
+  }
+
+  /** The turn on this session is over. Closes it (and returns `true`) if it was released while the turn ran. */
+  private finishSession(contextId: string, sessionId: string): boolean {
+    const released = this.busy.get(sessionId) === true;
+    this.busy.delete(sessionId);
+    if (!released) return false;
+    if (this.live.get(contextId)?.sessionId === sessionId) this.live.delete(contextId);
+    this.closeQuietly(sessionId);
+    return true;
   }
 
   private dropContext(contextId: string): void {
@@ -332,10 +359,17 @@ export class AntigravityProvider implements ProviderExecutor {
     return { stopped: "confirmed", session: resumable ? "reusable" : "discard" };
   }
 
-  /** The conversation is gone for core (expired, forgotten, discarded): close its open session, if any. The file in `saveDir` stays. */
+  /**
+   * The conversation is gone for core (expired, forgotten, discarded): close its open session, if any. A session with a running
+   * turn is never closed under it; it is closed when that turn is over. The file in `saveDir` stays.
+   */
   async release(session: Pick<SessionRef, "ref">): Promise<void> {
     for (const [contextId, open] of this.live) {
       if (open.ref !== session.ref) continue;
+      if (this.busy.has(open.sessionId)) {
+        this.busy.set(open.sessionId, true);
+        continue;
+      }
       this.live.delete(contextId);
       await this.bridge?.closeSession(open.sessionId).catch((e: unknown) => {
         log.warn("Failed to close Antigravity session", { error: e instanceof Error ? e.message : String(e) });

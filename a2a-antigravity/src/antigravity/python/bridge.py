@@ -16,7 +16,9 @@ Protocol version 2 (Node and this file ship in one package; a custom
   A conversation the SDK does not have is a `SESSION_NOT_FOUND` ack error.
 - `conversation` events announce the SDK conversation id of a turn as soon as the
   SDK assigns it (it exists only after the first message of a new session).
-- stdout carries the protocol only: anything the SDK prints goes to stderr.
+- stdout carries the protocol only: the protocol uses a private duplicate of the
+  original stdout, and file descriptor 1 points at stderr, so that anything else
+  written to stdout (print, native code, child processes) goes to stderr.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
 import re
 import sys
 import time
@@ -36,8 +39,7 @@ PROTOCOL_VERSION = 2
 sessions: dict[str, dict[str, Any]] = {}
 active_tasks: dict[str, dict[str, Any]] = {}
 stdout_lock = asyncio.Lock()
-# The protocol channel. main() points `sys.stdout` at stderr so a stray print()
-# of the SDK or of a library can never corrupt the JSONL stream.
+# The protocol channel. main() moves it to a private file descriptor.
 _protocol_out = sys.stdout
 
 
@@ -556,7 +558,10 @@ async def read_stdin() -> None:
 
 def main() -> None:
   global _protocol_out
-  _protocol_out = sys.stdout
+  # os.dup gives a descriptor that child processes do not inherit; fd 1 then
+  # becomes stderr for everything that is not the protocol.
+  _protocol_out = os.fdopen(os.dup(sys.stdout.fileno()), "w", encoding="utf-8", newline="\n")
+  os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
   sys.stdout = sys.stderr
   _setup_logging()
   asyncio.run(read_stdin())

@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { InMemoryRunStore } from "@a2a-wrapper/core";
+import { InMemoryRunStore, summarizeEvent } from "@a2a-wrapper/core";
 import { isConversationId } from "../antigravity/conversation.js";
 import { registryOptionsOf } from "../server/index.js";
 import { C1, C2, C3, FakeBridge, conversation, done, serve, sleep, states, streamText, text, turn, until, useWorkspace } from "./helpers/harness.js";
@@ -230,6 +230,88 @@ describe("session lifetime", () => {
     await server.registry.sweepBindings({ olderThanMs: 1 });
     expect(bridge.closed).toEqual([bridge.opened[0].sessionId]);
     expect(await store.getBinding("ctx-w")).toBeUndefined();
+  });
+});
+
+describe("a fixed conversation (antigravity.conversationId)", () => {
+  it("binds nothing, so releasing it never closes another context's running session", async () => {
+    ctx.config.antigravity.conversationId = C1;
+    ctx.config.antigravity.saveDir = ctx.ws;
+    const store = new InMemoryRunStore();
+    const { server, bridge, provider } = serve(ctx.config, [turn(C1, "a"), turn(C1, "b1"), "manual"], { runStore: store });
+    await streamText(server, "a", "ctx-a");
+    await streamText(server, "b", "ctx-b");
+    const live = server.startStream({ text: "b again", contextId: "ctx-b" });
+    await until(() => bridge.calls.length === 3);
+    bridge.calls[2].live!.pushAll(conversation(C1));
+
+    await provider.release({ ref: C1 });
+
+    expect(bridge.closed).not.toContain(bridge.calls[2].sessionId);
+    bridge.calls[2].live!.pushAll(done("b2"));
+    expect(states((await live.done).events.map(summarizeEvent))).toContain("completed");
+    await server.registry.drain();
+    expect(await store.getBinding("ctx-a")).toBeUndefined();
+    expect(await store.getBinding("ctx-b")).toBeUndefined();
+    expect(bridge.opened.map((o) => o.conversationId)).toEqual([undefined, undefined, undefined]);
+    // every session is closed after its turn; nothing is held open for the shared conversation
+    expect(bridge.closed).toEqual(bridge.opened.map((o) => o.sessionId));
+    expect(await provider.probeSession({ ref: C1 })).toBe("unknown");
+  });
+
+  it("ignores a binding stored before the fixed conversation was configured", async () => {
+    const store = new InMemoryRunStore();
+    const first = serve(ctx.config, [turn(C2, "a")], { runStore: store });
+    await streamText(first.server, "a", "ctx-a");
+    await first.server.registry.drain();
+    ctx.config.antigravity.conversationId = C1;
+    const second = serve(ctx.config, [turn(C1, "b")], { runStore: store });
+    const { summary } = await streamText(second.server, "b", "ctx-a");
+    expect(states(summary)).toContain("completed");
+    expect(second.bridge.opened.map((o) => o.conversationId)).toEqual([undefined]);
+  });
+});
+
+describe("release never closes a session under a running turn", () => {
+  it("defers the close to the end of the turn, and closes idle sessions of the same ref at once", async () => {
+    // two contexts that ended up on one conversation
+    const { server, bridge, provider } = serve(ctx.config, [turn(C1, "a"), turn(C1, "b"), "manual"]);
+    await streamText(server, "a", "ctx-a");
+    await streamText(server, "b", "ctx-b");
+    const live = server.startStream({ text: "b again", contextId: "ctx-b" });
+    await until(() => bridge.calls.length === 3);
+    const [idle, running] = [bridge.calls[0].sessionId, bridge.calls[2].sessionId];
+
+    await provider.release({ ref: C1 });
+
+    expect(bridge.closed).toEqual([idle]);
+    bridge.calls[2].live!.pushAll(conversation(C1), done("b2"));
+    expect(states((await live.done).events.map(summarizeEvent))).toContain("completed");
+    await until(() => bridge.closed.includes(running));
+    expect(await provider.probeSession({ ref: C1 })).toBe("gone");
+  });
+});
+
+describe("the conversation id of the open ack", () => {
+  it("a resume the SDK opens as another conversation never gets the prompt", async () => {
+    const store = new InMemoryRunStore();
+    const first = serve(ctx.config, [turn(C1, "one")], { runStore: store });
+    await streamText(first.server, "first", "ctx-o");
+    await first.server.registry.drain();
+
+    const bridge = new (class extends FakeBridge {
+      override async openSession(sessionId: string, options: { conversationId?: string } = {}) {
+        await super.openSession(sessionId, options);
+        return options.conversationId ? { conversationId: C2 } : {};
+      }
+    })([turn(C3, "fresh")]);
+    const second = serve(ctx.config, [], { runStore: store, bridge });
+    const { summary } = await streamText(second.server, "second", "ctx-o");
+
+    expect(states(summary)).toContain("completed");
+    expect(bridge.opened.map((o) => o.conversationId)).toEqual([C1, undefined]);
+    expect(bridge.calls.map((c) => c.sessionId)).toEqual([bridge.opened[1].sessionId]); // the prompt ran once
+    expect(bridge.closed).toContain(bridge.opened[0].sessionId);
   });
 });
 
