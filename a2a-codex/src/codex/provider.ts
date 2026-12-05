@@ -45,7 +45,14 @@ import type { CodexClientLike, CodexThreadLike } from "./client-factory.js";
 import { sanitizeMessage } from "./event-mapper.js";
 import { toCodexMcpEntry, validateMcpServers } from "./mcp-adapter.js";
 import { resolveCodexModel } from "./model-resolver.js";
-import { buildThreadOptions, isThreadId, threadExistsOnDisk } from "./thread-store.js";
+import {
+  buildThreadOptions,
+  configuredWritableRoots,
+  isThreadId,
+  resumeDirs,
+  threadExistsOnDisk,
+  writableDirs,
+} from "./thread-store.js";
 import { CodexTurn, failureCode } from "./turn.js";
 
 const log = logger.child("provider");
@@ -67,6 +74,8 @@ export interface CodexProviderOptions {
 export class CodexProvider implements ProviderExecutor {
   private readonly config: Required<AgentConfig>;
   private client: CodexClientLike | null = null;
+  /** For a resume that must drop directories saved with the thread; built when first needed. */
+  private resetClient: CodexClientLike | null = null;
   /** taskId to the turn running for it (abort). */
   private readonly turns = new Map<string, CodexTurn>();
   private initializing: Promise<void> | null = null;
@@ -158,7 +167,7 @@ export class CodexProvider implements ProviderExecutor {
     }
 
     // 5. Construct the Codex client (MCP config baked in here)
-    this.client = this.options.clientFactory ? this.options.clientFactory(this.config) : createCodexClient(this.config);
+    this.client = this.createClient(this.config);
     log.info("Codex client constructed", {
       workingDirectory: this.config.codex.workingDirectory,
       sandboxMode: this.config.codex.sandboxMode,
@@ -173,6 +182,7 @@ export class CodexProvider implements ProviderExecutor {
     await Promise.all([...this.turns.values()].map((t) => t.abort().catch(() => {})));
     this.turns.clear();
     this.client = null;
+    this.resetClient = null;
     this.initialized = false;
     this.initializing = null;
     log.info("Provider shut down");
@@ -202,6 +212,8 @@ export class CodexProvider implements ProviderExecutor {
       run,
       ...(this.customTransport ? { customTransport: this.customTransport } : {}),
       ...(opened.resumeRef ? { resumeRef: opened.resumeRef } : {}),
+      ...(opened.dirs ? { dirs: opened.dirs } : {}),
+      ...(opened.rebind ? { rebind: true } : {}),
       bindThread: this.reuseThreads,
     });
     this.turns.set(req.taskId, turn);
@@ -216,7 +228,9 @@ export class CodexProvider implements ProviderExecutor {
    * The thread of a turn: the context's own, resumed (`request.session`), or a new one. The thread options (model, sandbox, approval
    * policy, network, directories, web search) are per run and are passed on resume too.
    */
-  private openThread(req: CoreRequest): { thread: CodexThreadLike; resumeRef?: string } | "not-found" {
+  private openThread(
+    req: CoreRequest,
+  ): { thread: CodexThreadLike; resumeRef?: string; dirs?: string[]; rebind?: boolean } | "not-found" {
     const client = this.client;
     if (!client) throw new Error("Codex client is not started");
     const options = buildThreadOptions(this.config);
@@ -225,10 +239,43 @@ export class CodexProvider implements ProviderExecutor {
       // `codex exec resume <x>` takes anything that is not a thread id for a thread NAME or the prompt and starts another thread.
       if (!isThreadId(ref)) return "not-found";
       log.info("Resuming Codex thread", { contextId: req.contextId, threadId: ref });
-      return { thread: client.resumeThread(ref, options), resumeRef: ref };
+      const saved = req.session?.meta?.["writableDirs"];
+      const { reset, record } = resumeDirs(saved, writableDirs(this.config), options.sandboxMode ?? "workspace-write");
+      return {
+        thread: (reset ? this.writableRootsResetClient() : client).resumeThread(ref, options),
+        resumeRef: ref,
+        ...(record ? { dirs: record, rebind: JSON.stringify(record) !== JSON.stringify(saved) } : {}),
+      };
     }
     log.info("Starting Codex thread", { contextId: req.contextId });
-    return { thread: client.startThread(options) };
+    return { thread: client.startThread(options), dirs: writableDirs(this.config) };
+  }
+
+  private createClient(config: Required<AgentConfig>): CodexClientLike {
+    return this.options.clientFactory ? this.options.clientFactory(config) : createCodexClient(config);
+  }
+
+  /**
+   * A client that passes `sandbox_workspace_write.writable_roots`, which makes `codex exec resume` replace the directories
+   * saved with the thread by those of this run (`--add-dir`). The price: `writable_roots` of `~/.codex/config.toml` do not
+   * apply to that turn, so it is used only when the thread may hold a directory the config no longer has.
+   */
+  private writableRootsResetClient(): CodexClientLike {
+    const codex = this.config.codex;
+    this.resetClient ??= this.createClient({
+      ...this.config,
+      codex: {
+        ...codex,
+        configOverrides: {
+          ...codex.configOverrides,
+          sandbox_workspace_write: {
+            ...(codex.configOverrides?.sandbox_workspace_write as object | undefined),
+            writable_roots: configuredWritableRoots(this.config),
+          },
+        },
+      },
+    });
+    return this.resetClient;
   }
 
   /** The provider could not start (configuration, model resolution, client): the failure the caller has always seen. */
@@ -319,6 +366,8 @@ export class CodexProvider implements ProviderExecutor {
     const thread = this.client!.startThread({
       workingDirectory: codex.workingDirectory || undefined,
       sandboxMode: "read-only",
+      // Explicit: CLI 0.172+ would otherwise take the approval policy of `~/.codex/config.toml`.
+      approvalPolicy: "never",
       networkAccessEnabled: false,
       skipGitRepoCheck: codex.skipGitRepoCheck ?? false,
     });

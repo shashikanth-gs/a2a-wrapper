@@ -189,7 +189,7 @@
         },
         "approvalPolicy": {
           "default": "never",
-          "description": "Tool approval policy for shell commands and MCP tool calls.\n- \"never\"      — auto-approve all (recommended for headless A2A operation)\n- \"on-failure\" — approve only on command failure\n- \"untrusted\"  — approve tools from untrusted sources\n\nCodex's \"on-request\" is not offered: it needs a person to answer, and the server refuses to start with it.",
+          "description": "Tool approval policy for shell commands and MCP tool calls.\n- \"never\"      — auto-approve all (recommended for headless A2A operation)\n- \"on-failure\" — runs as \"never\" (deprecated; Codex has always run it that way under `exec`)\n- \"untrusted\"  — rejected by the current Codex CLI: every task fails\n\nCodex's \"on-request\" is not offered: it needs a person to answer, and the server refuses to start with it.",
           "enum": [
             "never",
             "on-failure",
