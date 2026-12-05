@@ -2,8 +2,13 @@
 
 [![npm version](https://img.shields.io/npm/v/a2a-antigravity.svg)](https://www.npmjs.com/package/a2a-antigravity)
 [![CI](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml/badge.svg)](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](../LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/LICENSE)
 [![Node.js >=20](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](https://nodejs.org)
+[![canary](https://img.shields.io/npm/v/a2a-antigravity/canary.svg?label=canary&color=orange)](https://www.npmjs.com/package/a2a-antigravity/v/canary)
+
+> Part of **[a2a-wrapper](https://github.com/shashikanth-gs/a2a-wrapper#readme)**: the same A2A server for GitHub Copilot, Claude, OpenCode, Codex and Antigravity. [Quickstart](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/getting-started/quickstart.md) · [Choose a provider](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/getting-started/choose-a-provider.md) · [Configuration reference](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/reference/configuration.md) · [Security](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/security.md) · [All docs](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/README.md)
+>
+> **This README describes a2a-antigravity 1.0.** If `npm view a2a-antigravity version` still shows 0.x, that release is not published as stable yet: install it with `npm install a2a-antigravity@canary`, and read [Release status and upgrading](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/upgrading.md) for what changed. Sections that need 1.0 say so.
 
 Google Antigravity is an agent runtime for Gemini-backed local and remote
 software engineering workflows. It exposes repository tools, policy controls,
@@ -36,7 +41,7 @@ code.
 - Multi-turn context continuity — each A2A `contextId` is bound to an Antigravity conversation; resume after a restart needs your own persistent `runStore` and `saveDir` (see [Sessions and resume](#sessions-and-resume))
 - Sideband trace artifacts for lifecycle, tool-call start, thoughts, usage, errors, and structured output (thoughts and structured output are mapped but were not verified live)
 - Token usage per turn on the completed status (`x-usage` and `urn:a2a-wrapper:usage:v1`); the SDK reports no cost
-- Optional OpenTelemetry tracing of the wrapper (`otel` config, see [docs/observability.md](../docs/observability.md)); the Antigravity SDK itself is not instrumented (no backend passthrough)
+- Optional OpenTelemetry tracing of the wrapper (`otel` config, see [the Observability guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/observability.md)); the Antigravity SDK itself is not instrumented (no backend passthrough)
 - JSON config file with layered overrides (JSON → env vars → CLI flags)
 - TypeScript source with full type declarations
 
@@ -367,7 +372,7 @@ a bound context stays open for its next message.
   `conversationId`, send a message, and take the name of the `<id>.db` file (32 hexadecimal characters) written to
   `saveDir`. (Checked with `google-antigravity` 0.1.24 on Windows.)
 - The A2A task store (what `tasks/get` and `tasks/list` read) is in memory unless you also pass your own `taskStore` (core's
-  `TaskStore` interface, see the [core README](../packages/core/README.md#task-store)): `createA2AServer(config, { runStore,
+  `TaskStore` interface, see the [core README](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/packages/core/README.md#task-store)): `createA2AServer(config, { runStore,
   taskStore })`. Task status, history and artifacts then survive a restart. Pass both: with a `taskStore` alone, a task the
   restart interrupted is only marked failed when a client next asks for it, and its backend run is not stopped. The CLI
   cannot configure either. One server process per task store.
@@ -746,7 +751,7 @@ validate the file against the schema). Only `agentCard.name` and `agentCard.desc
 | `timeouts.prompt` / `bridgeStartup` | `600000` / `30000` | Milliseconds |
 | `logging.level` | `info` | `debug`, `info`, `warn`, `error` |
 | `events.enabled` / `transport` | `true` / `a2a` | Sideband events |
-| `otel` | unset (off) | Wrapper tracing: `enabled`, `exporter.endpoint`, ... (see [docs/observability.md](../docs/observability.md)). The CLI starts an exporter only when the optional `@opentelemetry/*` packages are installed |
+| `otel` | unset (off) | Wrapper tracing: `enabled`, `exporter.endpoint`, ... (see [the Observability guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/observability.md)). The CLI starts an exporter only when the optional `@opentelemetry/*` packages are installed |
 
 `mcp` maps a server name to a `stdio` server (`command`, `args`, `env`) or an `http` (Streamable HTTP) server (`url`,
 `headers`, `sseReadTimeoutSeconds`, `terminateOnClose`); both take `enabled`, `timeoutSeconds` and `enabledTools` or

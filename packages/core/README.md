@@ -2,8 +2,13 @@
 
 [![npm version](https://img.shields.io/npm/v/@a2a-wrapper/core.svg)](https://www.npmjs.com/package/@a2a-wrapper/core)
 [![CI](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml/badge.svg)](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](../../LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/LICENSE)
 [![Node.js >=20](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](https://nodejs.org)
+[![canary](https://img.shields.io/npm/v/@a2a-wrapper/core/canary.svg?label=canary&color=orange)](https://www.npmjs.com/package/@a2a-wrapper/core/v/canary)
+
+> Part of **[a2a-wrapper](https://github.com/shashikanth-gs/a2a-wrapper#readme)**, which exposes GitHub Copilot, Claude, OpenCode, Codex and Antigravity as A2A servers. [Architecture](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/concepts/architecture.md) · [Configuration reference](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/reference/configuration.md) · [Release status and upgrading](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/upgrading.md) · [All docs](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/README.md)
+>
+> **This README describes @a2a-wrapper/core 3.0.** If `npm view @a2a-wrapper/core version` still shows 2.x, that release is not published as stable yet: install it with `npm install @a2a-wrapper/core@canary`, and read [Release status and upgrading](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/upgrading.md) for what changed. Sections that need 3.0 say so.
 
 Shared infrastructure core for [A2A protocol](https://a2a-protocol.org) wrapper projects. Provides logging, configuration loading, event publishing, agent card building, the A2A server, the run runtime and the provider contract, so each wrapper only needs to implement `ProviderExecutor` for its backend. All A2A protocol/spec-version-specific logic lives here and nowhere else in this monorepo — see [Protocol Versions](#protocol-versions).
 
@@ -132,7 +137,7 @@ The server (`createProviderServer`) speaks **A2A v1.0 natively** and is **fully 
 | `/a2a/rest/...` | HTTP+JSON transport: v1.0 routes such as `POST /a2a/rest/message:send`, `POST /a2a/rest/message:stream`, `GET /a2a/rest/tasks/{id}`, `POST /a2a/rest/tasks/{id}:cancel`; v0.3 routes under `/a2a/rest/v1/` |
 | `GET /health` | `{ "status": "healthy", "agent": "<agentCard.name>" }` |
 
-Every response carries an `A2A-Version` header. There is no authentication on any of these routes ([#68](https://github.com/shashikanth-gs/a2a-wrapper/issues/68)); see the [Security Guide](../../docs/security.md). Wrappers add their own routes (for example `/context`) through `registerRoutes`.
+Every response carries an `A2A-Version` header. There is no authentication on any of these routes ([#68](https://github.com/shashikanth-gs/a2a-wrapper/issues/68)); see the [Security Guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/security.md). Wrappers add their own routes (for example `/context`) through `registerRoutes`.
 
 `AgentCardConfig.protocolVersion` and `stateTransitionHistory` are accepted in config files for backward compatibility but the card builder does not read them.
 
@@ -329,7 +334,7 @@ A message sent to a task that is already running carries a `delivery` intent in 
 
 `run.ask(...)` is how a provider asks the caller something (a permission, a question, a form, an auth step). With the interaction policy `mode: "auto"` (the default) nobody is asked: the call answers `unavailable` unless an `autoAnswer` rule matches. With `mode: "ask"` the task goes to `input-required` (`auth-required` for auth) and the same `provider.run` continues when the reply arrives; an unanswered interaction expires after 10 minutes (auth: 30), and the task then fails (`onTimeout: "fail"`, the default) or goes on with a denial (`"deny"`).
 
-The model is described in [the design doc](../../docs/design/core-data-model.md).
+The model is described in [the design doc](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/design/core-data-model.md).
 
 ### Server
 
@@ -606,7 +611,7 @@ if (config.subAgents?.agents?.length) {
 
 ### OpenTelemetry
 
-Optional distributed tracing (new in 3.0.0): one `a2a.task.execute` span per request and `a2a.task.cancel` per cancel. Core needs only the optional `@opentelemetry/api` peer to create spans; register a real SDK exporter in your host, or let the CLI bootstrap below do it. See the monorepo [Observability guide](../../docs/observability.md).
+Optional distributed tracing (new in 3.0.0): one `a2a.task.execute` span per request and `a2a.task.cancel` per cancel. Core needs only the optional `@opentelemetry/api` peer to create spans; register a real SDK exporter in your host, or let the CLI bootstrap below do it. See the monorepo [Observability guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/observability.md).
 
 Usage tokens: call `applyUsageSummaryToActiveSpan(summary)` after `LlmUsageAccumulator.summary()`. When a backend OTel exporter is configured, core sets only `a2a.task.usage.*` on the task span (not `gen_ai.usage.*`) so Tempo SUMs do not double-count with vendor LLM spans.
 
@@ -656,7 +661,7 @@ npm run clean
 - TypeScript with `strict: true`
 - JSDoc on every exported symbol
 - Property-based tests (fast-check) alongside unit tests (vitest)
-- `CHANGELOG.md` is generated by [Changesets](https://github.com/changesets/changesets): add a changeset (`npx changeset` at the repository root) instead of editing it by hand. See [CONTRIBUTING.md](../../CONTRIBUTING.md)
+- `CHANGELOG.md` is generated by [Changesets](https://github.com/changesets/changesets): add a changeset (`npx changeset` at the repository root) instead of editing it by hand. See [CONTRIBUTING.md](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/CONTRIBUTING.md)
 
 ## License
 

@@ -2,8 +2,13 @@
 
 [![npm version](https://img.shields.io/npm/v/a2a-codex.svg)](https://www.npmjs.com/package/a2a-codex)
 [![CI](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml/badge.svg)](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](../LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/LICENSE)
 [![Node.js >=20](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](https://nodejs.org)
+[![canary](https://img.shields.io/npm/v/a2a-codex/canary.svg?label=canary&color=orange)](https://www.npmjs.com/package/a2a-codex/v/canary)
+
+> Part of **[a2a-wrapper](https://github.com/shashikanth-gs/a2a-wrapper#readme)**: the same A2A server for GitHub Copilot, Claude, OpenCode, Codex and Antigravity. [Quickstart](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/getting-started/quickstart.md) · [Choose a provider](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/getting-started/choose-a-provider.md) · [Configuration reference](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/reference/configuration.md) · [Security](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/security.md) · [All docs](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/README.md)
+>
+> **This README describes a2a-codex 2.0.** If `npm view a2a-codex version` still shows 1.x, that release is not published as stable yet: install it with `npm install a2a-codex@canary`, and read [Release status and upgrading](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/upgrading.md) for what changed. Sections that need 2.0 say so.
 
 OpenAI Codex is a production-grade software engineering agent. It handles repository navigation, multi-step planning, shell command execution, file editing, and sandbox isolation — all the plumbing you'd spend months building from scratch.
 
@@ -141,7 +146,7 @@ All settings live in a single JSON config file. Priority order: **built-in defau
 > `agentCard.protocolVersion` below is optional and kept only for backward
 > compatibility with older config files — the server negotiates A2A v1.0 vs.
 > v0.3.x automatically per request and no longer reads this field. See
-> [Protocol Versions](../packages/core/README.md#protocol-versions) for how
+> [Protocol Versions](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/packages/core/README.md#protocol-versions) for how
 > negotiation works.
 
 ```json
@@ -227,7 +232,7 @@ Notes on the keys above, and keys not shown:
 - `codex.configOverrides`: an object passed to the Codex CLI as `--config key=value` overrides.
 - `events`: where sideband events go. `transport` is `a2a` (default: trace artifacts on the task), `http` (POST to `httpUrl`, with `httpHeaders` and `httpTimeout`) or `both`.
 - `${VAR}` substitution is applied to `codex.workingDirectory`, `codex.model`, `codex.additionalDirectories`, MCP `args`, `env` and `headers`, sub-agent auth tokens, and `events.httpUrl` / `events.httpHeaders`. Other strings are used as written.
-- `mcp`, `subAgents` and `memory` are described in their own sections below. `otel` (optional OpenTelemetry; `otel.backend.codex` is merged into Codex's own `[otel]` configuration) is described in [docs/observability.md](../docs/observability.md).
+- `mcp`, `subAgents` and `memory` are described in their own sections below. `otel` (optional OpenTelemetry; `otel.backend.codex` is merged into Codex's own `[otel]` configuration) is described in [the Observability guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/observability.md).
 - The JSON Schema of the file is [`schemas/agent-config.schema.json`](schemas/agent-config.schema.json). The loader itself does not validate against it: unknown keys are ignored.
 
 ### Sandbox modes
@@ -257,7 +262,7 @@ Codex reads `AGENTS.md` in the workspace root for project-level instructions. Pl
 
 Skills can be placed in `.agents/skills/<skill-name>/SKILL.md`.
 
-You can write both files yourself, or let the wrapper copy them in: with a `memory` block in `config.json`, the wrapper writes the instructions file to `<workspace>/AGENTS.md` and each skill directory to `<workspace>/.agents/skills/<skill-name>/` once at startup (not per session). Paths are relative to the config file. See [Memory Persistence](../packages/core/README.md#memory-persistence) in the core README.
+You can write both files yourself, or let the wrapper copy them in: with a `memory` block in `config.json`, the wrapper writes the instructions file to `<workspace>/AGENTS.md` and each skill directory to `<workspace>/.agents/skills/<skill-name>/` once at startup (not per session). Paths are relative to the config file. See [Memory Persistence](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/packages/core/README.md#memory-persistence) in the core README.
 
 ```json
 {
@@ -390,7 +395,7 @@ A thread Codex no longer has (`codex exec resume` answers `no rollout found for 
   const handle = await createA2AServer(resolveConfig("agent.json"), { runStore: new MyPersistentRunStore() });
   ```
 - The A2A task store (what `tasks/get` and `tasks/list` read) is in memory unless you also pass your own `taskStore` (core's
-  `TaskStore` interface, see the [core README](../packages/core/README.md#task-store)): `createA2AServer(config, { runStore,
+  `TaskStore` interface, see the [core README](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/packages/core/README.md#task-store)): `createA2AServer(config, { runStore,
   taskStore })`. Task status, history and artifacts then survive a restart. Pass both: with a `taskStore` alone, a task the
   restart interrupted is only marked failed when a client next asks for it, and its backend run is not stopped. The CLI
   cannot configure either. One server process per task store.
@@ -612,4 +617,4 @@ kill $SERVER_PID
 
 ## License
 
-[MIT](../LICENSE) © Shashi Kanth
+[MIT](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/LICENSE) © Shashi Kanth

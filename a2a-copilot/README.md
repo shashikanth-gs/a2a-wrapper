@@ -2,8 +2,13 @@
 
 [![npm version](https://img.shields.io/npm/v/a2a-copilot.svg)](https://www.npmjs.com/package/a2a-copilot)
 [![CI](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml/badge.svg)](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](../LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/LICENSE)
 [![Node.js >=20](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](https://nodejs.org)
+[![canary](https://img.shields.io/npm/v/a2a-copilot/canary.svg?label=canary&color=orange)](https://www.npmjs.com/package/a2a-copilot/v/canary)
+
+> Part of **[a2a-wrapper](https://github.com/shashikanth-gs/a2a-wrapper#readme)**: the same A2A server for GitHub Copilot, Claude, OpenCode, Codex and Antigravity. [Quickstart](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/getting-started/quickstart.md) · [Choose a provider](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/getting-started/choose-a-provider.md) · [Configuration reference](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/reference/configuration.md) · [Security](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/security.md) · [All docs](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/README.md)
+>
+> **This README describes a2a-copilot 2.0.** If `npm view a2a-copilot version` still shows 1.x, that release is not published as stable yet: install it with `npm install a2a-copilot@canary`, and read [Release status and upgrading](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/upgrading.md) for what changed. Sections that need 2.0 say so.
 
 GitHub Copilot is a production-grade agent. It already handles multi-step planning, MCP tool execution, context management, and streaming — everything you'd spend months rebuilding from scratch.
 
@@ -338,7 +343,7 @@ without a warning, so check spelling against the schema.
 > `agentCard.protocolVersion` below is optional and kept only for backward
 > compatibility with older config files — the server negotiates A2A v1.0 vs.
 > v0.3.x automatically per request and no longer reads this field. See
-> [Protocol Versions](../packages/core/README.md#protocol-versions) for how
+> [Protocol Versions](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/packages/core/README.md#protocol-versions) for how
 > negotiation works.
 
 ```json
@@ -442,7 +447,7 @@ Settings that the example above does not show. All are optional.
 | `agentCard.pushNotifications` | `false` | Push notifications are not implemented; leave it off |
 
 `agentCard.signing`, `interactions`, `memory`, `subAgents` and `otel` are described in their own sections or in the
-[core README](../packages/core/README.md).
+[core README](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/packages/core/README.md).
 
 ## Conversations and restarts
 
@@ -466,7 +471,7 @@ and runs the same turn on a fresh session.
   const handle = await createA2AServer(resolveConfig('agent.json'), { runStore: new MyPersistentRunStore() });
   ```
 - The A2A task store (what `tasks/get` and `tasks/list` read) is in memory unless you also pass your own `taskStore` (core's
-  `TaskStore` interface, see the [core README](../packages/core/README.md#task-store)): `createA2AServer(config, { runStore,
+  `TaskStore` interface, see the [core README](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/packages/core/README.md#task-store)): `createA2AServer(config, { runStore,
   taskStore })`. Task status, history and artifacts then survive a restart. Pass both: with a `taskStore` alone, a task the
   restart interrupted is only marked failed when a client next asks for it, and its backend run is not stopped. The CLI
   cannot configure either. One server process per task store.
@@ -1064,7 +1069,7 @@ with or without it.
   (one request span per task, `a2a.task.execute`) over OTLP HTTP (`http/protobuf` by default, `http/json` with
   `exporter.protocol`). The OpenTelemetry packages are **optional peers that are not installed with `a2a-copilot`**: install
   `@opentelemetry/api`, `@opentelemetry/sdk-node` and `@opentelemetry/exporter-trace-otlp-proto` next to it (versions in the
-  [observability guide](../docs/observability.md)). Without them the server still starts and logs a hint.
+  [observability guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/observability.md)). Without them the server still starts and logs a hint.
 - `otel.backend.copilot` (an object, may be empty when `exporter.endpoint` is set): passes the SDK's `telemetry` option to
   the Copilot runtime the wrapper spawns, so the runtime exports its own spans (model calls, tools) to the same endpoint,
   and links them under the wrapper's request span (`propagateTraceContext`, default on). Fields: `otlpEndpoint`,
@@ -1076,7 +1081,7 @@ with or without it.
   `A2A_OTEL_UNTRUSTED`, `A2A_OTEL_CARRIERS`, `A2A_OTEL_SERVER_SPAN`, `A2A_OTEL_ENRICH_SERVER_SPAN`. Exporter headers:
   `otel.exporter.headers` or the standard `OTEL_EXPORTER_OTLP_HEADERS`.
 
-All options, span attributes and the Phoenix / Langfuse notes are in the [observability guide](../docs/observability.md).
+All options, span attributes and the Phoenix / Langfuse notes are in the [observability guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/observability.md).
 
 ## Docker
 
@@ -1124,7 +1129,7 @@ docker run -p 3000:3000 \
 
 ### Protocol Versions
 
-Speaks **A2A v1.0 natively** and is **fully backward compatible with v0.3.x clients** — no configuration needed. Send `A2A-Version: 1.0` to discover the native v1.0 Agent Card. Send `A2A-Version: 0.3` or `0.3.0`—or omit the header for older clients—to receive the legacy card. JSON-RPC/REST handlers additionally auto-detect native and legacy method shapes. Both versions use the same endpoints below; see [Protocol Versions](../packages/core/README.md#protocol-versions) for the complete negotiation rules and optional Signed Agent Card support.
+Speaks **A2A v1.0 natively** and is **fully backward compatible with v0.3.x clients** — no configuration needed. Send `A2A-Version: 1.0` to discover the native v1.0 Agent Card. Send `A2A-Version: 0.3` or `0.3.0`—or omit the header for older clients—to receive the legacy card. JSON-RPC/REST handlers additionally auto-detect native and legacy method shapes. Both versions use the same endpoints below; see [Protocol Versions](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/packages/core/README.md#protocol-versions) for the complete negotiation rules and optional Signed Agent Card support.
 
 | Endpoint | Description |
 |---|---|
@@ -1136,7 +1141,7 @@ Speaks **A2A v1.0 natively** and is **fully backward compatible with v0.3.x clie
 | `POST /context/build` | Runs `copilot.contextPrompt` (or the `prompt` of the JSON body) in a separate Copilot session with every permission approved, and returns the answer and the context file |
 | `GET /context` | Read `copilot.contextFile` from the workspace as markdown (404 when it does not exist or no workspace is set) |
 
-**No endpoint is authenticated**, including `POST /context/build`. Bind to `127.0.0.1` or put the server behind a gateway that authenticates callers; see the [security notes](../docs/security.md).
+**No endpoint is authenticated**, including `POST /context/build`. Bind to `127.0.0.1` or put the server behind a gateway that authenticates callers; see the [security notes](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/security.md).
 
 Input and output are text: only the text parts of a message are sent to Copilot as the prompt (file and data parts are ignored), and the answer is one text artifact named `response`. There is no structured-output option.
 
@@ -1209,8 +1214,8 @@ This package is part of the [a2a-wrapper](https://github.com/shashikanth-gs/a2a-
 
 ## Contributing
 
-Contributions are welcome! Please read [CONTRIBUTING.md](../CONTRIBUTING.md) first.
+Contributions are welcome! Please read [CONTRIBUTING.md](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/CONTRIBUTING.md) first.
 
 ## License
 
-[MIT](../LICENSE) © Shashi Kanth
+[MIT](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/LICENSE) © Shashi Kanth

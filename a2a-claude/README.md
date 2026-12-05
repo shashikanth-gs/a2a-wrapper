@@ -2,8 +2,13 @@
 
 [![npm version](https://img.shields.io/npm/v/a2a-claude.svg)](https://www.npmjs.com/package/a2a-claude)
 [![CI](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml/badge.svg)](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](../LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/LICENSE)
 [![Node.js >=20](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](https://nodejs.org)
+[![canary](https://img.shields.io/npm/v/a2a-claude/canary.svg?label=canary&color=orange)](https://www.npmjs.com/package/a2a-claude/v/canary)
+
+> Part of **[a2a-wrapper](https://github.com/shashikanth-gs/a2a-wrapper#readme)**: the same A2A server for GitHub Copilot, Claude, OpenCode, Codex and Antigravity. [Quickstart](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/getting-started/quickstart.md) · [Choose a provider](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/getting-started/choose-a-provider.md) · [Configuration reference](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/reference/configuration.md) · [Security](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/security.md) · [All docs](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/README.md)
+>
+> **This README describes a2a-claude 1.0.** If `npm view a2a-claude version` still shows 0.x, that release is not published as stable yet: install it with `npm install a2a-claude@canary`, and read [Release status and upgrading](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/upgrading.md) for what changed. Sections that need 1.0 say so.
 
 Claude is Anthropic's model family, and the Claude Agent SDK gives it a production-grade agent loop. It handles repository navigation, multi-step planning, shell commands, file editing, and permission management — all the plumbing you'd spend months building from scratch.
 
@@ -247,7 +252,7 @@ Two more things worth knowing:
 > `agentCard.protocolVersion` below is optional and kept only for backward
 > compatibility with older config files — the server negotiates A2A v1.0 vs.
 > v0.3.x automatically per request and no longer reads this field. See
-> [Protocol Versions](../packages/core/README.md#protocol-versions) for how
+> [Protocol Versions](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/packages/core/README.md#protocol-versions) for how
 > negotiation works.
 
 ```json
@@ -337,13 +342,13 @@ by the schema. A top-level `"$comment"` key, as the bundled example configs carr
 - **`subAgents`**: see [Sub-agents](#sub-agents).
 - **`events`**: where sideband events go. `transport` is `"a2a"` (default: trace artifacts on the task), `"http"` (POST to
   `httpUrl`, with optional `httpHeaders` and `httpTimeout`) or `"both"`; `enabled: false` turns them off. See
-  [Sideband Events](#sideband-events) and the [core README](../packages/core/README.md#event-transport).
+  [Sideband Events](#sideband-events) and the [core README](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/packages/core/README.md#event-transport).
 - **`memory`**: `{ "instructions": "<file>", "skills": ["<dir>", ...] }`, copied at startup into the workspace as `CLAUDE.md`
-  and `.claude/skills/` (see the [core README](../packages/core/README.md#memory-persistence)). An existing `CLAUDE.md` in
+  and `.claude/skills/` (see the [core README](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/packages/core/README.md#memory-persistence)). An existing `CLAUDE.md` in
   the workspace is overwritten. The SDK loads `CLAUDE.md` only when `claude.settingSources` includes `"project"`, and the
   default is `[]`, so set both.
 - **`otel`**: optional OpenTelemetry tracing of the wrapper (`enabled`, `exporter.endpoint`, `serviceName`, `spanNaming`,
-  `compat`, `propagation`, ...), described in the [observability guide](../docs/observability.md). With `otel.enabled` and
+  `compat`, `propagation`, ...), described in the [observability guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/observability.md). With `otel.enabled` and
   `otel.exporter.endpoint` the CLI starts an OTLP exporter itself; the `@opentelemetry/*` SDK packages are optional peers
   and are not installed with `a2a-claude`. `otel.backend.claude` (`enableTelemetry`, `otlpEndpoint`, `otlpProtocol`,
   `propagateTraceContext`) turns on the Claude subprocess's own telemetry by setting `CLAUDE_CODE_ENABLE_TELEMETRY`,
@@ -602,7 +607,7 @@ Messages that carry the same `contextId` continue the same Claude session. The C
   const handle = await createA2AServer(resolveConfig('agent.json'), { runStore: new MyPersistentRunStore() });
   ```
 - The A2A task store (what `tasks/get` and `tasks/list` read) is in memory unless you also pass your own `taskStore` (core's
-  `TaskStore` interface, see the [core README](../packages/core/README.md#task-store)): `createA2AServer(config, { runStore,
+  `TaskStore` interface, see the [core README](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/packages/core/README.md#task-store)): `createA2AServer(config, { runStore,
   taskStore })`. Task status, history and artifacts then survive a restart. Pass both: with a `taskStore` alone, a task the
   restart interrupted is only marked failed when a client next asks for it, and its backend run is not stopped. The CLI
   cannot configure either. One server process per task store.
@@ -855,7 +860,7 @@ The key **`a2a-subagents`** is reserved for the sub-agent bridge described below
 
 Any `a2a-claude` agent can delegate to other A2A agents by declaring them under `subAgents` in `config.json`. The wrapper bootstraps [`a2a-mcp-skillmap`](https://www.npmjs.com/package/a2a-mcp-skillmap) as a stdio MCP server registered under the reserved `a2a-subagents` key, and each remote skill becomes a callable tool for Claude (`{name}__{skillId}`). MCP calls to `a2a-subagents` are enriched with `toolKind: "a2a_subagent"` and `delegation: true` in sideband events.
 
-See the [root README's Sub-Agents section](../README.md#calling-other-a2a-agents-sub-agents) for the full `subAgents` schema, auth modes, and a runnable example.
+See the [root README's Sub-Agents section](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/sub-agents.md) for the full `subAgents` schema, auth modes, and a runnable example.
 
 ## Sideband Events
 
@@ -942,4 +947,4 @@ The following are explicitly out of scope for this release and tracked as future
 
 ## License
 
-[MIT](../LICENSE) © Shashi Kanth
+[MIT](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/LICENSE) © Shashi Kanth

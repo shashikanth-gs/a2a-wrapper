@@ -2,8 +2,13 @@
 
 [![npm version](https://img.shields.io/npm/v/a2a-opencode.svg)](https://www.npmjs.com/package/a2a-opencode)
 [![CI](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml/badge.svg)](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](../LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/LICENSE)
 [![Node.js >=20](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](https://nodejs.org)
+[![canary](https://img.shields.io/npm/v/a2a-opencode/canary.svg?label=canary&color=orange)](https://www.npmjs.com/package/a2a-opencode/v/canary)
+
+> Part of **[a2a-wrapper](https://github.com/shashikanth-gs/a2a-wrapper#readme)**: the same A2A server for GitHub Copilot, Claude, OpenCode, Codex and Antigravity. [Quickstart](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/getting-started/quickstart.md) · [Choose a provider](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/getting-started/choose-a-provider.md) · [Configuration reference](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/reference/configuration.md) · [Security](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/security.md) · [All docs](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/README.md)
+>
+> **This README describes a2a-opencode 2.0.** If `npm view a2a-opencode version` still shows 1.x, that release is not published as stable yet: install it with `npm install a2a-opencode@canary`, and read [Release status and upgrading](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/upgrading.md) for what changed. Sections that need 2.0 say so.
 
 [OpenCode](https://opencode.ai) is a production-grade agent runtime that supports Anthropic, OpenAI, GitHub Copilot, and more. It already handles multi-step planning, MCP tool execution, and streaming across any provider you configure.
 
@@ -335,7 +340,7 @@ Create a `config.json` (see `agents/example/config.json` for the fully annotated
 > `agentCard.protocolVersion` below is optional and kept only for backward
 > compatibility with older config files — the server negotiates A2A v1.0 vs.
 > v0.3.x automatically per request and no longer reads this field. See
-> [Protocol Versions](../packages/core/README.md#protocol-versions) for how
+> [Protocol Versions](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/packages/core/README.md#protocol-versions) for how
 > negotiation works.
 
 ```json
@@ -479,7 +484,7 @@ on a fresh session.
   const handle = await createA2AServer(resolveConfig('agent.json'), { runStore: new MyPersistentRunStore() });
   ```
 - The A2A task store (what `tasks/get` and `tasks/list` read) is in memory unless you also pass your own `taskStore` (core's
-  `TaskStore` interface, see the [core README](../packages/core/README.md#task-store)): `createA2AServer(config, { runStore,
+  `TaskStore` interface, see the [core README](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/packages/core/README.md#task-store)): `createA2AServer(config, { runStore,
   taskStore })`. Task status, history and artifacts then survive a restart. Pass both: with a `taskStore` alone, a task the
   restart interrupted is only marked failed when a client next asks for it, and its backend run is not stopped. The CLI
   cannot configure either. One server process per task store.
@@ -931,7 +936,7 @@ The wrapper can emit OpenTelemetry spans for the A2A side: one request span per 
 ```
 
 - The CLI then starts an OTLP/HTTP exporter (`http/protobuf` by default, `otel.exporter.protocol: "http/json"` for JSON). The OpenTelemetry packages are **optional and not installed with `a2a-opencode`**: install `@opentelemetry/api`, `@opentelemetry/sdk-node` and `@opentelemetry/exporter-trace-otlp-proto` (or `-http` for JSON) next to it. Without them the wrapper logs a hint and runs without spans.
-- `otel.mirrorAgentEvents: true` adds a child span per tool call. Other settings (`serviceName`, `spanNaming`, `compat`, `propagation`, `span`, the `A2A_OTEL_*` variables) are shared by all wrappers and documented in [docs/observability.md](../docs/observability.md).
+- `otel.mirrorAgentEvents: true` adds a child span per tool call. Other settings (`serviceName`, `spanNaming`, `compat`, `propagation`, `span`, the `A2A_OTEL_*` variables) are shared by all wrappers and documented in [the Observability guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/observability.md).
 - **There is no backend passthrough for OpenCode.** The wrapper does not configure OpenCode's own telemetry and does not forward the trace context to the OpenCode server, so spans OpenCode exports itself are not children of the wrapper's span. `otel.backend.opencode.openTelemetry: true` only tells the wrapper that your OpenCode server exports its own telemetry, so the wrapper leaves out the tool spans and `gen_ai.usage.*` attributes that would duplicate it.
 
 ## Docker
@@ -978,7 +983,7 @@ docker run -p 3000:3000 \
 
 ### Protocol Versions
 
-Speaks **A2A v1.0 natively** and is **fully backward compatible with v0.3.x clients** — no configuration needed. Send `A2A-Version: 1.0` to discover the native v1.0 Agent Card. Send `A2A-Version: 0.3` or `0.3.0`—or omit the header for older clients—to receive the legacy card. JSON-RPC/REST handlers additionally auto-detect native and legacy method shapes. Both versions use the same endpoints below; see [Protocol Versions](../packages/core/README.md#protocol-versions) for the complete negotiation rules and optional Signed Agent Card support.
+Speaks **A2A v1.0 natively** and is **fully backward compatible with v0.3.x clients** — no configuration needed. Send `A2A-Version: 1.0` to discover the native v1.0 Agent Card. Send `A2A-Version: 0.3` or `0.3.0`—or omit the header for older clients—to receive the legacy card. JSON-RPC/REST handlers additionally auto-detect native and legacy method shapes. Both versions use the same endpoints below; see [Protocol Versions](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/packages/core/README.md#protocol-versions) for the complete negotiation rules and optional Signed Agent Card support.
 
 | Endpoint | Description |
 |---|---|
@@ -992,7 +997,7 @@ Speaks **A2A v1.0 natively** and is **fully backward compatible with v0.3.x clie
 | `POST /context/build` | Trigger context discovery |
 | `GET /context` | Read the built context file |
 
-None of these endpoints is authenticated by the wrapper, including `/context/build` (which runs a prompt with every tool allowed) and message replies that approve permission requests. Bind it to a trusted network or put an authenticating proxy in front; see [docs/security.md](../docs/security.md).
+None of these endpoints is authenticated by the wrapper, including `/context/build` (which runs a prompt with every tool allowed) and message replies that approve permission requests. Bind it to a trusted network or put an authenticating proxy in front; see [the Security Guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/security.md).
 
 Example JSON-RPC request (`message/send`, v0.3-shaped — still accepted and automatically translated):
 
@@ -1048,8 +1053,8 @@ This package is part of the [a2a-wrapper](https://github.com/shashikanth-gs/a2a-
 
 ## Contributing
 
-Contributions are welcome! Please read [CONTRIBUTING.md](../CONTRIBUTING.md) first.
+Contributions are welcome! Please read [CONTRIBUTING.md](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/CONTRIBUTING.md) first.
 
 ## License
 
-[MIT](../LICENSE) © Shashi Kanth
+[MIT](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/LICENSE) © Shashi Kanth
