@@ -57,9 +57,10 @@ export async function registerMcpServers(
     directory: directory || "(default)",
   });
 
-  // Log full config for each server
+  // Log what each server is, never the values it carries: `${VAR}` references were substituted before this point, so the
+  // config holds real tokens (environment, headers, command arguments, URL credentials).
   for (const [name, config] of entries) {
-    log.info(`MCP server '${name}' config`, { config: JSON.stringify(config, null, 2) });
+    log.info(`MCP server '${name}' config`, describeMcpServer(config));
   }
 
   // Log pre-registration MCP status from OpenCode
@@ -111,6 +112,41 @@ export async function getMcpStatus(
 
 // ─── Internal ───────────────────────────────────────────────────────────────
 
+/** A URL without its credentials and query string (both can carry tokens). Unparseable input is not echoed. */
+export function redactUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    return `${u.protocol}//${u.host}${u.pathname}${u.search ? "?<redacted>" : ""}`;
+  } catch {
+    return "<unparseable url>";
+  }
+}
+
+/**
+ * What a server config is, safe to log: the executable or the host, and the NAMES of the environment variables and headers
+ * that are set. Values, command arguments, URL credentials and OAuth secrets are left out.
+ */
+export function describeMcpServer(config: McpServerConfig): Record<string, unknown> {
+  if (config.type === "remote") {
+    return {
+      type: "remote",
+      url: redactUrl(config.url),
+      ...(config.enabled !== undefined ? { enabled: config.enabled } : {}),
+      ...(config.headers ? { headers: Object.keys(config.headers) } : {}),
+      ...(config.oauth !== undefined ? { oauth: config.oauth === false ? false : "configured" } : {}),
+      ...(config.timeout !== undefined ? { timeout: config.timeout } : {}),
+    };
+  }
+  return {
+    type: "local",
+    command: config.command[0] ?? "",
+    args: Math.max(0, config.command.length - 1),
+    ...(config.enabled !== undefined ? { enabled: config.enabled } : {}),
+    ...(config.environment ? { environment: Object.keys(config.environment) } : {}),
+    ...(config.timeout !== undefined ? { timeout: config.timeout } : {}),
+  };
+}
+
 async function registerOne(
   client: OpenCodeBackend,
   name: string,
@@ -119,14 +155,14 @@ async function registerOne(
   opts?: McpManagerOptions,
 ): Promise<McpRegistrationResult> {
   const label = config.type === "remote"
-    ? `remote:${config.url}`
-    : `local:${config.command.join(" ")}`;
+    ? `remote:${redactUrl(config.url)}`
+    : `local:${config.command[0] ?? ""}`;
 
   log.info(`── Registering MCP server '${name}' ──`, { type: config.type, target: label });
 
-  // Log the exact payload being sent to OpenCode
+  // The payload sent to OpenCode is the config as resolved; only its redacted description is logged.
   const addPayload = config as unknown as Record<string, unknown>;
-  log.info(`MCP '${name}' — mcpAdd payload`, { payload: JSON.stringify(addPayload) });
+  log.debug(`MCP '${name}' — mcpAdd payload`, describeMcpServer(config));
 
   try {
     // 1. Add the server

@@ -676,7 +676,7 @@ $EDITOR agents/my-agent/config.json
 
 Local servers are started by the **OpenCode server**, not by the wrapper: the wrapper only registers the entry with OpenCode at start-up, so `command` must be runnable on the OpenCode server's machine. `enabled` defaults to `true`; `timeout` is in milliseconds and optional (on 2.x it is passed as the server's start-up timeout); `environment` is an optional map of variables for the process.
 
-Registration never stops the wrapper from starting: a server that does not reach `connected` is logged as a warning. `GET /mcp/status` returns what OpenCode reports. With no `mcp` entries the wrapper logs that the agent has no MCP tools; OpenCode's built-in tools are unaffected.
+Registration never stops the wrapper from starting: a server that does not reach `connected` is logged as a warning. The log names each server, its executable or host, and which environment variables and headers are set; values, command arguments and URL credentials are not logged. `GET /mcp/status` returns what OpenCode reports. With no `mcp` entries the wrapper logs that the agent has no MCP tools; OpenCode's built-in tools are unaffected.
 
 ### Remote server (HTTP / SSE)
 

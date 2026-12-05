@@ -275,6 +275,7 @@ describe("Test 2d — a2a-opencode Runtime Preservation", () => {
       "__tests__/helpers/scenarios.ts",
       "__tests__/interactions-config.test.ts",
       "__tests__/live-server.test.ts",
+      "__tests__/mcp-logging.test.ts",
       "__tests__/model-setting.test.ts",
       "__tests__/polyfills.test.ts",
       "__tests__/prompt-timeout.test.ts",
@@ -330,6 +331,6 @@ describe("Test 2d — a2a-opencode Runtime Preservation", () => {
     }
 
     // Verify the number of files matches our expected count
-    expect(Object.keys(hashMap)).toHaveLength(51);
+    expect(Object.keys(hashMap)).toHaveLength(52);
   });
 });

@@ -281,8 +281,8 @@ export class OpenCodeClientWrapper implements OpenCodeBackend {
 
   async mcpAdd(name: string, config: Record<string, unknown>, directory?: string) {
     const dir = this.dir(directory);
-    const payload = { directory: dir, name, config };
-    log.info("mcp.add request", { name, directory: dir, config: JSON.stringify(config) });
+    // The config carries substituted secrets (environment, headers): log only what kind of server it is.
+    log.info("mcp.add request", { name, directory: dir, type: config.type });
     const r = await this.sdk.mcp.add({ directory: dir, name, config: config as any });
     log.info("mcp.add response", { name, status: r.response?.status, data: JSON.stringify(r.data), error: r.error ? JSON.stringify(r.error) : undefined });
     return this.unwrap(r, "mcp.add");

@@ -1,0 +1,70 @@
+/**
+ * Tests: registering MCP servers does not write their secrets to the log.
+ *
+ * `${VAR}` references in MCP `environment`, `headers`, `command` and `url` are substituted before registration, so the config
+ * the manager holds contains the real tokens. It used to be logged in full at info level.
+ */
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { OpenCodeClientWrapper } from "../opencode/client.js";
+import { registerMcpServers } from "../opencode/mcp-manager.js";
+
+const SECRETS = ["sk-env-SECRET-1", "Bearer hdr-SECRET-2", "arg-SECRET-3", "query-SECRET-4", "userinfo-SECRET-5"];
+
+function fakeClient() {
+  return {
+    mcpStatus: vi.fn(async () => ({})),
+    mcpAdd: vi.fn(async (name: string) => ({ [name]: { status: "connected" } })),
+    mcpConnect: vi.fn(async () => true),
+  };
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("MCP registration logging", () => {
+  it("never logs environment values, header values, command arguments or URL credentials", async () => {
+    const lines: string[] = [];
+    for (const m of ["log", "warn", "error"] as const) {
+      vi.spyOn(console, m).mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(" ")); });
+    }
+    const client = fakeClient();
+
+    const results = await registerMcpServers(client as never, {
+      files: { type: "local", command: ["npx", "-y", "some-mcp", "--token", "arg-SECRET-3"], environment: { API_KEY: "sk-env-SECRET-1" } },
+      search: {
+        type: "remote",
+        url: "https://user:userinfo-SECRET-5@mcp.example.com/sse?key=query-SECRET-4",
+        headers: { Authorization: "Bearer hdr-SECRET-2" },
+      },
+    } as never);
+
+    expect(results.map((r) => r.status)).toEqual(["connected", "connected"]);
+    const out = lines.join("\n");
+    for (const secret of SECRETS) expect(out).not.toContain(secret);
+    // What is useful for debugging is still there: names, the executable, the host, and which keys were set.
+    expect(out).toContain("files");
+    expect(out).toContain("npx");
+    expect(out).toContain("mcp.example.com");
+    expect(out).toContain("API_KEY");
+    expect(out).toContain("Authorization");
+    // The server still receives the real config.
+    expect(client.mcpAdd.mock.calls[0][1]).toMatchObject({ environment: { API_KEY: "sk-env-SECRET-1" } });
+  });
+
+  it("the 1.x client does not log the config it sends", async () => {
+    const lines: string[] = [];
+    for (const m of ["log", "warn", "error"] as const) {
+      vi.spyOn(console, m).mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(" ")); });
+    }
+    const client = new OpenCodeClientWrapper({ baseUrl: "http://127.0.0.1:1", healthCheckInterval: 0 } as never);
+    const add = vi.fn(async () => ({ data: { files: { status: "connected" } }, response: { status: 200 } }));
+    (client as unknown as { sdk: unknown }).sdk = { mcp: { add } };
+
+    await client.mcpAdd("files", { type: "local", command: ["npx", "x", "arg-SECRET-3"], environment: { API_KEY: "sk-env-SECRET-1" } });
+
+    expect(add).toHaveBeenCalledTimes(1);
+    const out = lines.join(" | ");
+    expect(out).toContain("mcp.add request");
+    for (const secret of SECRETS) expect(out).not.toContain(secret);
+  });
+});
