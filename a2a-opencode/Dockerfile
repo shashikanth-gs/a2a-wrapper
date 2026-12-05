@@ -59,7 +59,7 @@ RUN npm run build -w a2a-opencode
 
 # COPY does not follow the workspace symlink across stages: replace it with the
 # real directory (including the compiled dist/).
-RUN rm -rf node_modules/@a2a-wrapper/core &&     cp -r packages/core node_modules/@a2a-wrapper/core
+RUN rm -rf node_modules/@a2a-wrapper/core && cp -r packages/core node_modules/@a2a-wrapper/core
 
 # ---------------------------------------------------------------------------
 # Stage 2 — Runtime: minimal production image
