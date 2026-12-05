@@ -14,6 +14,8 @@
  *     It now follows them, just before the final response artifact.
  *  5. A turn that ends without the bridge announcing a failure (the bridge died, a prompt timeout) closes its lifecycle with
  *     one `agent_error` (`trace.lifecycle`) event; the old executor published none.
+ *  7. A prompt timeout is worded as in every wrapper (core's `promptTimeoutFailure`): "Prompt timed out after Nms." The old
+ *     executor said "Prompt timeout after Nms".
  *  6. A `canceled` event nobody asked for (not a cancel, not the timeout) FAILS the task; the old executor published
  *     `canceled`. Only core cancels a task now.
  */
@@ -74,6 +76,9 @@ const lifecycle = {
   traceType: "trace.lifecycle",
 };
 
+/** Difference 7: the prompt-timeout wording. */
+const newWording = (text: string | undefined): string | undefined => text?.replace(/^Prompt timeout after (\d+)ms$/, "Prompt timed out after $1ms.");
+
 /** Apply the documented differences to the old summaries so the rest is compared exactly. */
 function expectedStream(name: string, oldEvents: any[]): any[] {
   let out = oldEvents
@@ -81,7 +86,7 @@ function expectedStream(name: string, oldEvents: any[]): any[] {
     .map((e) => {
       if (e.k !== "status") return e;
       if (e.state === "completed") return { ...e, metaKeys: ["urn:a2a-wrapper:usage:v1", ...e.metaKeys].sort() };
-      if (e.state === "failed") return { ...e, metaKeys: ["code"] };
+      if (e.state === "failed") return { ...e, text: newWording(e.text), metaKeys: ["code"] };
       return e;
     });
   // 4: `agent_finished` goes right before the final response artifact
@@ -118,7 +123,7 @@ describe("provider output equals the executor it replaced (golden)", () => {
       const task = summarizeTask(await serve(s).send({ text: "hello", contextId: "ctx-g2" }));
       const want = golden[s.name].blocking;
       expect(task.state).toBe(want.state);
-      expect(task.text).toBe(want.text);
+      expect(task.text).toBe(newWording(want.text));
       expect(task.metaKeys.filter((k) => k !== "urn:a2a-wrapper:usage:v1")).toEqual(want.state === "failed" ? ["code"] : want.metaKeys);
       // the same artifacts with the same content; only their order may differ (difference 4), plus one closing lifecycle (5)
       const byContent = (list: any[]) => list.map((a) => JSON.stringify(a)).sort();

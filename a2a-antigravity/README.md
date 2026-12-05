@@ -408,7 +408,8 @@ process that outlived the server is not looked for.
   turn is never started. If the bridge does not end the turn within about 5
   seconds, its session is abandoned and closed.
 - `timeouts.prompt` (default 600000 ms) halts the turn the same way and fails the
-  task with code `timeout`.
+  task with code `timeout` and the text `Prompt timed out after <n>ms.`, the
+  wording every wrapper uses (it was `Prompt timeout after <n>ms` before 1.0.0).
 - `timeouts.bridgeStartup` (default 30000 ms) limits the Python import check at
   start-up and every request to the bridge (open a session, start a turn, cancel).
 
