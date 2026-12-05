@@ -25,6 +25,8 @@
 
 import {
   corePartsText,
+  PromptTimeoutError,
+  promptTimeoutFailure,
   RunObservability,
   annotateSessionOnTaskSpan,
   createResponseStream,
@@ -161,6 +163,8 @@ export class OpenCodeTurn {
   /** Inbox ids the server delivered. */
   private readonly delivered = new Set<string>();
   private readonly deliveryWaiters = new Map<string, () => void>();
+  /** Wakes the steers that wait for a delivery signal when the turn ends. */
+  private readonly steerEndWaiters = new Set<() => void>();
   /** Handles answered `queued` and not yet settled. */
   private readonly held = new Map<string, { message: CoreMessage }>();
   private heldDelivered: ((handle: string) => void) | undefined;
@@ -235,6 +239,9 @@ export class OpenCodeTurn {
     } finally {
       this.ended = true;
       this.clearTimer();
+      // A steer still waiting for the server's delivery signal: the turn is over, wake it (it refuses the message).
+      for (const wake of [...this.steerEndWaiters]) wake();
+      this.steerEndWaiters.clear();
       for (const ac of this.pendingAsks.values()) ac.abort();
       this.pendingAsks.clear();
       this.stream?.disconnect();
@@ -285,6 +292,7 @@ export class OpenCodeTurn {
         await this.finishStopped();
         return;
       }
+      if (this.seg.timedOut) throw new PromptTimeoutError(this.promptTimeoutMs());
       if (outcome === "lost" && this.cfg.features.enablePollingFallback) {
         log.warn("Event stream lost — falling back to polling", { sessionId: this.sessionId });
         this.seg.text = await this.pollForCompletion();
@@ -518,6 +526,10 @@ export class OpenCodeTurn {
       await this.seg.obs.error(this.stopReason === "interrupt" ? "Turn interrupted" : "Task canceled").catch(() => {});
       return;
     }
+    if (error instanceof PromptTimeoutError) {
+      await this.failTimedOut(error.timeoutMs);
+      return;
+    }
     const { message, code } = describeFailure(error, this.cfg.opencode.baseUrl);
     log.error("Execution failed", { taskId: this.request.taskId, error: (error as Error)?.message ?? String(error) });
     // Tokens spent before the failure still count toward accounting.
@@ -525,14 +537,41 @@ export class OpenCodeTurn {
     this.seg.view.fail({ message, code });
   }
 
+  /** `timeouts.prompt`, in ms. The fallback equals the configured default (`DEFAULTS.timeouts.prompt`). */
+  private promptTimeoutMs(): number {
+    return this.cfg.timeouts.prompt ?? 600_000;
+  }
+
+  /**
+   * `timeouts.prompt` elapsed: stop the session's work on the server, then fail the task (code `timeout`). The session stays
+   * usable for the next message on the context. A failing abort is logged and does not change the outcome.
+   */
+  private async failTimedOut(timeoutMs: number): Promise<void> {
+    const failure = promptTimeoutFailure(timeoutMs);
+    log.error("Prompt timed out", { taskId: this.request.taskId, sessionId: this.sessionId, timeoutMs, hadContent: !!this.seg.text });
+    if (this.promptSent) {
+      try {
+        await this.backend.sessionAbort(this.sessionId, this.directory);
+      } catch (e) {
+        log.warn("Aborting the timed-out session failed", { taskId: this.request.taskId, error: (e as Error).message });
+      }
+    }
+    // A steered message the server still held will not run: the task is over.
+    await this.releaseHeld("drop").catch(() => {});
+    await Promise.all(this.pendingFinishes).catch(() => {});
+    // Tokens spent before the timeout still count toward accounting.
+    await this.seg.obs.error(failure.message).catch(() => {});
+    this.seg.view.fail(failure);
+  }
+
   private startTimer(): void {
     this.clearTimer();
     if (this.pausedAsks > 0) return;
-    const timeoutMs = this.cfg.timeouts.prompt ?? 300_000;
+    const timeoutMs = this.promptTimeoutMs();
     this.timer = setTimeout(() => {
-      log.warn("Prompt timeout — resolving with partial content", { taskId: this.request.taskId, timeoutMs, hasContent: !!this.seg.text });
+      log.warn("Prompt timeout", { taskId: this.request.taskId, timeoutMs, hasContent: !!this.seg.text });
       this.seg.timedOut = true;
-      this.done.resolve(); // resolve gracefully: return partial content
+      this.done.resolve(); // wake the turn; it fails the task
     }, timeoutMs);
   }
 
@@ -550,7 +589,7 @@ export class OpenCodeTurn {
     const start = Date.now();
     const lastTool = new Map<string, string>();
     const view = this.seg.view;
-    const timeout = this.cfg.timeouts.prompt ?? 300_000;
+    const timeout = this.promptTimeoutMs();
 
     while (Date.now() - start < timeout && this.stopReason === undefined) {
       await sleep(this.cfg.timeouts.pollingInterval ?? 2_000);
@@ -589,7 +628,10 @@ export class OpenCodeTurn {
       }
     }
 
-    log.warn("Polling timed out", { sessionId });
+    if (this.stopReason === undefined) {
+      log.warn("Polling timed out", { sessionId });
+      throw new PromptTimeoutError(timeout);
+    }
     try {
       return extractResponseText(await this.backend.sessionMessages(sessionId, dir));
     } catch { return ""; }
@@ -773,13 +815,27 @@ export class OpenCodeTurn {
     }
     if (this.delivered.has(handle)) return { state: "inserted" };
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let onEnd: (() => void) | undefined;
     const delivered = await new Promise<boolean>((resolve) => {
       this.deliveryWaiters.set(handle, () => resolve(true));
+      onEnd = () => resolve(false);
+      this.steerEndWaiters.add(onEnd);
       timer = setTimeout(() => resolve(false), this.steerAckMs);
     });
     clearTimeout(timer);
     this.deliveryWaiters.delete(handle);
+    if (onEnd) this.steerEndWaiters.delete(onEnd);
     if (delivered) return { state: "inserted" };
+    if (this.ended) {
+      // The turn ended while the message waited. Nobody would settle a handle now (the task would stay `working` for
+      // ever), so the message is not held: it is taken out of the inbox, so the server cannot run it unseen, and refused.
+      try {
+        if (this.backend.inboxCancel) await this.backend.inboxCancel(this.sessionId, handle, this.directory);
+      } catch (e) {
+        log.debug("Cancelling an undelivered steer failed", { handle, error: (e as Error).message });
+      }
+      return { state: "rejected", reason: "no-active-turn", detail: "the turn ended before the server delivered the message" };
+    }
     this.held.set(handle, { message });
     return { state: "queued", handle };
   }

@@ -12,7 +12,7 @@
  *
  * Artifact key conventions:
  *   trace.mcp        — MCP tool call (request + response)
- *   trace.thought     — Agent reasoning / chain of thought
+ *   trace.thinking    — Agent reasoning / chain of thought
  *   trace.delegation  — Sub-agent delegation (child task link)
  *
  * The parent agent's LLM only reads `response` artifacts.

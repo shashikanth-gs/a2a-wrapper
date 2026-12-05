@@ -87,5 +87,5 @@ node examples/mock-ollama/smoke.mjs
    `gen_ai.conversation.id` / `session.id`, optional `a2a.task.usage.*`.
 3. Multi-turn / resume: separate traces joined by conversation/task ids (optional span links).
 
-See [docs/observability.md](../../docs/observability.md) and
-[docs/otel-attribute-ownership.md](../../docs/otel-attribute-ownership.md).
+See [the Observability guide](../../docs/guides/observability.md) and
+[OTel attribute ownership](../../docs/reference/otel-attribute-ownership.md).

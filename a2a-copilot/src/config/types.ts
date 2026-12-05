@@ -197,7 +197,7 @@ export interface CopilotConfig {
 
 /** Session lifecycle management. */
 export interface SessionConfig {
-  /** Session title prefix (default: "A2A Session") */
+  /** Accepted so that a config file shared with another wrapper loads. Not used by this wrapper. */
   titlePrefix?: string;
   /** Reuse sessions by A2A contextId (default: true) */
   reuseByContext?: boolean;
@@ -235,7 +235,7 @@ export interface FeatureFlags {
 
 /** Timeout settings. */
 export interface TimeoutConfig {
-  /** Timeout for a single prompt in ms (default: 600_000 = 10 min) */
+  /** Time limit of one turn in ms (default: 600_000 = 10 min). When it elapses the backend turn is aborted and the task fails with code `timeout`. */
   prompt?: number;
   /**
    * How long a `steer` waits for Copilot to report how it delivered the message, in ms (default: 5_000). The report

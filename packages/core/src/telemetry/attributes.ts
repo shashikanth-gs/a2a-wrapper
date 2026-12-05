@@ -54,7 +54,7 @@ export function buildTaskSpanAttributes(opts: {
   sessionId?: string | null;
   /** A2A inbound message id when present. */
   messageId?: string | null;
-  /** Draft #254 method name; default message/send for executor path. */
+  /** Draft #254 method name: `message/send` or `message/stream` as the caller used; `message/send` when not known. */
   methodName?: string | null;
   /** 1-based count of wrapper execute() calls for this taskId in-process. */
   invocation?: number;

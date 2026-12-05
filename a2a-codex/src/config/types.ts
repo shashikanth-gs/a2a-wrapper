@@ -67,10 +67,11 @@ export interface CodexConfig {
    * - "never"      — auto-approve all (recommended for headless A2A operation)
    * - "on-failure" — approve only on command failure
    * - "untrusted"  — approve tools from untrusted sources
-   * - "on-request" — blocked; interactive approvals are incompatible with headless A2A
+   *
+   * Codex's "on-request" is not offered: it needs a person to answer, and the server refuses to start with it.
    * @default "never"
    */
-  approvalPolicy?: "never" | "on-request" | "on-failure" | "untrusted";
+  approvalPolicy?: "never" | "on-failure" | "untrusted";
   /**
    * Allow Codex to make outbound network requests.
    * Disabled by default for security. Enable only when explicitly required.
@@ -97,8 +98,9 @@ export interface CodexConfig {
    */
   additionalDirectories?: string[];
   /**
-   * Instructions prepended to every Codex prompt as developer context.
-   * Use to enforce coding standards, tool usage rules, and safety constraints.
+   * Developer instructions for Codex, passed as its `developer_instructions` config override.
+   * Use to enforce coding standards, tool usage rules, and safety constraints. A blank value is ignored.
+   * `codex.configOverrides.developer_instructions`, when set, wins.
    */
   developerInstructions?: string;
   /** Override the OpenAI API base URL (useful for corporate proxies). */
@@ -111,7 +113,8 @@ export interface CodexConfig {
    */
   configOverrides?: Record<string, unknown>;
   /**
-   * Filename for the pre-built domain context file within workingDirectory.
+   * Filename for the pre-built domain context file within workingDirectory. `POST /context/build` writes it and
+   * `GET /context` reads it. Must name a file inside the workspace.
    * @default "context.md"
    */
   contextFile?: string;
@@ -124,6 +127,7 @@ export interface CodexConfig {
 // ─── Session Config ─────────────────────────────────────────────────────────
 
 export interface SessionConfig {
+  /** Accepted so that a config file shared with another wrapper loads. Not used by this wrapper. */
   titlePrefix?: string;
   /** Resume the Codex thread of a context on its next message (default: true). With false every task starts a new thread. */
   reuseByContext?: boolean;
@@ -166,7 +170,10 @@ export interface FeatureFlags {
 // ─── Timeout Config ─────────────────────────────────────────────────────────
 
 export interface TimeoutConfig {
-  /** Timeout for a single prompt in ms (default: 600_000 = 10 min) */
+  /**
+   * Not applied: a Codex turn runs until Codex ends it or the task is canceled. Accepted so a config shared with
+   * another wrapper loads.
+   */
   prompt?: number;
 }
 
@@ -240,7 +247,8 @@ export interface McpHttpServerConfig {
   toolApprovalModes?: Record<string, McpToolApprovalMode>;
 }
 
-export type McpServerConfig = McpStdioServerConfig | McpHttpServerConfig | { type: string; [k: string]: unknown };
+/** An MCP server entry. Codex takes `stdio` and (streamable) `http` servers; any other `type`, such as `sse`, is refused at startup. */
+export type McpServerConfig = McpStdioServerConfig | McpHttpServerConfig;
 
 // ─── Root Config ────────────────────────────────────────────────────────────
 

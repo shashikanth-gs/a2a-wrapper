@@ -9,7 +9,7 @@
  * Usage:
  *   a2a-copilot --agent-json agents/example/config.json
  *   a2a-copilot --agent-json agents/my-agent/config.json --port 3001
- *   a2a-copilot --agent-name "My Agent" --port 8080 --model gpt-4o
+ *   a2a-copilot --agent-name "My Agent" --port 8080 --model gpt-4.1
  *
  * Run `a2a-copilot --help` for the full flag reference.
  */
@@ -19,7 +19,7 @@ import { parseArgs } from "node:util";
 import { dirname, resolve } from "node:path";
 import { resolveConfig } from "./config/loader.js";
 import type { AgentConfig } from "./config/types.js";
-import { bootstrapOtelSdkFromConfig, shutdownOtelSdk } from "@a2a-wrapper/core";
+import { bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride } from "@a2a-wrapper/core";
 import { createA2AServer } from "./server/index.js";
 import { logger, LogLevel } from "./utils/logger.js";
 
@@ -44,7 +44,7 @@ Options:
                               Only needed when pointing at a running VS Code Copilot
                               language server (typically http://localhost:4321)
   --model <model>             LLM model                      (default: auto = Copilot chooses)
-                              Examples: gpt-4o, gpt-4.1, claude-sonnet-4.5
+                              Examples: gpt-4.1, gpt-4.1, claude-sonnet-4.5
   --workspace <path>          Workspace directory for context files
   --agent-name <name>         Agent display name             (default: "Copilot A2A Agent")
   --agent-description <desc>  Agent description
@@ -58,7 +58,7 @@ Options:
 
 Examples:
   npx a2a-copilot                                        # start with built-in defaults on port 3000
-  npx a2a-copilot --port 3001 --model gpt-4o             # override port and model
+  npx a2a-copilot --port 3001 --model gpt-4.1             # override port and model
   npx a2a-copilot --agent-json ./my-agent.json           # load full agent config from file
   npx a2a-copilot --agent-json ./my-agent.json --port 3001
 `);
@@ -119,11 +119,9 @@ function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig> 
   }
 
   // Agent card name/description
-  if (values["agent-name"] || values["agent-description"]) {
-    overrides.agentCard = {} as AgentConfig["agentCard"];
-    if (values["agent-name"])        overrides.agentCard!.name = values["agent-name"] as string;
-    if (values["agent-description"]) overrides.agentCard!.description = values["agent-description"] as string;
-  }
+  // Only the flags that were given: one alone must not blank the other field (core's rule, the same in every wrapper).
+  const cardOverride = agentCardOverride(values["agent-name"] as string | undefined, values["agent-description"] as string | undefined);
+  if (cardOverride) overrides.agentCard = cardOverride as AgentConfig["agentCard"];
 
   // Features
   const featureOverrides: Partial<AgentConfig["features"]> = {};

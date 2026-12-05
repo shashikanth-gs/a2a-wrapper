@@ -2,36 +2,48 @@
 
 [![npm version](https://img.shields.io/npm/v/a2a-claude.svg)](https://www.npmjs.com/package/a2a-claude)
 [![CI](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml/badge.svg)](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](../LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/LICENSE)
 [![Node.js >=20](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](https://nodejs.org)
+
+> Part of **[a2a-wrapper](https://github.com/shashikanth-gs/a2a-wrapper#readme)**: the same A2A server for GitHub Copilot, Claude, OpenCode, Codex and Antigravity. [Quickstart](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/getting-started/quickstart.md) · [Choose a provider](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/getting-started/choose-a-provider.md) · [Configuration reference](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/reference/configuration.md) · [Security](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/security.md) · [All docs](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/README.md)
+>
+> Upgrading from 0.4.x? See [Upgrading](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/upgrading.md).
 
 Claude is Anthropic's model family, and the Claude Agent SDK gives it a production-grade agent loop. It handles repository navigation, multi-step planning, shell commands, file editing, and permission management — all the plumbing you'd spend months building from scratch.
 
-**a2a-claude** exposes that agent as a standalone, interoperable agent via the [A2A protocol](https://github.com/google-deepmind/a2a), using the [`@anthropic-ai/claude-agent-sdk`](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk). Drop a JSON config file in, get a fully spec-compliant A2A server out. Any orchestrator that speaks A2A can discover and call it — no Claude-specific integration code required.
+**a2a-claude** exposes that agent as a standalone, interoperable agent via the [A2A protocol](https://a2a-protocol.org), using the [`@anthropic-ai/claude-agent-sdk`](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk). Drop a JSON config file in, get a fully spec-compliant A2A server out. Any orchestrator that speaks A2A can discover and call it — no Claude-specific integration code required.
 
 > **The pattern:** MCP is the vertical rail — how agents access tools. A2A is the horizontal rail — how agents talk to each other. This library adds the horizontal rail to Claude.
 
 **Features:**
 - Native [A2A v1.0](https://a2a-protocol.org) protocol, backward compatible with v0.3.x clients — Agent Card, JSON-RPC, REST, streaming
-- Powered by `@anthropic-ai/claude-agent-sdk` (pinned `0.3.245`) — `claude-sonnet-5`, `claude-opus-4-8`, and any SDK-compatible model
+- Powered by `@anthropic-ai/claude-agent-sdk` (exact pin `0.3.330`) — `claude-sonnet-5`, `claude-opus-4-8`, and any SDK-compatible model. With no model configured the SDK picks its own default
 - Permission-mode guardrails — headless-safe modes only, with an explicit opt-in for unrestricted access
 - MCP tool support — stdio and Streamable HTTP transports
+- Structured JSON output (`claude.outputFormat`)
 - Multi-turn context continuity — each A2A `contextId` is bound to a persistent Claude session (resumed via the SDK's `resume` option; after a restart only with your own persistent `runStore`, see [What survives a restart](#what-survives-a-restart))
 - Cancellation (AbortController plus `query.interrupt()`), and steering of a running task (`steer`, `queue`, `interrupt`)
 - Permission requests and `AskUserQuestion` can go to the A2A client (`interactions.mode: "ask"`)
 - Multi-agent delegation via A2A sub-agents
-- Sideband observability events — thinking summaries, tool calls, file changes, todo lists, usage/cost
+- Sideband observability events — thinking summaries, tool calls, file changes, todo lists, rate limits, background tasks
+- Token usage and per-turn cost on the task status (`x-usage`, see [Usage and cost](#usage-and-cost))
+- Optional OpenTelemetry tracing, including pass-through to the Claude subprocess (see [Other top-level sections](#other-top-level-sections))
 - JSON config file with layered overrides (JSON → env vars → CLI flags)
-- Docker-ready
+- A `Dockerfile` is included (built from the monorepo root; the image is not built or tested in CI)
 - TypeScript source with full type declarations
 
 ## Quick Start
 
+Requires Node.js 20 or newer. From a checkout of the monorepo (run from the repository root):
+
 ```bash
 export ANTHROPIC_API_KEY=sk-ant-...
-export WORKSPACE_DIR=/path/to/your/repo
+export WORKSPACE_DIR=/path/to/your/repo   # must be an existing directory
 
 npm install
+# @a2a-wrapper/core's dist/ is git-ignored and is not produced by `npm install`
+npm run build -w @a2a-wrapper/core
+# npm runs the script inside a2a-claude/, so the config path is relative to that directory
 npm run dev -w a2a-claude -- --config agents/example/config.json
 ```
 
@@ -50,6 +62,60 @@ export ANTHROPIC_API_KEY=sk-ant-... WORKSPACE_DIR=/path/to/your/repo
 a2a-claude --config "$(npm root -g)/a2a-claude/agents/example/config.json"
 ```
 
+A config file is optional. With none, the built-in defaults apply (port `3030`, `permissionMode: "acceptEdits"`) and only
+the workspace is needed:
+
+```bash
+a2a-claude --workspace /path/to/your/repo
+```
+
+The smallest useful config file names the agent and leaves the rest to the defaults:
+
+```json
+{
+  "agentCard": { "name": "My Claude Agent", "description": "Works on my repository." },
+  "claude": { "workingDirectory": "${WORKSPACE_DIR}" }
+}
+```
+
+### Endpoints
+
+| Path | What it is |
+|---|---|
+| `GET /.well-known/agent-card.json` | Agent card (also served at `/.well-known/agent.json`) |
+| `POST /a2a/jsonrpc` | A2A JSON-RPC transport |
+| `/a2a/rest` | A2A HTTP+JSON transport |
+| `GET /health` | Health check |
+| `GET /context` | The workspace's context file (`claude.contextFile`, default `context.md`) as Markdown; `404` when it does not exist |
+| `POST /context/build` | Runs one read-only Claude turn (`plan` mode, `Write`/`Edit`/`NotebookEdit`/`Bash` disallowed) with the body's `prompt` (or `claude.contextPrompt`, or a built-in prompt) and writes the answer to the context file |
+
+The server has no authentication of its own. `POST /context/build` calls the model (and costs money) for whoever can reach
+it, so do not expose the port to untrusted networks. The context file is only written and served by these two routes; the
+wrapper does not add it to prompts.
+
+### CLI flags and environment variables
+
+| Flag | Environment variable | Sets |
+|---|---|---|
+| `--config <path>`, `--agent-json <path>`, `-c` | | The JSON config file |
+| `--port <n>`, `-p` | `PORT` | `server.port` (default `3030`) |
+| `--hostname <addr>` | `BIND_HOST` | `server.hostname` (default `0.0.0.0`) |
+| `--advertise-host <host>` | `ADVERTISE_HOST` | `server.advertiseHost` (default `localhost`) |
+| `--workspace <path>`, `--working-dir <path>`, `-w` | `WORKSPACE_DIR` | `claude.workingDirectory` |
+| `--model <model>`, `-m` | `CLAUDE_MODEL` | `claude.model` |
+| | `CLAUDE_EFFORT` | `claude.effort` |
+| `--permission-mode <mode>` | | `claude.permissionMode` |
+| `--agent-name <name>` | `AGENT_NAME` | `agentCard.name` |
+| `--agent-description <desc>` | `AGENT_DESCRIPTION` | `agentCard.description` |
+| `--stream-artifacts`, `--no-stream-artifacts` | `STREAM_ARTIFACTS=true` | `features.streamArtifactChunks` |
+| `--interactions <auto\|ask>` | `INTERACTIONS_MODE` | `interactions.mode` |
+| `--log-level <level>` | `LOG_LEVEL` | `logging.level` (`debug`, `info`, `warn`, `error`) |
+| `--help`, `-h` / `--version`, `-v` | | Print usage / the package version |
+
+Notes: unknown flags are ignored without an error. `HOSTNAME` is still read when it holds an IP address or `localhost`; a machine or container name in it (Docker and many shells set one) is ignored. `AGENT_NAME` /
+`AGENT_DESCRIPTION` and the two flags each set only their own field.
+`advertiseProtocol` and everything else has no flag or variable: use the config file.
+
 ## Release Channels
 
 | Channel | Install | Cadence |
@@ -57,11 +123,24 @@ a2a-claude --config "$(npm root -g)/a2a-claude/agents/example/config.json"
 | Stable | `npm install a2a-claude` | Manually reviewed and approved — see [Release Process](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/CONTRIBUTING.md#release-process) |
 | Canary | `npm install a2a-claude@canary` | Every merge to `main` that passes CI |
 
-Canary builds publish automatically after each merge, tagged like `a2a-claude@0.4.0-canary-20260812081117`. They're unreviewed and have no changelog entry — useful for trying a fix ahead of a stable release, not for production. `npm install a2a-claude` always resolves to the latest stable release regardless of how many canaries have shipped since.
+Canary builds publish automatically after each merge, versioned as the next release plus a timestamp. They're unreviewed and have no changelog entry — useful for trying a fix ahead of a stable release, not for production. `npm install a2a-claude` always resolves to the latest stable release regardless of how many canaries have shipped since.
+
+**New in 1.0.0** (not in 0.4.x):
+
+- [Structured output](#structured-output) (`claude.outputFormat`)
+- [Conversations and restarts](#conversations-and-restarts) (`runStore` / `taskStore` options; `0.4.1` keeps the `contextId` to session mapping in memory and has no such option)
+- [Usage and cost](#usage-and-cost) (`0.4.1` reports usage only in the `agent_finished` sideband event; it has no `x-usage` status metadata)
+- [Steering a running task](#steering-a-running-task) (`steer` / `queue` / `interrupt`, `timeouts.steerAck`)
+- [Permissions and questions](#permissions-and-questions-interactions) (`interactions`, `permissionMode: "default"`, `--interactions`, `INTERACTIONS_MODE`)
+- `session.idleTtl`, the `otel` section, `model: "auto"`, and a backend API error failing the task (in `0.4.1` such a task completes with the error text as its answer)
+- [Programmatic use and migration](#programmatic-use-and-migration-breaking-release): `0.4.1` exports `ClaudeExecutor` and `SessionManager` and its `createA2AServer(config)` takes no options
+
+Everything else in this README (the `claude` block except `outputFormat`, thinking and effort, permission modes other than
+`default`, marketplace plugins, rate limits, background tasks, MCP servers, sub-agents, sideband events) was already in `0.4.1`.
 
 ## Authentication
 
-`ANTHROPIC_API_KEY` is the primary and recommended authentication path — export it before starting the agent (or set it in `.env`, see `.env.example`).
+`ANTHROPIC_API_KEY` is the primary and recommended authentication path — export it before starting the agent. The wrapper does not read `.env` files itself: `.env.example` lists the variables, load them into your shell (or pass them with `docker run --env-file`). When the variable is unset the wrapper only logs a warning at startup and starts anyway; requests then fail unless another auth path below is configured. A rejected key (HTTP 401 or 403 from the API) fails the task with code `auth`.
 
 Bedrock, Vertex, and related Claude authentication environment variables (e.g. `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, and related credentials) pass through untouched to the Claude Agent SDK — the wrapper never reads, validates, or stores them. Set whichever auth environment your deployment needs; a2a-claude only cares that the SDK's `query()` call can authenticate when invoked.
 
@@ -73,17 +152,17 @@ All settings live in a single JSON config file. Priority order: **built-in defau
 
 ### `claude` block fields
 
-Fields map 1:1 onto `@anthropic-ai/claude-agent-sdk` `Options` (source of truth: `src/config/types.ts`).
+Most fields map 1:1 onto `@anthropic-ai/claude-agent-sdk` `Options`; `contextFile`, `contextPrompt`, `systemPromptAppend`, `customSystemPrompt`, `marketplaces` and `enabledPlugins` are the wrapper's own (source of truth: `src/config/types.ts`; a JSON Schema generated from it is in `schemas/agent-config.schema.json`).
 
 | Field | Type | Description |
 |---|---|---|
-| `workingDirectory` | `string` | Absolute path to the workspace Claude operates on. Required at runtime. Supports `${ENV_VAR}`. |
-| `model` | `string` | Model (e.g. `claude-sonnet-5`). Supports `${CLAUDE_MODEL}`. SDK default when omitted. |
+| `workingDirectory` | `string` | Path to the workspace Claude operates on (use an absolute path). Required: startup fails when it is unset, does not exist or is not a directory. Supports `${ENV_VAR}`. |
+| `model` | `string` | Model (e.g. `claude-sonnet-5`). Supports `${ENV_VAR}` (the examples use `${CLAUDE_MODEL}`). Omitted, empty, `auto`, `default`, or a `${VAR}` whose variable is unset all mean "SDK default": no model is passed. |
 | `fallbackModel` | `string` | Fallback model when the primary is overloaded/unavailable. |
 | `effort` | `"low" \| "medium" \| "high" \| "xhigh" \| "max"` | Reasoning effort level. Overridable with the `CLAUDE_EFFORT` env var. SDK default when omitted. |
 | `thinking` | `{ type: "adaptive" }` \| `{ type: "enabled", budgetTokens?, display? }` \| `{ type: "disabled" }` | Extended thinking behavior. SDK default when omitted. |
 | `outputFormat` | `{ type: "json_schema", schema: object }` | Request structured JSON output — see **Structured output** below. SDK default (freeform text) when omitted. |
-| `permissionMode` | `"acceptEdits" \| "dontAsk" \| "plan" \| "bypassPermissions"` | Permission mode. `"default"` and `"auto"` are rejected — see **Permission modes** below. Default: `"acceptEdits"`. |
+| `permissionMode` | `"acceptEdits" \| "dontAsk" \| "plan" \| "bypassPermissions" \| "default"` | Permission mode. `"default"` is accepted only when `interactions` can answer (mode `ask`, or `autoAnswer` rules); `"auto"` is always rejected — see **Permission modes** below. Default: `"acceptEdits"`. |
 | `allowedTools` | `string[]` | Tools auto-allowed without prompting. |
 | `disallowedTools` | `string[]` | Tools removed from the model's context entirely. |
 | `systemPromptAppend` | `string` | Appended to the `claude_code` preset system prompt. |
@@ -95,10 +174,10 @@ Fields map 1:1 onto `@anthropic-ai/claude-agent-sdk` `Options` (source of truth:
 | `maxBudgetUsd` | `number` | Max budget in USD per query. |
 | `additionalDirectories` | `string[]` | Additional directories Claude can access. Supports `${ENV_VAR}` per entry. |
 | `sandbox` | `object` | Opaque SDK sandbox settings passthrough (OS-level command sandboxing). |
-| `executablePathOverride` | `string` | Override the path to the Claude executable. |
+| `executablePathOverride` | `string` | Override the path to the Claude executable (default: the one bundled with the SDK). Supports `${ENV_VAR}`. With an override, MCP servers are passed on the command line (`mcpServersDelivery: "argv"`) instead of in the initialize request, because an older binary may not support the latter. |
 | `dangerouslyAllowBypassPermissions` | `boolean` | Must be `true` when `permissionMode` is `"bypassPermissions"`. |
-| `contextFile` | `string` | Filename for the pre-built domain context file within `workingDirectory`. Default `"context.md"`. |
-| `contextPrompt` | `string` | Default prompt used when `buildContext()` is called without an explicit prompt. |
+| `contextFile` | `string` | Filename, within `workingDirectory`, of the file that `GET /context` serves and `POST /context/build` writes. Default `"context.md"`. |
+| `contextPrompt` | `string` | Default prompt used when `buildContext()` (`POST /context/build`) is called without an explicit prompt. |
 
 ### Reasoning effort and extended thinking
 
@@ -155,13 +234,18 @@ Two more things worth knowing:
   object is published as an `application/json` **data part** on the `response`
   artifact, alongside the usual text part (the text part is still emitted, so
   text-only clients are unaffected). Omit for freeform text (the SDK default).
+  The shape is checked at startup (`type` must be `"json_schema"`, `schema` an
+  object); the schema itself is not validated by the wrapper. If the model cannot
+  produce matching output, the SDK ends the turn with
+  `error_max_structured_output_retries` and the task fails ("Structured output
+  retries exhausted."). New in 1.0.0.
 
 ### Full config reference
 
 > `agentCard.protocolVersion` below is optional and kept only for backward
 > compatibility with older config files — the server negotiates A2A v1.0 vs.
 > v0.3.x automatically per request and no longer reads this field. See
-> [Protocol Versions](../packages/core/README.md#protocol-versions) for how
+> [Protocol Versions](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/packages/core/README.md#protocol-versions) for how
 > negotiation works.
 
 ```json
@@ -204,11 +288,17 @@ Two more things worth knowing:
 
   "session": {
     "reuseByContext": true,
-    "ttl": 0
+    "ttl": 0,
+    "cleanupInterval": 0
   },
 
   "interactions": {
     "mode": "auto"
+  },
+
+  "events": {
+    "enabled": true,
+    "transport": "a2a"
   },
 
   "features": {
@@ -233,11 +323,36 @@ Two more things worth knowing:
 }
 ```
 
+The values shown are the defaults, except `agentCard` (default name `"Claude A2A Agent"`, no skills), `claude.effort`,
+`claude.thinking` and `claude.systemPromptAppend` (unset by default) and `claude.workingDirectory` / `claude.model` (no
+default). `agentCard.pushNotifications` defaults to `false`. Only `agentCard.name` and `agentCard.description` are required
+by the schema. A top-level `"$comment"` key, as the bundled example configs carry, is ignored at runtime but is not allowed by
+`schemas/agent-config.schema.json` (`additionalProperties: false`), so strict schema validation of those files fails.
+
+### Other top-level sections
+
+- **`mcp`**: see [MCP Servers](#mcp-servers).
+- **`subAgents`**: see [Sub-agents](#sub-agents).
+- **`events`**: where sideband events go. `transport` is `"a2a"` (default: trace artifacts on the task), `"http"` (POST to
+  `httpUrl`, with optional `httpHeaders` and `httpTimeout`) or `"both"`; `enabled: false` turns them off. See
+  [Sideband Events](#sideband-events) and the [core README](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/packages/core/README.md#event-transport).
+- **`memory`**: `{ "instructions": "<file>", "skills": ["<dir>", ...] }`, copied at startup into the workspace as `CLAUDE.md`
+  and `.claude/skills/` (see the [core README](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/packages/core/README.md#memory-persistence)). An existing `CLAUDE.md` in
+  the workspace is overwritten. The SDK loads `CLAUDE.md` only when `claude.settingSources` includes `"project"`, and the
+  default is `[]`, so set both.
+- **`otel`**: optional OpenTelemetry tracing of the wrapper (`enabled`, `exporter.endpoint`, `serviceName`, `spanNaming`,
+  `compat`, `propagation`, ...), described in the [observability guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/observability.md). With `otel.enabled` and
+  `otel.exporter.endpoint` the CLI starts an OTLP exporter itself; the `@opentelemetry/*` SDK packages are optional peers
+  and are not installed with `a2a-claude`. `otel.backend.claude` (`enableTelemetry`, `otlpEndpoint`, `otlpProtocol`,
+  `propagateTraceContext`) turns on the Claude subprocess's own telemetry by setting `CLAUDE_CODE_ENABLE_TELEMETRY`,
+  `OTEL_EXPORTER_OTLP_*`, `OTEL_SERVICE_NAME` and `TRACEPARENT` in its environment. The rest of the
+  environment (`ANTHROPIC_API_KEY`, `PATH`, `HOME`, ...) is passed on unchanged.
+
 ### Prompt timeout
 
-`timeouts.prompt` bounds one A2A task from start to terminal state, in milliseconds (default `600000`, ten minutes). When it elapses the task is aborted and published as `failed`.
+`timeouts.prompt` bounds one turn of an A2A task, in milliseconds (default `600000`, ten minutes). A task is normally one turn; a message queued to a running task (see [Steering a running task](#steering-a-running-task)) runs as a further turn with its own timer. When it elapses the turn is aborted and the task is published as `failed` (code `timeout`).
 
-The timer is armed once, when the task starts, and is never re-armed. With `features.holdTaskForBackgroundWork` on (the default) a task can span several SDK turns, and this one budget covers all of them — including the idle gaps while Claude's background work runs elsewhere. See [Background tasks → Caveats](#caveats) before choosing a value.
+The timer is armed once, when the turn starts, and is not re-armed between rounds. The one exception: it is stopped while a permission request or question waits for a person (`interactions.mode: "ask"`) and starts again from zero when the answer arrives. With `features.holdTaskForBackgroundWork` on (the default) a task can span several SDK turns, and this one budget covers all of them — including the idle gaps while Claude's background work runs elsewhere. See [Background tasks → Caveats](#caveats) before choosing a value.
 
 Set it to `0` — or any value `<= 0` — to disable the bound entirely and let a task run until it completes. This is the right setting for agents whose turns legitimately run for hours.
 
@@ -254,10 +369,15 @@ than after a period of inactivity. When a session expires, the next turn on that
 `contextId` starts a brand-new Claude session with no memory of the conversation
 so far (core deletes the context binding when it next resumes the context).
 
-`session.idleTtl` (unset by default) is an optional, separate **idle** expiry:
-a context that was not used for that many milliseconds starts a new session on
-its next message. `session.reuseByContext: false` gives every task its own
-session and binds nothing.
+`session.idleTtl` (unset by default; new in 1.0.0) is an optional,
+separate **idle** expiry: a context that was not used for that many milliseconds
+starts a new session on its next message. `session.reuseByContext: false` gives
+every turn its own session and binds nothing. `session.titlePrefix` is accepted
+by the schema but not used.
+
+Expiry only drops the wrapper's `contextId` binding. The Claude transcript itself
+stays on disk (the SDK keeps sessions under `~/.claude/projects/`) and is never
+deleted by the wrapper.
 
 `session.cleanupInterval` is a background sweep that removes the bindings of
 contexts that have been idle for longer than `ttl`, without waiting for them to
@@ -271,12 +391,14 @@ The SDK's `permissionMode` controls whether tool calls are auto-approved. Headle
 
 | Mode | Behaviour | Headless-safe |
 |---|---|---|
-| `default` | Interactive approval per tool call | **Rejected**, unless `interactions.mode` is `ask` (or rules are set): then each prompt goes to the A2A client |
+| `default` | Interactive approval per tool call | **Rejected**, unless `interactions.mode` is `ask` (then each prompt goes to the A2A client) or `interactions.autoAnswer` rules are set (then the rules answer and anything unmatched is denied). Not accepted at all before 1.0.0 |
 | `auto` | Heuristic/classifier-based approval | **Rejected** — not supported for headless A2A |
 | `acceptEdits` | Auto-approve file edits; other guardrails still apply | Yes (default) |
 | `dontAsk` | Never prompt; broadest auto-approval short of bypass | Yes |
 | `plan` | Read/analyze only — no mutating tool calls | Yes |
 | `bypassPermissions` | Unrestricted tool access | Yes, **only** with `dangerouslyAllowBypassPermissions: true` |
+
+The `--permission-mode` flag takes the same values (its help text does not list `default`).
 
 Setting `permissionMode: "bypassPermissions"` without `dangerouslyAllowBypassPermissions: true` throws at startup. When bypass is enabled, the provider logs a loud warning on every startup as a reminder that Claude has unrestricted tool access — only use it inside an isolated container or VM.
 
@@ -450,7 +572,8 @@ deployment that disables the prompt timeout. If the background-task set
 never empties — and the SDK's `background_tasks_changed` level is the only
 settle signal available, with no wake-up turn guaranteed to ever follow — the
 Task stays in `working` indefinitely and holds its context's queue open with
-it. `cancelTask` is the only escape. This is a known limitation of the
+it. Cancelling the task (`tasks/cancel`), or interrupting it with a new message,
+is the only escape. This is a known limitation of the
 current design; a non-timeout release mechanism is planned. Operators running
 with the prompt timeout disabled should monitor for Tasks stuck in `working`.
 
@@ -476,7 +599,7 @@ Messages that carry the same `contextId` continue the same Claude session. The C
   const handle = await createA2AServer(resolveConfig('agent.json'), { runStore: new MyPersistentRunStore() });
   ```
 - The A2A task store (what `tasks/get` and `tasks/list` read) is in memory unless you also pass your own `taskStore` (core's
-  `TaskStore` interface, see the [core README](../packages/core/README.md#task-store)): `createA2AServer(config, { runStore,
+  `TaskStore` interface, see the [core README](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/packages/core/README.md#task-store)): `createA2AServer(config, { runStore,
   taskStore })`. Task status, history and artifacts then survive a restart. Pass both: with a `taskStore` alone, a task the
   restart interrupted is only marked failed when a client next asks for it, and its backend run is not stopped. The CLI
   cannot configure either. One server process per task store.
@@ -492,7 +615,8 @@ What the binding also keeps: core stores the last cumulative usage reading of th
 `x-usage` on the completed status is the usage of the task. Tokens come from the SDK result's `usage` (the turn, main loop
 only). **Cost is the cost of the turn**: the SDK's `total_cost_usd` is a running total of the whole Claude session (it keeps
 growing across turns and resumes), so the wrapper reports the difference between two readings of the same session instead
-of the total. Earlier releases put the running total in `x-usage` on every task, so a long conversation's later tasks
+of the total. `0.4.1` had no `x-usage` at all (usage was only in the `agent_finished` sideband event). Canary
+builds of 1.0.0 before this change put the running total in `x-usage` on every task, so a long conversation's later tasks
 looked more and more expensive, and a held-open task counted the total once per round. A first turn of a session is
 unchanged. Core's own usage key (`urn:a2a-wrapper:usage:v1`) next to it carries the per-model breakdown of the turn
 (sub-agents and compaction included), from the same difference of the SDK's cumulative `modelUsage`.
@@ -520,7 +644,14 @@ this turn created is always counted in full.
 **A task that ends in an error still reports what it spent.** An `error_max_turns`, `error_max_budget_usd` or
 `error_during_execution` result carries `total_cost_usd` too. That cost belongs to the failed task: its failed status carries
 `x-usage` and `urn:a2a-wrapper:usage:v1` (nothing is added when no result arrived, for example a crash or a rate limit before
-the first result). Earlier releases left it out, so it was added to the next successful task of the session.
+the first result). Earlier canary builds left it out, so it was added to the next successful task of the session. An error
+result that reports no cost (a crash or startup error, whose totals can be zero) contributes its tokens but no cost.
+
+**Other things to know.** With `session.reuseByContext: false` there is no binding, so the wrapper diffs the readings of a
+turn itself; every turn is a new session and its cost is counted in full. `reasoningTokens` is always `0` (the SDK result does
+not report thinking tokens separately). The `agent_finished` sideband event is not adjusted: its `totalCostUsd` is the SDK's
+`total_cost_usd` as reported, that is the running total of the session, and its `usage` is the SDK's raw `usage` object of the
+last result. Read the cost of a turn from `x-usage`.
 
 ## Steering a running task
 
@@ -534,7 +665,9 @@ Send a second message to a task that is still running and choose what it means w
 | `interrupt` | Asks the CLI to end the running turn (`query.interrupt()`), ends that process and runs the message next, resuming the same session. |
 
 The caller gets one `Message` carrying the result under `urn:a2a-wrapper:delivery-result:v1`. A cancel (`tasks/cancel`)
-aborts the query at once (and calls `interrupt()`); the session stays on disk and the next message on the context resumes it.
+aborts the query at once (the Claude subprocess is ended through the SDK's `AbortController`, and `interrupt()` is also called);
+the session stays on disk and the next message on the context resumes it. All three deliveries are native to this backend:
+none falls back to another. Delivery modes are new in 1.0.0.
 
 Known limitations:
 
@@ -583,17 +716,20 @@ route permission requests and Claude's `AskUserQuestion` tool through the A2A cl
   write rules into the project's settings files.
 - **`AskUserQuestion`** arrives as a `question` interaction (header, options with descriptions, `multi`, free text
   accepted). Reply `{ "interactionId": "...", "answers": { "q0": { "optionIds": ["1"] } } }` (or free text); the answer goes
-  back to Claude by question text. Up to four questions arrive as one interaction.
+  back to Claude by question text. Question ids are `q0`, `q1`, ... and option ids are the zero-based position of the option
+  (`"0"` is the first), while the text rendering numbers options from 1. Up to four questions arrive as one interaction.
 - **`autoAnswer`**: rules answered without a person, first match wins, in both modes (with `mode: "auto"` and rules, what no
   rule answers is denied: nobody is asked). `match` fields are `kind`, `risk` (`low` for reads, `medium` for fetches and
   MCP tools, `high` for `Bash` and file edits), `tool` (the SDK tool name, for example `Bash`, `Write`,
   `mcp__server__tool`) and `action` (`execute`, `edit`, `read`, `fetch`, `mcp`).
 - `timeoutMs` (default 10 minutes) and `onTimeout`: `fail` (default) ends the task, `deny` lets the run go on with the
   request denied. The prompt timeout (`timeouts.prompt`) does not run while a person decides, and starts again afterwards.
+  `authTimeoutMs` is accepted too but has no effect here: this wrapper raises no sign-in interactions.
 - A request the CLI withdraws (the turn was interrupted: the SDK's abort signal) ends withdrawn, and a canceled task
   denies it and tells the SDK to stop.
 - Also `--interactions ask` and `INTERACTIONS_MODE=ask`.
-- After a restart a task waiting for an answer fails with "server restarted" (the pending SDK request lives in the CLI process).
+- After a restart a task waiting for an answer cannot continue (the pending SDK request lives in the CLI process). With
+  persistent stores it is failed with "server restarted"; with the default in-memory stores the task is simply gone.
 
 ## Programmatic use and migration (breaking release)
 
@@ -610,13 +746,17 @@ await handle.shutdown();
 
 **Breaking changes and migration**
 
-- `ClaudeExecutor` and `SessionManager` are removed from the public API (`a2a-claude` and `a2a-claude/claude`), with no
+- `ClaudeExecutor` and `SessionManager` are removed from the public API (the `a2a-claude` entry point, which is the only
+  one the package declares, and the `dist/claude/` files behind it), with no
   shim. Use `ClaudeProvider` (a `ProviderExecutor`: `run`, `steer`, `abort`, `probeSession`) behind core's run runtime. It is
   not an SDK `AgentExecutor`: there is no `execute(ctx, bus)` or `cancelTask`; cancel, steering and replies go through the
   A2A endpoints (or core's `RunRegistry`). `prompt-builder`'s `promptStream` is gone with it.
 - `createA2AServer(config, options?)` takes `{ runStore?, taskStore?, eventTransport? }` and returns `{ provider, registry,
-  server, app, shutdown }`: `provider` is the `ClaudeProvider`, `registry` core's run runtime. There is no `executor` any more; use
-  `handle.provider.buildContext()` where you used `executor.buildContext()`.
+  server, app, shutdown }`: `provider` is the `ClaudeProvider`, `registry` core's run runtime. In `0.4.1` it took only `config`
+  and returned a handle whose `executor` was the `ClaudeExecutor`. There is no `executor` any more; use
+  `handle.provider.buildContext()` where you used `executor.buildContext()`. `config` is the fully resolved config
+  (`Required<AgentConfig>`): get it from `resolveConfig(path?, overrides?)`. The server validates the config and listens
+  before the promise resolves; a bad config rejects it.
 - **No A2A SDK types in the public API.** `buildAgentCard` returns `@a2a-wrapper/core`'s own `AgentCard` type (plain data; the card
   served over HTTP is unchanged), and the server handle has `app`, `server`, `provider`, `registry`, `eventTransport` and
   `shutdown()`: `handle.executor` is no longer part of the type. Cancel, steering and replies go through the A2A endpoints or
@@ -624,9 +764,23 @@ await handle.shutdown();
 - Custom event transports: pass `{ eventTransport }` (it used to be set on `executor.customTransport`).
 - `ClaudeClientLike` (injected for tests) gained an optional `sessionExists`; `SDKUserMessageLike` gained `uuid` and `priority`.
 - What a client sees is unchanged except: the redundant `submitted` status after the initial task snapshot is gone; the
-  completed status also carries `urn:a2a-wrapper:usage:v1`; a failed status carries `code` (`backend`, `timeout`,
-  `rate_limit`), and a rate limit also `retryable`; `x-usage` **cost** is the cost of the turn (see [Usage and cost](#usage-and-cost));
+  completed status carries `x-usage` and `urn:a2a-wrapper:usage:v1` (new relative to `0.4.1`; relative to earlier canary
+  builds, `x-usage` **cost** changed from the session's running total to the cost of the turn, see [Usage and cost](#usage-and-cost));
+  a failed status carries `code` (`backend`, `auth`, `timeout`, `rate_limit`), and a rate limit also `retryable`;
   a task that had a message steered in can carry `x-usage` on a non-final `working` status.
+- A backend API error (rejected or forbidden key, overloaded service) now **fails** the task, with a fixed message
+  ("Claude API error (HTTP 529)." and the like; the API's own text is not echoed) and code `auth` for HTTP 401/403, `backend`
+  otherwise. In `0.4.1` such a task completed with the error text as its answer.
+- The package no longer depends on `@a2a-js/sdk`, and the pinned `@anthropic-ai/claude-agent-sdk` moved from `0.3.245` to
+  `0.3.330`. MCP servers are now sent to the bundled Claude executable in the initialize request instead of on its command line.
+- `claude.model` values `auto` and `default` now mean "let the SDK choose" and are no longer passed to the SDK as a model name.
+
+Also exported: `ClaudeProvider`, `buildAgentCard`, `interactionPolicyOf`, `registryOptionsOf`, `resolveConfig`,
+`loadConfigFile`, `loadEnvOverrides`, `DEFAULTS`, `EventMapper`, `sanitizeMessage`, `createClaudeClient`,
+`buildQueryOptions`, `CLAUDE_CAPABILITIES`, `CLAUDE_BACKEND_PATHS`, and the config types. `CLAUDE_CAPABILITIES` still says
+`artifactStreaming: "buffered"` and `approvals: "headless"`; it is a static declaration and does not reflect
+`features.streamArtifactChunks` or `interactions`. The `RunStore` and `TaskStore` interfaces to implement, and the in-memory
+`InMemoryRunStore` / `InMemoryTaskStore`, come from `@a2a-wrapper/core`.
 
 ## Example Agents
 
@@ -635,7 +789,11 @@ await handle.shutdown();
 | `agents/example/config.json` | `3030` | `acceptEdits` | Workspace engineer — read + write access |
 | `agents/read-only-reviewer/config.json` | `3031` | `plan` (+ `Write`/`Edit`/`NotebookEdit`/`Bash` disallowed) | Code reviewer — never modifies files or runs commands |
 
-Each agent directory bundles a `start.sh` lifecycle script and a `workspace/` placeholder directory:
+Each agent directory bundles a `start.sh` lifecycle script and a `workspace/` placeholder directory. `start.sh` delegates to
+`a2a-claude/server.sh`, which runs `node dist/cli.js` (building first when `dist/` is missing), so it works from a repository
+checkout (the paths below are relative to `a2a-claude/`). `server.sh` is not among the files published to npm, so the `start.sh` copies inside an
+installed package do not work; with an installed package use `a2a-claude --config <path>` directly. Neither example config
+sets `interactions`, `session.cleanupInterval` or the rate-limit and background-task feature flags; they take the defaults.
 
 ```bash
 # Start in the background
@@ -664,9 +822,11 @@ Copy a directory to create your own agent: `cp -r agents/example agents/my-agent
 
 ## MCP Servers
 
-MCP configuration is baked at SDK construction time — all servers must be declared in `config.json` before the agent starts. Only `stdio` and Streamable `http` transports are supported (SSE-only servers are rejected at startup).
+MCP configuration is fixed at startup — all servers must be declared in `config.json` before the agent starts. Only `stdio` and Streamable `http` transports are supported (`"type": "sse"` and any other type are rejected at startup). `strictMcpConfig` is always on, so servers from `.mcp.json`, user settings or plugins are not used.
 
-With the default `permissionMode` and nobody to ask, an MCP tool call is denied unless it is allowed. `claude.allowedTools` allows it: `mcp__<server>` covers every tool of that server, `mcp__<server>__<tool>` one tool. The example below allows every tool of each server, writes included; for read-only use, list the individual read tools instead.
+Fields that are honoured: `command`, `args`, `env` (stdio); `url`, `headers` (http); and `enabled` (`false` leaves the server out). `${ENV_VAR}` is substituted in `args`, `env` values and `headers` values, not in `command` or `url`. The schema also accepts `startupTimeoutSec`, `toolTimeoutSec`, `enabledTools` and `disabledTools`, but the wrapper does not pass them on: they have no effect. Restrict tools with `claude.allowedTools` / `claude.disallowedTools` instead.
+
+With the default `permissionMode` (`acceptEdits`) and nobody to ask, an MCP tool call is denied unless it is allowed. `claude.allowedTools` allows it: `mcp__<server>` covers every tool of that server, `mcp__<server>__<tool>` one tool. The example below allows every tool of each server, writes included; for read-only use, list the individual read tools instead.
 
 ```json
 {
@@ -692,7 +852,7 @@ The key **`a2a-subagents`** is reserved for the sub-agent bridge described below
 
 Any `a2a-claude` agent can delegate to other A2A agents by declaring them under `subAgents` in `config.json`. The wrapper bootstraps [`a2a-mcp-skillmap`](https://www.npmjs.com/package/a2a-mcp-skillmap) as a stdio MCP server registered under the reserved `a2a-subagents` key, and each remote skill becomes a callable tool for Claude (`{name}__{skillId}`). MCP calls to `a2a-subagents` are enriched with `toolKind: "a2a_subagent"` and `delegation: true` in sideband events.
 
-See the [root README's Sub-Agents section](../README.md#calling-other-a2a-agents-sub-agents) for the full `subAgents` schema, auth modes, and a runnable example.
+See the [root README's Sub-Agents section](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/sub-agents.md) for the full `subAgents` schema, auth modes, and a runnable example.
 
 ## Sideband Events
 
@@ -706,8 +866,8 @@ Sideband events are published through `AgentEventEmitter` for every Claude Agent
 | `decision` (`kind: "file_change"`) | `Edit` / `Write` / `NotebookEdit` tool call | Path and change kind only — never file contents; controlled by `features.emitFileChangeEvents` |
 | `decision` (`kind: "todo_list"`) | `TodoWrite` tool call | Controlled by `features.emitTodoEvents` |
 | `decision` (`kind: "permission_denied"`) | SDK `system`/`permission_denied` message | Tool name + sanitized message |
-| `agent_finished` | SDK `result`/`success` message | Includes sanitized `usage`, `totalCostUsd`, `numTurns`; emitted once per A2A Task, on the round that finally completes it — not on every intermediate round of a held-open Task |
-| `agent_error` | SDK `result` failure subtypes / `error` message | Sanitized error message; reason mapped from the SDK's failure subtype (e.g. max turns, max budget) |
+| `agent_finished` | SDK `result`/`success` message | Includes the SDK's `usage` object (sanitized), `totalCostUsd` and `numTurns` as the SDK reported them: `totalCostUsd` is the running total of the Claude session, not the cost of the turn (that is in `x-usage`, see [Usage and cost](#usage-and-cost)). Emitted once per turn of an A2A Task, on the round that finally completes it — not on every intermediate round of a held-open Task |
+| `agent_error` | SDK `result` failure subtypes, or a `success` result flagged `is_error` (an API error) | Fixed message mapped from the SDK's failure subtype (e.g. max turns, max budget) or the HTTP status of the API error; the SDK's `errors` are added, sanitized, for failure subtypes |
 | `rate_limit` | SDK `rate_limit_event`, `system`/`api_retry` with `error: "rate_limit"`, or an assistant `rate_limit` error | `action` is `"ended_turn"` (rejection — the turn stops), `"retrying"` (SDK internal retry, with the `retry` counters), or `"warning"`; carries `status` plus `rateLimitType` / `resetsAt` / `utilization` when the SDK reports them. Controlled by `features.emitRateLimitEvents` |
 | `background_tasks` | SDK `system`/`background_tasks_changed` message | Level signal with replace semantics — each event carries the full live set (`taskId` / `type` / `description`) plus `count`, and is only emitted when membership actually changes. On the default `a2a` transport it arrives as a `trace.background_tasks` artifact. See [Background tasks](#background-tasks). Controlled by `features.emitBackgroundTaskEvents` |
 
@@ -734,13 +894,27 @@ docker run -p 3030:3030 \
   a2a-claude:latest
 ```
 
+What the `Dockerfile` does: a two-stage `node:20-slim` build that compiles `@a2a-wrapper/core` and `a2a-claude` from the
+monorepo source, copies `dist/`, `node_modules` and the bundled `agents/` into the runtime image, adds `ca-certificates`,
+runs as the non-root `node` user, and starts `node dist/cli.js --config agents/example/config.json` (append your own
+`--config ...` or other flags after the image name to replace that default). No image is published, and the image is
+not built or tested in CI, so treat the `Dockerfile` as a starting point. Things to know:
+
+- The process runs as `node` (uid 1000): the mounted workspace must be writable by that user for Claude to edit files.
+- Claude session transcripts are written inside the container (`/home/node/.claude`), so they are lost with the container.
+- The server listens on `0.0.0.0` in the container (the container id Docker puts in `HOSTNAME` is not taken as the bind
+  address). To pass other arguments, put `--config agents/example/config.json ...` after the image name (arguments replace the default `--config`).
+- Set `ADVERTISE_HOST` (and `server.advertiseProtocol` in the config) to what clients use to reach the container.
+- The image has no `git` or other development tools beyond what `node:20-slim` ships; add what your agent's shell commands need.
+
 ## Manual E2E Verification
 
 The automated test suite (`npm test -w a2a-claude`) uses a fake SDK client and never calls the real Anthropic API. To validate the full stack against a real backend, run this one-shot check with a real `ANTHROPIC_API_KEY`:
 
 ```bash
 export ANTHROPIC_API_KEY=sk-ant-... WORKSPACE_DIR=/path/to/scratch-repo
-npm run dev -- --config agents/example/config.json &
+# from the repository root, after `npm install` and `npm run build -w @a2a-wrapper/core`
+npm run dev -w a2a-claude -- --config agents/example/config.json &
 curl -s -X POST http://localhost:3030/a2a/jsonrpc -H 'content-type: application/json' -d '{
   "jsonrpc": "2.0", "id": "1", "method": "message/send",
   "params": { "message": { "kind": "message", "messageId": "m1", "role": "user",
@@ -764,4 +938,4 @@ The following are explicitly out of scope for this release and tracked as future
 
 ## License
 
-[MIT](../LICENSE) © Shashi Kanth
+[MIT](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/LICENSE) © Shashi Kanth

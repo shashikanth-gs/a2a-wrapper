@@ -1,4 +1,4 @@
-import { accessSync, constants, existsSync, mkdirSync, rmSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, platform } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,26 +34,68 @@ const __dirname = dirname(__filename);
 const PACKAGE_ROOT = resolve(__dirname, "../..");
 const REQUIREMENTS_PATH = join(PACKAGE_ROOT, "requirements.txt");
 
-export function managedVenvDir(): string {
-  if (process.env["A2A_ANTIGRAVITY_HOME"]) {
-    return resolve(process.env["A2A_ANTIGRAVITY_HOME"], "venv");
+/** The wrapper's own directory for the managed environment (per user, per platform). */
+export function defaultHomeDir(): string {
+  if (platform() === "win32") {
+    const base = process.env["LOCALAPPDATA"] ?? join(homedir(), "AppData", "Local");
+    return join(base, "a2a-antigravity");
   }
+  if (platform() === "darwin") {
+    return join(homedir(), "Library", "Caches", "a2a-antigravity");
+  }
+  const base = process.env["XDG_CACHE_HOME"] ?? join(homedir(), ".cache");
+  return join(base, "a2a-antigravity");
+}
 
+/** Where `setup --venv-dir` records the directory it used, so a later server start finds that venv. */
+function locationFile(home: string): string {
+  return join(home, "venv-location");
+}
+
+/**
+ * Remember (or forget) where `setup` put the venv. A custom directory is written to `<home>/venv-location`; a setup into
+ * the default directory removes that file again. Never throws: failing to record only means the server needs
+ * `A2A_ANTIGRAVITY_VENV`, as before.
+ */
+export function recordSetupLocation(venvDir: string, home = defaultHomeDir()): void {
+  const file = locationFile(home);
+  try {
+    if (resolve(venvDir) === resolve(home, "venv")) {
+      rmSync(file, { force: true });
+      return;
+    }
+    mkdirSync(home, { recursive: true });
+    writeFileSync(file, `${resolve(venvDir)}
+`, "utf-8");
+  } catch {
+    // best effort
+  }
+}
+
+function recordedLocation(home: string): string | undefined {
+  try {
+    const dir = readFileSync(locationFile(home), "utf-8").trim();
+    return dir && existsSync(managedPythonPath(dir)) ? dir : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The managed venv directory, most specific first: `A2A_ANTIGRAVITY_VENV` (the exact directory), then
+ * `A2A_ANTIGRAVITY_HOME` (`<home>/venv`), then the directory a `setup --venv-dir` recorded (while that venv exists), then the
+ * default `<home>/venv`.
+ */
+export function managedVenvDir(home = defaultHomeDir()): string {
   if (process.env["A2A_ANTIGRAVITY_VENV"]) {
     return resolve(process.env["A2A_ANTIGRAVITY_VENV"]);
   }
 
-  if (platform() === "win32") {
-    const base = process.env["LOCALAPPDATA"] ?? join(homedir(), "AppData", "Local");
-    return join(base, "a2a-antigravity", "venv");
+  if (process.env["A2A_ANTIGRAVITY_HOME"]) {
+    return resolve(process.env["A2A_ANTIGRAVITY_HOME"], "venv");
   }
 
-  if (platform() === "darwin") {
-    return join(homedir(), "Library", "Caches", "a2a-antigravity", "venv");
-  }
-
-  const base = process.env["XDG_CACHE_HOME"] ?? join(homedir(), ".cache");
-  return join(base, "a2a-antigravity", "venv");
+  return recordedLocation(home) ?? join(home, "venv");
 }
 
 export function managedPythonPath(venvDir = managedVenvDir()): string {
@@ -124,6 +166,10 @@ export async function setupPythonEnvironment(options: SetupOptions = {}): Promis
       "If the import still fails, use `ANTIGRAVITY_PYTHON=/path/to/python` with an environment where `google-antigravity` is installed.",
     ],
   });
+  // Only an explicit --venv-dir (or a setup back into the default place) changes what a later start looks for; a
+  // directory that came from A2A_ANTIGRAVITY_VENV / A2A_ANTIGRAVITY_HOME is found through that variable.
+  if (options.venvDir) recordSetupLocation(venvDir);
+  else if (!process.env["A2A_ANTIGRAVITY_VENV"] && !process.env["A2A_ANTIGRAVITY_HOME"]) recordSetupLocation(venvDir);
   console.log(`Managed Python ready: ${venvPython}`);
   return venvPython;
 }

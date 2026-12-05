@@ -35,8 +35,7 @@
           "type": "string"
         },
         "protocolVersion": {
-          "default": "0.3.0",
-          "deprecated": "Superseded by A2A v1.0's per-interface `protocolVersion`\n(see `AgentCard.supportedInterfaces[]`, built by `buildAgentCard`).\nKept for backward compatibility with existing config files only —\nthe agent card builder no longer reads this value.",
+          "deprecated": "Superseded by A2A v1.0's per-interface `protocolVersion`\n(see `AgentCard.supportedInterfaces[]`, built by `buildAgentCard`).\nKept for backward compatibility with existing config files only —\nthe agent card builder no longer reads this value, so it has no default.",
           "description": "A2A protocol version this agent supports.",
           "type": "string"
         },
@@ -231,7 +230,7 @@
           "$ref": "#/definitions/AntigravityProviderConfig"
         },
         "pythonPath": {
-          "description": "Python executable used for the private bridge. Default: python3.",
+          "description": "Python executable used for the private bridge. Unset or `python3`: the environment made by `a2a-antigravity setup` when it exists, else `python3` from PATH.",
           "type": "string"
         },
         "responseSchema": {
@@ -244,7 +243,7 @@
               "type": "string"
             }
           ],
-          "description": "JSON schema object or path string for structured output."
+          "description": "JSON schema for structured output: an object, or a string handed to the SDK as it is (no file is read)."
         },
         "saveDir": {
           "description": "Persistent SDK save directory (where the SDK keeps its conversations). Omitted by default: each session then uses a temporary directory and its conversation does not outlive the Python process, so a context cannot be resumed after a restart. Set it (and give the server a persistent `runStore`) to resume conversations across restarts. Supports `${ENV_VAR}`.",
@@ -755,6 +754,7 @@
           "type": "boolean"
         },
         "titlePrefix": {
+          "description": "Accepted so that a config file shared with another wrapper loads. Not used by this wrapper.",
           "type": "string"
         },
         "ttl": {
@@ -935,9 +935,11 @@
       "additionalProperties": false,
       "properties": {
         "bridgeStartup": {
+          "description": "How long the Python bridge may take to start and answer its first request, in ms (default: 30_000).",
           "type": "number"
         },
         "prompt": {
+          "description": "Time limit of one turn in ms (default: 600_000 = 10 min). When it elapses the turn is halted and the task fails.",
           "type": "number"
         }
       },

@@ -69,9 +69,20 @@ export class EventMapper {
   private readonly emitter: AgentEventEmitter;
   private readonly config: Required<AgentConfig>;
 
+  /** What the task spent so far, in core's summary shape (the same figures as `x-usage`). Set by the turn before `turn.completed`. */
+  private taskUsage: unknown;
+
   constructor(emitter: AgentEventEmitter, config: Required<AgentConfig>) {
     this.emitter = emitter;
     this.config = config;
+  }
+
+  /**
+   * Codex's `turn.completed.usage` is a running total of the whole thread. The turn gives the mapper what the task itself
+   * spent, so `agent_finished` can carry both: `usage` (Codex's reading, unchanged) and `taskUsage`.
+   */
+  setTaskUsage(usage: unknown): void {
+    this.taskUsage = usage ?? undefined;
   }
 
   /**
@@ -95,6 +106,7 @@ export class EventMapper {
           this.emitter.emit("agent_finished", {
             backend: "codex",
             usage: sanitizeData(event.usage) ?? null,
+            ...(this.taskUsage !== undefined ? { taskUsage: this.taskUsage } : {}),
           });
           break;
 

@@ -105,11 +105,11 @@ export interface AntigravityConfig {
    * of the `<id>.db` file in `saveDir`.
    */
   conversationId?: string;
-  /** JSON schema object or path string for structured output. */
+  /** JSON schema for structured output: an object, or a string handed to the SDK as it is (no file is read). */
   responseSchema?: Record<string, unknown> | string;
   /** Skill directory paths to pass to Antigravity. Supports `${ENV_VAR}`. */
   skillsPaths?: string[];
-  /** Python executable used for the private bridge. Default: python3. */
+  /** Python executable used for the private bridge. Unset or `python3`: the environment made by `a2a-antigravity setup` when it exists, else `python3` from PATH. */
   pythonPath?: string;
   /** Override path to the private bridge.py. Mostly for tests/dev. */
   bridgePath?: string;
@@ -121,6 +121,7 @@ export interface AntigravityConfig {
 // ─── Session Config ─────────────────────────────────────────────────────────
 
 export interface SessionConfig {
+  /** Accepted so that a config file shared with another wrapper loads. Not used by this wrapper. */
   titlePrefix?: string;
   /** Resume the Antigravity conversation of a context on its next message (default: true). With false every task starts a new conversation. */
   reuseByContext?: boolean;
@@ -156,7 +157,9 @@ export interface FeatureFlags {
 // ─── Timeout Config ─────────────────────────────────────────────────────────
 
 export interface TimeoutConfig {
+  /** Time limit of one turn in ms (default: 600_000 = 10 min). When it elapses the turn is halted and the task fails. */
   prompt?: number;
+  /** How long the Python bridge may take to start and answer its first request, in ms (default: 30_000). */
   bridgeStartup?: number;
 }
 

@@ -105,7 +105,7 @@ function buildTraceExtension() {
   return {
     uri: TRACE_EXTENSION_URI,
     description:
-      "Emits trace.mcp and trace.thought sideband artifacts for observability. " +
+      "Emits trace.mcp and trace.thinking sideband artifacts for observability. " +
       "These artifacts carry MCP tool call evidence and agent reasoning and " +
       "should be forwarded to telemetry sinks, not to the LLM.",
     required: false,

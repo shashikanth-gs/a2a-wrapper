@@ -2,8 +2,12 @@
 
 [![npm version](https://img.shields.io/npm/v/@a2a-wrapper/core.svg)](https://www.npmjs.com/package/@a2a-wrapper/core)
 [![CI](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml/badge.svg)](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](../../LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/LICENSE)
 [![Node.js >=20](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](https://nodejs.org)
+
+> Part of **[a2a-wrapper](https://github.com/shashikanth-gs/a2a-wrapper#readme)**, which exposes GitHub Copilot, Claude, OpenCode, Codex and Antigravity as A2A servers. [Architecture](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/concepts/architecture.md) · [Configuration reference](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/reference/configuration.md) · [Upgrading](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/upgrading.md) · [All docs](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/README.md)
+>
+> Upgrading from 2.x? See [Upgrading](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/upgrading.md).
 
 Shared infrastructure core for [A2A protocol](https://a2a-protocol.org) wrapper projects. Provides logging, configuration loading, event publishing, agent card building, the A2A server, the run runtime and the provider contract, so each wrapper only needs to implement `ProviderExecutor` for its backend. All A2A protocol/spec-version-specific logic lives here and nowhere else in this monorepo — see [Protocol Versions](#protocol-versions).
 
@@ -11,7 +15,9 @@ Shared infrastructure core for [A2A protocol](https://a2a-protocol.org) wrapper 
 <summary><strong>Table of Contents</strong></summary>
 
 - [Installation](#installation)
+- [Release Channels](#release-channels)
 - [Quick Start](#quick-start)
+- [Breaking changes: no SDK types in the public API](#breaking-changes-no-sdk-types-in-the-public-api)
 - [Protocol Versions](#protocol-versions)
 - [API Reference](#api-reference)
   - [Utils](#utils)
@@ -20,11 +26,13 @@ Shared infrastructure core for [A2A protocol](https://a2a-protocol.org) wrapper 
   - [Event Transport](#event-transport)
   - [Provider contract and run runtime](#provider-contract-and-run-runtime)
   - [Server](#server)
+  - [Task store](#task-store)
   - [Session](#session)
   - [Executor](#executor-legacy)
   - [CLI](#cli)
   - [Memory Persistence](#memory-persistence)
   - [Sub-Agents](#sub-agents)
+  - [OpenTelemetry](#opentelemetry)
   - [SDK types](#sdk-types)
 - [Contributing](#contributing)
   - [Prerequisites](#prerequisites)
@@ -40,20 +48,24 @@ Shared infrastructure core for [A2A protocol](https://a2a-protocol.org) wrapper 
 npm install @a2a-wrapper/core
 ```
 
-Peer dependencies (your wrapper project must install these):
+Requires Node.js >= 20. The package is ESM only.
+
+Peer dependencies (your wrapper project must install these): `@a2a-js/sdk` `^1.3.0`, `express` `^4.18.2`, `uuid` `^9.0.0`.
 
 ```bash
 npm install @a2a-js/sdk express uuid
 ```
+
+Optional peers, only for [OpenTelemetry](#opentelemetry): `@opentelemetry/api` (`>=1.0.0 <1.10.0`), and for the CLI bootstrap `@opentelemetry/sdk-node` plus `@opentelemetry/exporter-trace-otlp-proto` or `@opentelemetry/exporter-trace-otlp-http` (`>=0.50.0`).
 
 ## Release Channels
 
 | Channel | Install | Cadence |
 |---|---|---|
 | Stable | `npm install @a2a-wrapper/core` | Manually reviewed and approved — see [Release Process](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/CONTRIBUTING.md#release-process) |
-| Canary | `npm install @a2a-wrapper/core@canary` | Every merge to `main` that passes CI |
+| Canary | `npm install @a2a-wrapper/core@canary` | Every merge to `main` that passes CI, while unreleased changesets are pending |
 
-Canary builds publish automatically after each merge, tagged like `@a2a-wrapper/core@2.1.0-canary-20260812081117`. They're unreviewed and have no changelog entry — useful for trying a fix ahead of a stable release, not for production. `npm install @a2a-wrapper/core` always resolves to the latest stable release regardless of how many canaries have shipped since.
+Canary builds publish automatically after each merge, versioned as the next release the pending changesets produce, plus a timestamp. They're unreviewed and have no changelog entry — useful for trying a fix ahead of a stable release, not for production. `npm install @a2a-wrapper/core` always resolves to the latest stable release regardless of how many canaries have shipped since.
 
 ## Quick Start
 
@@ -81,12 +93,12 @@ class MyProvider implements ProviderExecutor {
 
 const config = resolveConfig<MyConfig>(myDefaults, "agent.json");
 const handle = await createProviderServer<MyConfig>(config, new MyProvider());
-// handle: { app, server, provider, registry, shutdown() }
+// handle: { app, server, provider, registry, eventTransport?, shutdown() }
 ```
 
 ## Breaking changes: no SDK types in the public API
 
-The main entry point (`@a2a-wrapper/core`) names no type of `@a2a-js/sdk`. Everything that did moved, with unchanged behaviour, to **`@a2a-wrapper/core/legacy`**, which is **deprecated**.
+Since 3.0.0 the main entry point (`@a2a-wrapper/core`) names no type of `@a2a-js/sdk`. Everything that did moved, with unchanged behaviour, to **`@a2a-wrapper/core/legacy`**, which is **deprecated**. 2.x has no `/legacy` entry point, no provider contract (`ProviderExecutor`, `createProviderServer`, `RunRegistry`, `RunStore`, `TaskStore`) and no OpenTelemetry support: all of that is new in 3.0.0. The `@a2a-js/sdk` peer range also moved from `^1.0.0` to `^1.3.0`.
 
 | Before (from `@a2a-wrapper/core`) | After |
 |---|---|
@@ -95,14 +107,16 @@ The main entry point (`@a2a-wrapper/core`) names no type of `@a2a-js/sdk`. Every
 | `ProviderServerHandle.executor` | no longer typed; the handle has `app`, `server`, `provider`, `registry`, `eventTransport`, `shutdown()` |
 | `ProviderServerOptions.registerRoutes(app, executor)` | `registerRoutes(app)`; reach the provider through your own reference |
 | `publish*` helpers, `extractUserText`, `A2ATransport`, `resolveTransport` | `/legacy` (`corePartsText` and `RunObservability` replace them for providers) |
-| `TaskRunRegistry`, `CANCELED`, `DEFAULT_ABORT_TIMEOUT_MS`, `TaskRun`, `CancelHooks` | `/legacy` (`RunRegistry` replaces them) |
+| `TaskRunRegistry`, `DEFAULT_ABORT_TIMEOUT_MS`, `TaskRun`, `CancelHooks` | `/legacy` (`RunRegistry` replaces them). `CANCELED` is exported from both entry points |
 | `CoreExecutor`, `RunEventBusManager`, `OrphanGuardTaskStore`, `contextForOwner`, `endTaskInStore`, `createBusPublisher`, `createStorePublisher`, `createStorePublisherFactory` | `/legacy` |
 | `instrumentExecutor`, `createExecutionObservability`, `extractA2ATraceContext`, `collectInboundCarrier`, `peerOf`, `decideInbound` and their types | `/legacy` |
 | the A2A <-> core adapter functions (`toA2A*`, `fromA2A*`, `toStatusUpdate`, `fromStatusUpdate`, `toArtifactUpdate`, `toInteractionStatusUpdate`, `toDeliveryAckMessage`, `callerFromContext`, `coreRequestFromContext`, `agentExtensionDeclarations`) | `/legacy` |
 | `createTestServer` | `/legacy` |
 | `createProviderTestServer` | unchanged, but the server has no `handler`, and `taskStore` is opaque. `/legacy` has the SDK-typed one |
 
-`AgentCardSigningOptions` is now core's own type (`privateKey: CryptoKey | KeyObject | JsonWebKey`; `protectedHeader.alg` is required). `buildAgentCard` returns core's `AgentCard`; the card served over HTTP is unchanged.
+Only the first, second and fifth rows (SDK types, `createA2AServer` and friends, the `publish*` helpers and transports) name symbols that 2.x exported. The other rows concern symbols that were only ever published in `canary` builds of 3.0.0.
+
+`AgentCardSigningOptions` is now core's own type (`privateKey: CryptoKey | KeyObject | JsonWebKey`; `protectedHeader.alg` is required). `buildAgentCard` returns core's `AgentCard` (`/legacy` exports the same function typed with the SDK's `AgentCard`); the card served over HTTP is unchanged.
 
 ## Protocol Versions
 
@@ -110,10 +124,23 @@ The server (`createProviderServer`) speaks **A2A v1.0 natively** and is **fully 
 
 **How negotiation works**, per request:
 - `buildAgentCard()` produces the native v1.0 `AgentCard` shape — `supportedInterfaces[]` (not the old `url`/`additionalInterfaces`/`protocolVersion` fields), with both `0.3` and `0.3.0` legacy aliases per transport binding. This preserves compatibility with the SDK's canonical `0.3` value and this project's historically advertised `0.3.0` value.
-- `GET /.well-known/agent-card.json` reads the caller's `A2A-Version` request header: `1.0` returns the native v1.0 card; `0.3`, `0.3.0`, or no header at all returns a fully v0.3-shaped legacy card (`url`, `additionalInterfaces`, `protocolVersion: "0.3.0"`), so old clients keep working unmodified.
-- `POST /a2a/jsonrpc` and the HTTP+JSON routes below `/a2a/rest` accept their native v1.0 shapes and transparently translate v0.3 requests and responses. JSON-RPC uses legacy methods such as `message/send` and `message/stream`; HTTP+JSON uses legacy routes such as `/a2a/rest/v1/message:send`. No separately configured v0.3 server is required.
+- `GET /.well-known/agent-card.json` reads the caller's `A2A-Version` request header: a value that starts with `0.3` (`0.3`, `0.3.0`), or no header at all, returns a fully v0.3-shaped legacy card (`url`, `additionalInterfaces`, `protocolVersion: "0.3.0"`), so old clients keep working unmodified; any other value (`1.0`) returns the native v1.0 card. The endpoint URLs in an unsigned card follow the request's `Host` and `X-Forwarded-Proto` headers, falling back to `server.advertiseHost` / `advertiseProtocol`.
+- `POST /a2a/jsonrpc` and the HTTP+JSON routes below `/a2a/rest` accept their native v1.0 shapes and transparently translate v0.3 requests and responses. JSON-RPC uses legacy methods such as `message/send` and `message/stream` (selected by `A2A-Version: 0.3`; core folds `0.3.x` values into `0.3`); HTTP+JSON uses legacy routes such as `/a2a/rest/v1/message:send`. No separately configured v0.3 server is required.
 
-**Signed Agent Cards** (A2A v1.0, JWS per RFC 7515) are supported as an opt-in extra — pass `agentCardSigning` in the server options (or set `AgentCardConfig.signing` in your resolved config, reading the private key from an env-var-held JWK) and `AgentCard.signatures` gets populated automatically. Unsigned cards (the default) simply omit `signatures`.
+**Endpoints** served by `createProviderServer` (and the legacy `createA2AServer`):
+
+| Method and path | Purpose |
+|---|---|
+| `GET /.well-known/agent-card.json` | Agent card, negotiated as above. `GET /.well-known/agent.json` and `GET /.well-known/agent-json` serve the same card for older clients |
+| `POST /a2a/jsonrpc` | JSON-RPC transport (v1.0 methods such as `SendMessage`, `GetTask`, `CancelTask`; v0.3 methods such as `message/send`, `tasks/get`, `tasks/cancel`) |
+| `/a2a/rest/...` | HTTP+JSON transport: v1.0 routes such as `POST /a2a/rest/message:send`, `POST /a2a/rest/message:stream`, `GET /a2a/rest/tasks/{id}`, `POST /a2a/rest/tasks/{id}:cancel`; v0.3 routes under `/a2a/rest/v1/` |
+| `GET /health` | `{ "status": "healthy", "agent": "<agentCard.name>" }` |
+
+Every response carries an `A2A-Version` header. There is no authentication on any of these routes ([#68](https://github.com/shashikanth-gs/a2a-wrapper/issues/68)); see the [Security Guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/security.md). Wrappers add their own routes (for example `/context`) through `registerRoutes`.
+
+`AgentCardConfig.protocolVersion` and `stateTransitionHistory` are accepted in config files for backward compatibility but the card builder does not read them.
+
+**Signed Agent Cards** (A2A v1.0, JWS per RFC 7515) are supported as an opt-in extra — pass `agentCardSigning` in the server options (or set `AgentCardConfig.signing` in your resolved config, reading the private key from an env-var-held JWK) and `AgentCard.signatures` gets populated automatically. `AgentCardConfig.signing` is `{ enabled, privateKeyJwkEnvVar, keyId, algorithm }`; the server refuses to start when signing is enabled and that environment variable is unset. A signed card always advertises `server.advertiseHost` / `advertiseProtocol` (never the request's `Host` header), and the v0.3-shaped legacy card is never signed. Unsigned cards (the default) have an empty `signatures` list.
 
 <!-- snippet-prelude: declare const myDefaults: Required<import("@a2a-wrapper/core").BaseAgentConfig<{ apiUrl: string }>>; -->
 <!-- snippet-prelude: declare const config: Required<import("@a2a-wrapper/core").BaseAgentConfig<unknown>>; declare const provider: import("@a2a-wrapper/core").ProviderExecutor; -->
@@ -142,36 +169,39 @@ Public symbols are exported from the package root (`@a2a-wrapper/core`). The dep
 | `createDeferred<T>()` | Returns a `Deferred<T>` with externally-resolvable `promise`, `resolve`, and `reject`. |
 | `sleep(ms)` | Returns a Promise that resolves after `ms` milliseconds. |
 | `deepMerge(target, source)` | Recursively merges objects. Arrays are replaced, inputs are not mutated. |
-| `substituteEnvTokens(args)` | Replaces `$VAR_NAME` tokens in string arrays with matching env var values. |
+| `substituteEnvTokens(args)` | Replaces `$VAR_NAME` and `${VAR_NAME}` tokens in a string array with matching env var values; an unset variable is left as written. |
+| `substituteEnvTokensInString(value)`, `substituteEnvTokensInRecord(record)` | The same for one string, and for the values of a string record. |
 
 ### Config
 
 | Export | Description |
 |---|---|
-| `BaseAgentConfig<TBackend>` | Generic config interface — includes `agentCard`, `server`, `session`, `logging`, `timeouts`, and `backend: TBackend`. |
-| `AgentCardConfig` | Agent card fields (name, description, skills, capabilities). |
-| `ServerConfig` | Server fields (port, hostname, advertiseHost, advertiseProtocol). |
-| `SessionConfig` | Session fields (`titlePrefix`, `reuseByContext`, `ttl`, `cleanupInterval`). |
-| `BaseFeatureFlags` | Shared feature flags (`streamArtifactChunks`). |
-| `TimeoutConfig` | Timeout settings. |
-| `LoggingConfig` | Logging settings (level). |
-| `BaseMcpServerConfig` | Common MCP server config pattern. |
+| `BaseAgentConfig<TBackend>` | Generic config interface — required `agentCard`, `server`, `backend: TBackend`, `session`, `features`, `timeouts`, `logging`, `mcp`; optional `events`, `memory`, `subAgents`, `otel`, `configDir`. The shipped wrappers define their own config type with a named backend section (`copilot`, `claude`, ...) instead of `backend`. |
+| `AgentCardConfig` | Agent card fields (`name`, `description`, `version`, `skills`, `defaultInputModes`, `defaultOutputModes`, `streaming`, `pushNotifications`, `provider`, `signing`). |
+| `ServerConfig` | Server fields (`port`, `hostname`, `advertiseHost`, `advertiseProtocol`, `trustProxy`). `createProviderServer` falls back to port `3000`, bind address `0.0.0.0`, advertise host `localhost` and protocol `http`. |
+| `SessionConfig` | Session fields (`titlePrefix`, `reuseByContext`, `ttl`, `cleanupInterval`). Core only defines the shape; each wrapper maps it onto the run runtime's `bindingTtlMs` / `bindingMaxAgeMs`. |
+| `BaseFeatureFlags` | Shared feature flags (`streamArtifactChunks`, `trackUsage`). |
+| `TimeoutConfig` | Timeout settings (`prompt`, `pollingInterval`, `healthCheck`). |
+| `LoggingConfig` | Logging settings (`level`: `debug`, `info`, `warn` or `error`). |
+| `InteractionsConfig` | The `interactions` config section: `mode` (`auto`, the default, or `ask`), `timeoutMs`, `authTimeoutMs`, `onTimeout` (`fail` or `deny`), `autoAnswer` rules. A wrapper passes it to the run runtime as `registry.interactionPolicy`. |
+| `BaseMcpServerConfig` | Common MCP server config pattern (`type`, `enabled`). |
 | `EventsConfig` | Event transport config — `enabled`, `transport`, `httpUrl`, `httpTimeout`, `httpHeaders`. |
 | `SkillConfig` | Skill definition (id, name, description, tags, examples). |
 | `loadConfigFile<T>(filePath)` | Reads and parses a JSON config file. Throws descriptive errors on failure. |
-| `resolveConfig<T>(defaults, configFilePath?, envOverrides?, cliOverrides?)` | Merges config layers: defaults ← file ← env ← CLI. |
+| `resolveConfig<T>(defaults, configFilePath?, envOverrides?, cliOverrides?)` | Merges config layers: defaults ← file ← env ← CLI (later layers win; objects merge deeply, arrays are replaced). It does not read the environment itself (the caller passes `envOverrides`) and does no `${VAR}` substitution. |
+| `AUTO_MODEL`, `isAutoModel(value)`, `normalizeModel(value)` | The `auto` model setting: unset, empty, `auto` and `default` (any case) all mean "let the provider choose". `normalizeModel` returns `undefined` for those and the trimmed name otherwise. |
 
 ### Events
 
-The `publish*` helpers are **legacy**.
+The `publish*` helpers and `extractUserText` are **legacy**. Providers on the run runtime use `corePartsText(parts)` (the text of a `CorePart` list), `RunObservability` and `createResponseStream` instead (see [Provider contract and run runtime](#provider-contract-and-run-runtime)).
 
 | Export | Description |
 |---|---|
 | `publishTask(bus, taskId, contextId)` | Registers a bare `Task` with the A2A result manager before any status events. Call once at the start of `execute()` when no prior task record exists. |
 | `publishStatus(bus, taskId, contextId, state, messageText?, final?)` | Publishes a `TaskStatusUpdateEvent`. |
-| `publishFinalArtifact(bus, taskId, contextId, text)` | Publishes a complete artifact (`lastChunk: true`). |
+| `publishFinalArtifact(bus, taskId, contextId, text, structuredData?)` | Publishes a complete artifact (`lastChunk: true`). |
 | `publishStreamingChunk(bus, taskId, contextId, artifactId, chunkText)` | Publishes an appending artifact chunk. |
-| `publishLastChunkMarker(bus, taskId, contextId, artifactId, fullText)` | Publishes the final streaming chunk. |
+| `publishLastChunkMarker(bus, taskId, contextId, artifactId, fullText, structuredData?)` | Publishes the final streaming chunk. |
 | `publishTraceArtifact(bus, taskId, contextId, traceKey, data)` | Publishes a structured `DataPart` trace artifact. |
 | `publishThoughtArtifact(bus, taskId, contextId, traceKey, text)` | Publishes a `TextPart` trace artifact. |
 
@@ -190,9 +220,11 @@ Pluggable transport layer for sideband observability events (MCP tool calls, age
 | `EventTransport` | Interface — implement `send(event)` for custom transports. |
 | `EventTransportFn` | Convenience type — a plain `async (event) => void` function. |
 | `AgentEvent` | Structured event with `eventId`, `eventType`, `agentId`, `traceId`, `data`. |
-| `EventType` | Union: `tool_call_start`, `tool_call_end`, `thinking`, `decision`, `agent_started`, `agent_finished`, `agent_error`, `context_window`, `rate_limit`, `background_tasks`. Only the types with a trace key (see `EVENT_TO_TRACE_KEY`) also appear as A2A sideband artifacts; `context_window` and `rate_limit` are observable on non-A2A transports only. |
+| `EventType` | Union: `tool_call_start`, `tool_call_end`, `thinking`, `decision`, `agent_started`, `agent_finished`, `agent_error`, `context_window`, `rate_limit`, `background_tasks`. Only the types with a trace artifact also appear on the A2A sideband: `tool_call_start` → `trace.mcp.start`, `tool_call_end` → `trace.mcp`, `thinking` → `trace.thinking`, `decision` → `trace.decision`, the three `agent_*` types → `trace.lifecycle`, `background_tasks` → `trace.background_tasks`. `context_window` and `rate_limit` are observable on non-A2A transports only. |
 | `TRACE_EXTENSION_URI` | Constant `"urn:x-a2a:trace:v1"` — declared in agent card capabilities and on trace artifacts. |
-| `EventsConfig` | Config interface — `enabled`, `transport` (`"a2a"`, `"http"` or `"both"`), `httpUrl`, `httpTimeout`, `httpHeaders`. |
+| `EventsConfig` | Config interface — `enabled`, `transport` (`"a2a"`, `"http"` or `"both"`), `httpUrl`, `httpTimeout` (default 10000 ms), `httpHeaders`. |
+| `resolveEventsConfig(cfg, env?)`, `substituteEnv(value, where, env?)` | Apply the `A2A_EVENTS_*` overrides and the `${VAR}` substitution described below. |
+| `sanitizePropagatedMetadata`, `MAX_PROPAGATED_KEYS`, `MAX_PROPAGATED_BYTES` | The bounds and redaction applied to `propagatedMetadata`. |
 
 #### Built-in transports
 
@@ -288,23 +320,28 @@ await emitter.emit("thinking", { content: "The data shows a spike in CPU usage..
 
 | Export | Description |
 |---|---|
-| `ProviderExecutor` | What a wrapper implements: `info`, `initialize`, `run`, `shutdown`, and optionally `steer`, `abort`, `abortOrphan`, `release`, `probeSession`. Core behaves by what is implemented. |
+| `ProviderExecutor` | What a wrapper implements: `info`, `initialize`, `run`, `shutdown`, and optionally `steer`, `abort`, `abortOrphan`, `reattach`, `release`, `probeSession`. Core behaves by what is implemented. |
 | `CoreRequest`, `CoreTaskRun` | The turn a provider is given, and the handle it reports on (progress, artifacts, `ask`, `bind`, completion). |
 | `RunRegistry` | The run runtime: cancel, queue / steer / interrupt, interactions, context bindings. `createProviderServer` builds it. |
 | `RunStore`, `InMemoryRunStore` | Where run records and context bindings live. Only the in-memory store ships; a persistent one is [#69](https://github.com/shashikanth-gs/a2a-wrapper/issues/69). |
 | `TaskStore`, `InMemoryTaskStore` | Where A2A tasks live: see [Task store](#task-store). |
 | `RunRegistryOptions.authorize` | One choke point for cancel, answer, steer and resume. Default allows all; the endpoints have no authentication ([#68](https://github.com/shashikanth-gs/a2a-wrapper/issues/68)). |
+| `RunObservability`, `createResponseStream` | Per-turn sideband events, usage accounting (`x-usage` metadata, `X_USAGE_KEY`) and the `response` artifact, on a `CoreTaskRun`. |
 | `createProviderTestServer` | Serve a provider through the real request handler, without HTTP, for tests. |
 
-The model is described in [the design doc](../../docs/design/core-data-model.md).
+A message sent to a task that is already running carries a `delivery` intent in its metadata (`urn:a2a-wrapper:delivery:v1`): `queue` (the default: the next turn of the same task), `steer` (the provider's `steer` handler folds it into the running turn; without a handler core queues it) or `interrupt` (the running turn is aborted and the message is the next turn; without an `abort` handler core queues it). Core answers with what it did (`inserted`, `queued`, `interrupted` or `rejected`) under `urn:a2a-wrapper:delivery-result:v1`.
+
+`run.ask(...)` is how a provider asks the caller something (a permission, a question, a form, an auth step). With the interaction policy `mode: "auto"` (the default) nobody is asked: the call answers `unavailable` unless an `autoAnswer` rule matches. With `mode: "ask"` the task goes to `input-required` (`auth-required` for auth) and the same `provider.run` continues when the reply arrives; an unanswered interaction expires after 10 minutes (auth: 30), and the task then fails (`onTimeout: "fail"`, the default) or goes on with a denial (`"deny"`).
+
+The model is described in [the design doc](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/design/core-data-model.md).
 
 ### Server
 
 | Export | Description |
 |---|---|
 | `buildAgentCard(config)` | Constructs the agent card (core's `AgentCard`) from `AgentCardConfig` + `ServerConfig`. |
-| `createProviderServer<T>(config, provider, options?)` | Serves a `ProviderExecutor` on an Express app with the standard A2A routes. Returns a `ProviderServerHandle`. |
-| `ProviderServerOptions` | Protocol version, signing, custom routes, `eventTransport`, `taskStore` (see [Task store](#task-store)), run runtime options (`registry`). |
+| `createProviderServer<T>(config, provider, options?)` | Serves a `ProviderExecutor` (or a function that builds one from the config) on an Express app with the standard A2A routes, calls `provider.initialize()` and starts listening. Returns a `ProviderServerHandle`. |
+| `ProviderServerOptions` | `protocolVersion`, `agentCardSigning`, `registerRoutes(app)`, `onListening`, `eventTransport`, `taskStore` (see [Task store](#task-store)), `wrapperName` / `wrapperVersion` (OpenTelemetry attributes), `sweepOnStart` (default `true`), run runtime options (`registry`: everything in `RunRegistryOptions` but `provider`). |
 | `ProviderServerHandle` | `app`, `server`, `provider`, `registry`, `eventTransport`, `shutdown()`. |
 | `createA2AServer`, `ServerOptions`, `ServerHandle` (**legacy**) | The same server for an SDK-typed `A2AExecutor`. |
 
@@ -396,7 +433,7 @@ Providers on the run runtime do not need this class: context bindings in the `Ru
 |---|---|
 | `createCli<T>(options)` (**legacy**) | Main entry point for wrapper CLIs. Handles arg parsing, config resolution, server creation, and graceful shutdown. |
 | `CliOptions<T>` (**legacy**) | Configuration for `createCli` — package name, version, defaults, usage, executor factory, arg definitions. |
-| `parseCommonArgs<T>(argv, extraArgDefs?)` | Parses common CLI flags (`--port`, `--hostname`, `--log-level`, etc.) into typed config overrides. |
+| `parseCommonArgs<T>(argv, extraArgDefs?)` | Parses the common CLI flags (`--agent-json` / `--config` / `-c`, `--port` / `-p`, `--hostname`, `--advertise-host`, `--agent-name`, `--agent-description`, `--stream-artifacts` / `--no-stream-artifacts`, `--log-level`, `--help`, `--version`) into typed config overrides. |
 | `CommonArgsResult<T>` | Result of `parseCommonArgs` — config path and partial overrides. |
 
 ### Memory Persistence
@@ -511,9 +548,9 @@ See the [`a2a-mcp-skillmap` GitHub repo](https://github.com/shashikanth-gs/a2a-m
 | `resolveBridgeConfigPath(workspaceDir)` | Compute `<workspace>/.a2a/subagents-bridge.json` (or a tmpdir fallback). |
 | `writeBridgeConfig(config, path)` | Write the bridge config with mode `0600`, creating intermediate directories. |
 | `probeSubAgents(agents, timeoutMs)` | Parallel reachability probes, never throws — one `ProbeResult` per agent. |
-| `buildSynthesizedMcpEntry(path)` | Produce the canonical, wrapper-agnostic `{ command, args }` MCP descriptor. |
+| `buildSynthesizedMcpEntry(path)` | Produce the canonical, wrapper-agnostic `{ key, command, args, env? }` MCP descriptor. |
 | `SubAgentsConfig` | Top-level config type — `{ agents: SubAgentConfig[]; options?: SubAgentsOptions }`. |
-| `SubAgentsOptions` | Bridge-wide options — `responseMode`, `probeTimeoutMs`, `syncBudgetMs` (sync budget passed to skillmap). |
+| `SubAgentsOptions` | Bridge-wide options — `responseMode` (`structured`, `compact`, `artifact` or `raw`), `probeTimeoutMs`, `syncBudgetMs` (sync budget passed to skillmap). |
 | `SubAgentConfig` | One sub-agent — `{ name, agentCardUrl, endpointUrlOverride?, auth? }`. |
 | `SubAgentAuthConfig` | Outbound auth — `none`, `bearer`, or `api_key` (with optional `headerName`). |
 | `SynthesizedMcpDescriptor` | The wrapper-agnostic descriptor each wrapper translates to its own MCP entry shape. |
@@ -573,11 +610,11 @@ if (config.subAgents?.agents?.length) {
 
 ### OpenTelemetry
 
-Optional distributed tracing for `a2a.task.execute` / `a2a.task.cancel`. Core peers on `@opentelemetry/api` only (optional); register a real SDK exporter in your host. See the monorepo [Observability guide](../../docs/observability.md).
+Optional distributed tracing (new in 3.0.0): one `a2a.task.execute` span per request and `a2a.task.cancel` per cancel. Core needs only the optional `@opentelemetry/api` peer to create spans; register a real SDK exporter in your host, or let the CLI bootstrap below do it. See the monorepo [Observability guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/observability.md).
 
 Usage tokens: call `applyUsageSummaryToActiveSpan(summary)` after `LlmUsageAccumulator.summary()`. When a backend OTel exporter is configured, core sets only `a2a.task.usage.*` on the task span (not `gen_ai.usage.*`) so Tempo SUMs do not double-count with vendor LLM spans.
 
-CLI bootstrap: with `otel.enabled` + `otel.exporter.endpoint`, `bootstrapOtelSdkFromConfig` (called by each wrapper CLI and by the legacy `createCli`) dynamically loads `@opentelemetry/sdk-node` + `@opentelemetry/exporter-trace-otlp-proto` (default `http/protobuf`; optional peers). Local Phoenix demo (no Docker): `examples/otel-stack`.
+CLI bootstrap: with `otel.enabled` + `otel.exporter.endpoint`, `bootstrapOtelSdkFromConfig` (called by each wrapper CLI and by the legacy `createCli`) dynamically loads `@opentelemetry/sdk-node` + `@opentelemetry/exporter-trace-otlp-proto` (default `http/protobuf`; `@opentelemetry/exporter-trace-otlp-http` when `otel.exporter.protocol` is `http/json`; optional peers). When they are not installed it warns once and continues without spans. Local Phoenix demo (no Docker): `examples/otel-stack`.
 
 <!-- snippet-prelude: declare const myDefaults: Required<import("@a2a-wrapper/core").BaseAgentConfig<{ apiUrl: string }>>; -->
 ```ts
@@ -595,15 +632,16 @@ The main entry point re-exports no `@a2a-js/sdk` type. They are in `@a2a-wrapper
 
 ### Prerequisites
 
-- Node.js ≥ 20
+- Node.js ≥ 20 (CI runs Node.js 20 and 22 on Linux)
 - npm
 
 ### Development
 
 ```bash
-# Install dependencies
+# Install dependencies (from the repository root: this is an npm workspace)
 npm install
 
+# The rest runs in packages/core
 # Build
 npm run build
 
@@ -622,7 +660,7 @@ npm run clean
 - TypeScript with `strict: true`
 - JSDoc on every exported symbol
 - Property-based tests (fast-check) alongside unit tests (vitest)
-- Follow [Keep a Changelog](https://keepachangelog.com/) for CHANGELOG.md
+- `CHANGELOG.md` is generated by [Changesets](https://github.com/changesets/changesets): add a changeset (`npx changeset` at the repository root) instead of editing it by hand. See [CONTRIBUTING.md](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/CONTRIBUTING.md)
 
 ## License
 

@@ -21,6 +21,7 @@ import {
   annotateSessionOnTaskSpan,
   corePartsText,
   createResponseStream,
+  promptTimeoutFailure,
   traceArtifact,
   turnArtifactId,
   type AbortOutcome,
@@ -234,7 +235,8 @@ export class AntigravityTurn {
         return;
       }
       if (this.timedOut && terminal.kind !== "completed") {
-        await this.failWith(obs, ensureStarted, `Prompt timeout after ${timeoutMs}ms`, "timeout");
+        const failure = promptTimeoutFailure(timeoutMs);
+        await this.failWith(obs, ensureStarted, failure.message, failure.code ?? "timeout");
         return;
       }
       await ensureStarted();
@@ -281,7 +283,7 @@ export class AntigravityTurn {
         return;
       }
       const message = sanitizeMessage(
-        this.timedOut ? `Prompt timeout after ${cfg.timeouts.prompt ?? 600_000}ms` : err instanceof Error ? err.message : String(err),
+        this.timedOut ? promptTimeoutFailure(cfg.timeouts.prompt ?? 600_000).message : err instanceof Error ? err.message : String(err),
       );
       log.error("Task execution failed", { taskId: req.taskId, error: message });
       // Gave up waiting for the halt: the session may still be generating.

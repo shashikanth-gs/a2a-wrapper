@@ -1,0 +1,118 @@
+# Working with a running task
+
+A coding task can run for minutes. This page is about what a client can do in the meantime: send another message, redirect the agent, stop it, or answer when it asks for permission.
+
+> Everything here except `tasks/cancel` arrived with `@a2a-wrapper/core` 3.0 and the wrapper majors built on it (a2a-copilot, a2a-opencode and a2a-codex 2.0; a2a-claude and a2a-antigravity 1.0). See [Upgrading](upgrading.md).
+
+## Send a message to a task that is still running
+
+Send a normal message with the `taskId` of the running task. The metadata key `urn:a2a-wrapper:delivery:v1` says what you want to happen:
+
+```json
+{
+  "jsonrpc": "2.0", "id": "7", "method": "message/send",
+  "params": { "message": {
+    "kind": "message", "messageId": "m7", "role": "user",
+    "taskId": "<id of the running task>",
+    "parts": [{ "kind": "text", "text": "Use the existing date helper instead of adding a library" }],
+    "metadata": { "urn:a2a-wrapper:delivery:v1": "steer" }
+  } }
+}
+```
+
+| Delivery | What it means |
+|---|---|
+| `queue` (default) | Wait. The message runs as the next turn of the same task, on the same backend session |
+| `steer` | Fold the message into the turn that is running now, if the backend can |
+| `interrupt` | Stop the running turn, then run this message next. The task itself goes on |
+
+The reply is a message that carries the outcome under `urn:a2a-wrapper:delivery-result:v1`: `inserted`, `queued` (with who holds it and its position), `interrupted` or `rejected`. Sending the same `messageId` twice has no second effect.
+
+```mermaid
+flowchart TD
+    m["Message for a running task"] --> d{"delivery"}
+    d -->|queue| q["Core queues it<br/>next turn of the same task"]
+    d -->|steer| s{"Backend can steer?"}
+    s -->|yes| ins["inserted into the running turn<br/>or held by the backend: queued"]
+    s -->|no| q2["Core queues it and says so<br/>reason: steer-unsupported"]
+    d -->|interrupt| i["Running turn is aborted<br/>message runs next"]
+```
+
+### What each backend does
+
+| | `queue` | `steer` | `interrupt` |
+|---|---|---|---|
+| a2a-copilot | Yes | Native (Copilot's immediate mode). Text only | Yes |
+| a2a-claude | Yes | Native (the SDK's streaming input). Text only | Yes |
+| a2a-opencode on OpenCode 2.x | Yes | Native (the server's inbox). Text only | Yes |
+| a2a-opencode on OpenCode 1.x | Yes | Falls back to `queue` | Yes |
+| a2a-codex | Yes | Falls back to `queue` | Yes, by ending the Codex process for that turn |
+| a2a-antigravity | Yes | Falls back to `queue` | Yes |
+
+A fallback is never silent. The result says `queued` with the reason `steer-unsupported`.
+
+Things that surprise people:
+
+- A natively steered message is answered `inserted` only when the backend confirms it within `timeouts.steerAck` (default 5 seconds). Otherwise the answer is `queued`, and the message may still be folded in later or run as its own turn.
+- After an `interrupt`, the order is: the interrupting message, then steered messages the backend was still holding, then messages that were already queued.
+- An `interrupt` with no content parks the task in `input-required` until you send something. It fails after 10 minutes.
+- When a task had more than one turn, `x-usage` can appear on a non-final `working` status. Read usage from the completed status.
+
+## Cancel
+
+`tasks/cancel` (v1.0: `CancelTask`) ends the task. The task is reported `canceled` first, exactly once, and the backend turn is then stopped in the background, so the reply does not wait for the backend. Queued messages and pending questions for that task are dropped. The conversation is kept: the next message on the same `contextId` continues the session.
+
+Before a2a-copilot 2.0 a cancel marked the task without stopping the Copilot turn, and before a2a-codex 2.0 a cancel could miss the running task.
+
+## Permission prompts and questions
+
+By default a wrapper is headless. Nobody is asked anything, and what the agent may do is decided by the backend's own settings (see the table in [Choose a provider](../getting-started/choose-a-provider.md#permissions)).
+
+a2a-copilot, a2a-claude and a2a-opencode can instead pass permission requests and the model's questions to the A2A client. **a2a-codex and a2a-antigravity cannot**; they have no `interactions` section.
+
+```json
+{
+  "interactions": {
+    "mode": "ask",
+    "timeoutMs": 600000,
+    "onTimeout": "fail",
+    "autoAnswer": [
+      { "match": { "risk": "low" }, "answer": { "kind": "allow_once" } }
+    ]
+  }
+}
+```
+
+Also `--interactions ask` or `INTERACTIONS_MODE=ask`. With a2a-claude, set `claude.permissionMode` to `"default"` as well, so that the CLI asks at all.
+
+```mermaid
+sequenceDiagram
+    participant C as A2A client
+    participant W as Wrapper
+    participant B as Backend
+
+    C->>W: message/stream "refactor the parser"
+    W->>B: prompt
+    B-->>W: wants to run a shell command
+    W-->>C: status: input-required ("Use Bash: npm test", options, reply code)
+    C->>W: message on the same task: "1 K7M2"
+    W-->>B: allowed, once
+    B-->>W: result
+    W-->>C: status: completed
+```
+
+- The task goes to `input-required`. The status message describes the request and lists the options with a short reply code.
+- **Reply with a new message on the same task.** As text, an approval needs the reply code (`1 K7M2`); `no` denies. A structured reply names the interaction: `{ "interactionId": "...", "optionId": "allow" }`.
+- **Only an explicit allow approves.** A timeout, a cancel, or a reply that cannot be understood denies.
+- One request is presented at a time; further ones wait in order.
+- `timeoutMs` defaults to 10 minutes. `onTimeout: "fail"` (default) ends the task, `"deny"` lets the run continue with the request denied.
+- `autoAnswer` rules answer without a person, first match wins. In `auto` mode with rules, whatever no rule answers is denied.
+- A restart loses pending requests, see [Restarts and persistence](restarts-and-persistence.md).
+
+The options differ per backend (Claude offers allow once and deny; OpenCode also offers always allow, which writes a rule into the project), and so do the `match` fields. Each wrapper's README has a "Permissions and questions" section with the exact shapes: [a2a-copilot](../../a2a-copilot/README.md#permissions-and-questions-interactions), [a2a-claude](../../a2a-claude/README.md#permissions-and-questions-interactions), [a2a-opencode](../../a2a-opencode/README.md#permissions-and-questions-interactions).
+
+Remember that the endpoint has no authentication: anyone who can reach the port can answer a prompt. See the [Security Guide](security.md).
+
+## How this page was checked
+
+The behaviour here is taken from the source and from the wrappers' recorded-scenario tests. Delivery modes and permission prompts were not exercised against a live backend while writing this page.

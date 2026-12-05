@@ -9,10 +9,13 @@
  * MCP registration API in the SDK. See buildMcpConfig() in mcp-adapter.ts.
  */
 
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { Codex } from "@openai/codex-sdk";
 import { mergeCodexOtelOverrides } from "@a2a-wrapper/core";
 import type { AgentConfig } from "../config/types.js";
 import { buildMcpConfig } from "./mcp-adapter.js";
+import { codexHome } from "./thread-store.js";
 
 // ─── Narrow Interfaces (for testability) ────────────────────────────────────
 
@@ -71,13 +74,11 @@ export interface ThreadItemLike {
 // ─── Real Factory ────────────────────────────────────────────────────────────
 
 /**
- * Create a real Codex client from the resolved agent configuration.
- * Constructs exactly one client per executor instance.
- *
- * OPENAI_API_KEY is read from the environment by the SDK automatically.
- * Do not pass it through config.json.
+ * The `CodexOptions.config` object (passed to the Codex CLI as `--config key=value` overrides): the user's
+ * `codex.configOverrides`, the OTel overrides, `codex.developerInstructions` as Codex's `developer_instructions`, and the MCP
+ * servers. A key the user set in `configOverrides` wins over the dedicated config key of the same meaning.
  */
-export function createCodexClient(config: Required<AgentConfig>): CodexClientLike {
+export function buildCodexSdkConfig(config: Required<AgentConfig>): Record<string, unknown> {
   const codexCfg = config.codex;
   const mcpServers = buildMcpConfig(config.mcp ?? {});
 
@@ -86,11 +87,53 @@ export function createCodexClient(config: Required<AgentConfig>): CodexClientLik
     ...(mergeCodexOtelOverrides(config.otel, codexCfg.configOverrides) ?? {}),
   };
 
+  // Codex rejects a blank value ("developer_instructions cannot be blank"), so only a non-blank one is passed.
+  const instructions = codexCfg.developerInstructions?.trim();
+  if (instructions && sdkConfig.developer_instructions === undefined) {
+    sdkConfig.developer_instructions = instructions;
+  }
+
   if (Object.keys(mcpServers).length > 0) {
     sdkConfig.mcp_servers = mcpServers;
   }
+  return sdkConfig;
+}
+
+/**
+ * The key to hand the SDK when Codex has no credentials of its own.
+ *
+ * The Codex CLI does not read `OPENAI_API_KEY` when it runs a turn, only
+ * `CODEX_API_KEY` or a saved login. A saved login wins, so a ChatGPT
+ * subscription is never switched to API billing by a key that happens to be set.
+ */
+export function fallbackApiKey(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const key = env.OPENAI_API_KEY?.trim();
+  if (!key || env.CODEX_API_KEY?.trim()) return undefined;
+  const home = codexHome(env);
+  if (existsSync(join(home, "auth.json"))) return undefined;
+  try {
+    const toml = readFileSync(join(home, "config.toml"), "utf8");
+    // The login may be in the OS credential store, which cannot be checked from here.
+    if (/^[ 	]*cli_auth_credentials_store[ 	]*=[ 	]*["'](keyring|auto)["']/m.test(toml)) return undefined;
+  } catch {
+    // No config.toml: Codex keeps its login in auth.json.
+  }
+  return key;
+}
+
+/**
+ * Create a real Codex client from the resolved agent configuration.
+ * Constructs exactly one client per executor instance.
+ *
+ * Keys come from the environment (see `fallbackApiKey`), never from config.json.
+ */
+export function createCodexClient(config: Required<AgentConfig>): CodexClientLike {
+  const codexCfg = config.codex;
+  const sdkConfig = buildCodexSdkConfig(config);
+  const apiKey = fallbackApiKey();
 
   return new Codex({
+    ...(apiKey ? { apiKey } : {}),
     ...(codexCfg.baseUrl ? { baseUrl: codexCfg.baseUrl } : {}),
     ...(codexCfg.codexPathOverride ? { codexPathOverride: codexCfg.codexPathOverride } : {}),
     config: Object.keys(sdkConfig).length > 0 ? sdkConfig as any : undefined,

@@ -2,371 +2,203 @@
 
 # a2a-wrapper
 
+**Run GitHub Copilot, Claude, OpenCode, Codex or Antigravity as a server that any other agent can call.**
+
+One command or one JSON file per agent. A standard [A2A](https://a2a-protocol.org) endpoint comes out.
+
 [![CI](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml/badge.svg)](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml)
-[![Publish](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/publish.yml/badge.svg)](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/publish.yml)
 [![Total Downloads](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/shashikanth-gs/a2a-wrapper/badges/.github/badges/downloads.json)](https://github.com/shashikanth-gs/a2a-wrapper/blob/badges/.github/badges/downloads-detail.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node.js >=20](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](https://nodejs.org)
 [![GitHub Stars](https://img.shields.io/github/stars/shashikanth-gs/a2a-wrapper?style=social)](https://github.com/shashikanth-gs/a2a-wrapper)
-[![Follow on GitHub](https://img.shields.io/github/followers/shashikanth-gs?style=social)](https://github.com/shashikanth-gs)
 
-<img src="docs/assets/hero.svg" alt="a2a-wrapper: Claude, OpenAI Codex, GitHub Copilot, OpenCode, and Google Antigravity each wrapped into a standalone a2a-* server on shared @a2a-wrapper/core, exposed to any A2A orchestrator over one protocol" width="100%">
+[Quick start](#quick-start) · [Pick a provider](#pick-a-provider) · [How it works](#how-it-works) · [Docs](docs/README.md) · [Examples](#examples) · [Website](https://a2a-wrapper.allsrc.dev)
 
-**Turn Claude, OpenAI Codex, GitHub Copilot, OpenCode and Google Antigravity into A2A agents that can discover, delegate to, and work with each other.**
-
-A monorepo of [A2A protocol](https://a2a-protocol.org) wrappers that turn production AI backends into standalone, interoperable agents. Drop a JSON config file in, get a fully spec-compliant A2A server out.
-
-[Website](https://a2a-wrapper.allsrc.dev) · [Quick Start](#quick-start) · [Copilot Example](examples/copilot-quickstart/) · [Crew Demo](examples/software-engineering-crew/) · [Security Guide](docs/security.md)
-
-> **Speaks A2A v1.0 natively, backward compatible with v0.3.x clients.** Every wrapper here negotiates protocol version per request — v1.0-aware orchestrators get the native wire format, and anything still on v0.3.x keeps working with zero config changes. See [Protocol Versions](packages/core/README.md#protocol-versions) for how it works.
-
-*If you find this project useful or are using it to build your own agent wrappers, please consider giving it a star! ⭐️*
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
+  <img src="docs/assets/hero-light.svg" alt="Any A2A client (your orchestrator, another agent, or curl) speaks the A2A protocol to five wrapper servers built on @a2a-wrapper/core: a2a-copilot, a2a-claude, a2a-opencode, a2a-codex and a2a-antigravity. Each wrapper drives its own coding agent backend." width="100%">
+</picture>
 
 </div>
 
-> **The pattern:** MCP is the vertical rail — how agents access tools. A2A is the horizontal rail — how agents talk to each other. This repo adds the horizontal rail to multiple AI backends.
+## The problem
 
-## Why this exists
+Coding agents are good at working in a repository, but each one is a CLI or an SDK with its own API. If you want an orchestrator to hand work to one of them, or two of them to work on the same task, you end up writing glue for each: start it, stream its output, track a long job, cancel it, keep a conversation going across calls.
 
-Coding agents like Claude, Codex and Copilot are powerful but isolated. You can't cleanly hand a task from one to another, track long-running work, or compose them into a team without writing custom glue for each.
+`a2a-wrapper` is that glue, written once. Each wrapper is a small server that drives one coding agent and speaks A2A on the outside, so a client that can talk to one of them can talk to all of them.
 
-`a2a-wrapper` puts each of them behind the same open protocol. You get discovery (agent cards), a task lifecycle, streaming, multi-turn sessions and sub-agent delegation without writing protocol code, and any A2A client can talk to any wrapper.
+**What every wrapper gives you**
 
-**See it working, in two steps:**
+- **Discovery.** An agent card at `/.well-known/agent-card.json` that says what the agent is and how to reach it.
+- **Tasks.** Send a message, get back a task with a state (`working`, `completed`, `failed`, `canceled`) and the answer as an artifact.
+- **Streaming.** The same call over SSE, with progress while the agent works.
+- **Conversations.** Messages with the same `contextId` continue the same backend session.
+- **Cancel that reaches the backend.** `tasks/cancel` stops the running turn, it does not only mark the task.
+- **Tools and delegation.** MCP servers from the config file, and other A2A agents as tools ([sub-agents](docs/guides/sub-agents.md)).
+- **Usage.** Token counts on every finished task, and cost where the backend reports one.
 
-1. **Simple:** [Copilot Quickstart](examples/copilot-quickstart/). One config file turns GitHub Copilot into an A2A server; discover it and talk to it.
+### A2A in three sentences
 
-   <img src="docs/assets/copilot-quickstart.gif" alt="Recording: start a2a-copilot, discover it via its agent card, and ask it a question" width="760">
+[A2A](https://a2a-protocol.org) (Agent2Agent) is an open protocol for one agent calling another over HTTP. An agent publishes an *agent card*; a client sends it a *message* and gets back a *task* that it can stream, poll or cancel. MCP connects an agent to its tools, A2A connects agents to each other. More in [What is A2A](docs/getting-started/what-is-a2a.md).
 
-2. **Extended:** [Software Engineering Crew](examples/software-engineering-crew/). Claude implements a feature and Codex writes the tests, coordinated over A2A. It has a `--mock` mode that needs no API keys.
+## Quick start
 
-   <img src="docs/assets/crew-demo.gif" alt="Recording: a planner delegates a feature to an implementer agent, then a tester agent (mock agents)" width="760">
+You need Node 20 or later and a GitHub account with Copilot access. Commands are for bash or zsh (on Windows, Git Bash or WSL).
 
-## When to use this
+**1. Start the agent**
 
-| You want to… | Use |
-|---|---|
-| Expose Claude, Codex, Copilot, OpenCode or Antigravity as an A2A server with just a config file | **a2a-wrapper** |
-| Build a fully custom agent from scratch | The official [A2A SDKs](https://a2a-protocol.org) |
-| Adapt Python agent frameworks or plain functions to A2A | A Python adapter library; this repo is Node/TypeScript |
-
-These are complementary: an orchestrator built with any A2A SDK can call the wrappers here.
-
-## Packages
-
-| Package | Stable | Canary | Description |
-|---|---|---|---|
-| [`@a2a-wrapper/core`](packages/core/) | [![npm](https://img.shields.io/npm/v/@a2a-wrapper/core.svg)](https://www.npmjs.com/package/@a2a-wrapper/core) | [![canary](https://img.shields.io/npm/v/@a2a-wrapper/core/canary.svg?label=canary&color=orange)](https://www.npmjs.com/package/@a2a-wrapper/core/v/canary) | Shared infrastructure: the A2A protocol and server, run runtime, provider contract, config loading, logging, events |
-| [`a2a-copilot`](a2a-copilot/) | [![npm](https://img.shields.io/npm/v/a2a-copilot.svg)](https://www.npmjs.com/package/a2a-copilot) | [![canary](https://img.shields.io/npm/v/a2a-copilot/canary.svg?label=canary&color=orange)](https://www.npmjs.com/package/a2a-copilot/v/canary) | A2A wrapper for GitHub Copilot SDK. Supports **Bring Your Own Model (BYOK)** — Ollama, OpenAI, Anthropic, Azure, vLLM, or any OpenAI-compatible endpoint |
-| [`a2a-opencode`](a2a-opencode/) | [![npm](https://img.shields.io/npm/v/a2a-opencode.svg)](https://www.npmjs.com/package/a2a-opencode) | [![canary](https://img.shields.io/npm/v/a2a-opencode/canary.svg?label=canary&color=orange)](https://www.npmjs.com/package/a2a-opencode/v/canary) | A2A wrapper for OpenCode — multi-provider out of the box (Anthropic, OpenAI, GitHub Copilot, and more) |
-| [`a2a-claude`](a2a-claude/) | [![npm](https://img.shields.io/npm/v/a2a-claude.svg)](https://www.npmjs.com/package/a2a-claude) | [![canary](https://img.shields.io/npm/v/a2a-claude/canary.svg?label=canary&color=orange)](https://www.npmjs.com/package/a2a-claude/v/canary) | A2A wrapper for Claude — fully spec-compliant agent powered by the official `@anthropic-ai/claude-agent-sdk` |
-| [`a2a-codex`](a2a-codex/) | [![npm](https://img.shields.io/npm/v/a2a-codex.svg)](https://www.npmjs.com/package/a2a-codex) | [![canary](https://img.shields.io/npm/v/a2a-codex/canary.svg?label=canary&color=orange)](https://www.npmjs.com/package/a2a-codex/v/canary) | A2A wrapper for OpenAI Codex SDK — repository-scoped software engineering agent with sandboxing, MCP, and multi-agent delegation |
-| [`a2a-antigravity`](a2a-antigravity/) | [![npm](https://img.shields.io/npm/v/a2a-antigravity.svg)](https://www.npmjs.com/package/a2a-antigravity) | [![canary](https://img.shields.io/npm/v/a2a-antigravity/canary.svg?label=canary&color=orange)](https://www.npmjs.com/package/a2a-antigravity/v/canary) | A2A wrapper for Google Antigravity SDK — Node/TypeScript public server with a managed Python SDK subprocess, Gemini auth, policies, MCP, and sideband traces |
-
-Both badges are live — **Stable** reflects the latest approved release (`npm install <package>`), **Canary** reflects the most recent successful merge to `main` (`npm install <package>@canary`). See [Release Process](CONTRIBUTING.md#release-process) for how the pipeline works.
-
-### Feature Comparison
-
-All five wrappers share the same core: A2A v1.0 native + v0.3.x backward-compatible protocol support, sub-agent delegation, MCP tool integration, and JSON config with env/CLI overrides. Where they differ:
-
-| | Provider flexibility | Streaming | Sandboxing / Docker |
-|---|---|---|---|
-| **a2a-copilot** | BYOK — Ollama, OpenAI, Anthropic, Azure, vLLM, any OpenAI-compatible endpoint | SSE | Docker-ready |
-| **a2a-opencode** | Multi-provider native — Anthropic, OpenAI, GitHub Copilot, and more, switch in one config line | SSE with auto-reconnect + polling fallback | Docker-ready |
-| **a2a-claude** | Claude models via `@anthropic-ai/claude-agent-sdk` | Streaming | Docker-ready; permission-mode guardrails (headless-safe by default) |
-| **a2a-codex** | OpenAI Codex models via `@openai/codex-sdk` | Streaming | Docker-ready; `read-only` / `workspace-write` / `danger-full-access` sandbox modes |
-| **a2a-antigravity** | Gemini models via the Google Antigravity Python SDK | SSE-compatible | Node/Python bridge — no published Docker image yet |
-
-## Backend Flexibility
-
-Several wrappers are provider-flexible — you are not locked into a single vendor:
-
-- **`a2a-opencode`** is multi-provider out of the box. OpenCode natively routes to Anthropic, OpenAI, GitHub Copilot, local models, and more — switch provider with one line in `config.json`. It supports both the OpenCode 1.x and 2.x server APIs and detects which one it is talking to.
-- **`a2a-copilot`** supports custom providers via GitHub Copilot's BYOK ("Bring Your Own Key") capability. Point it at a local Ollama instance, OpenAI, Anthropic, Azure OpenAI, Azure AI Foundry, vLLM, or any OpenAI-compatible endpoint using the `copilot.provider` config block. See the [a2a-copilot BYOK section](a2a-copilot/README.md#bring-your-own-model-byok) for setup and model requirements.
-- **`a2a-antigravity`** exposes Google Antigravity through A2A while keeping the public package Node-based. It creates a managed Python environment for `google-antigravity` via `a2a-antigravity setup`, then uses Gemini API key or Vertex/ADC auth.
-
-> **Note on local models (a2a-copilot):** the agentic loop requires the model to support **native tool calling**. Some small/older local models emit tool calls as plain text and won't work. Use a tool-capable model (e.g. `qwen3.6`, `llama3.3`). Full details in the [BYOK section](a2a-copilot/README.md#bring-your-own-model-byok).
-
-## Architecture
-
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                          @a2a-wrapper/core                             │
-│      A2A server · Run runtime · Provider contract · Config · Events    │
-│      Logger · Telemetry · Sub-Agents · Memory                          │
-└──────────────────────────────┬─────────────────────────────────────────┘
-                               │
-                               ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│ Wrapper packages                                                       │
-│  • a2a-copilot      → GitHub Copilot SDK                               │
-│  • a2a-opencode     → OpenCode Server                                  │
-│  • a2a-claude       → Claude Agent SDK                                  │
-│  • a2a-codex        → OpenAI Codex SDK                                 │
-│  • a2a-antigravity  → Google Antigravity SDK via Python bridge         │
-└────────────────────────────────────────────────────────────────────────┘
+```bash
+gh auth login          # or: export GITHUB_TOKEN=...
+npx a2a-copilot --hostname 127.0.0.1 --model auto
 ```
 
-Each wrapper implements core's `ProviderExecutor` interface and a thin config/CLI layer; only core knows the A2A protocol and its SDK. Everything else — A2A protocol compliance, Express server wiring, agent card building, session TTL management — comes from `@a2a-wrapper/core`.
+**2. Ask it something**, from a second terminal:
 
-## What survives a restart
+```bash
+curl -s http://localhost:3000/.well-known/agent-card.json
 
-- Core ships only an in-memory `RunStore` (the record of which backend session belongs to which `contextId`). No wrapper CLI
-  offers a persistent one, so **when run from the CLI nothing resumes after a restart**: the next message on a `contextId`
-  starts a new backend session. The one exception is `a2a-antigravity` with `antigravity.saveDir` and a fixed
-  `antigravity.conversationId` naming a conversation that **already exists** there: it is resumed, also from the CLI. An id
-  that does not exist makes every message fail; see the [a2a-antigravity README](a2a-antigravity/README.md#what-survives-a-restart).
-- Resume works only when you embed a wrapper and pass your own persistent `runStore`:
-  `createA2AServer(config, { runStore })`. `a2a-antigravity` also needs `antigravity.saveDir`. Each wrapper's README shows
-  the details.
-- The A2A task store (task status, history and artifacts: what `tasks/get` and `tasks/list` read) is in memory too, unless
-  you embed a wrapper and pass your own `taskStore` (core's `TaskStore` interface): `createA2AServer(config, { runStore,
-  taskStore })`. Task history then survives a restart. Pass both stores. With a persistent `taskStore` alone, a task the
-  restart interrupted is only marked failed when a client next asks for it, and its backend run is not stopped. The CLI
-  cannot configure either. One server process per task store. See the [core README](packages/core/README.md#task-store).
-- In-flight tasks do not survive a restart either way: core marks them failed (at start-up with both stores).
-- A built-in persistent store is tracked in [#69](https://github.com/shashikanth-gs/a2a-wrapper/issues/69).
+curl -s -X POST http://localhost:3000/a2a/jsonrpc -H 'content-type: application/json' -d '{
+  "jsonrpc": "2.0", "id": "1", "method": "message/send",
+  "params": { "message": { "kind": "message", "messageId": "m1", "role": "user",
+    "parts": [{ "kind": "text", "text": "What does Array.prototype.flatMap do?" }] } }
+}'
+```
 
-## Calling Other A2A Agents (Sub-Agents)
-
-Any parent agent can delegate to other A2A agents by declaring them under `subAgents` in its `config.json`. The wrapper spawns [`a2a-mcp-skillmap`](https://www.npmjs.com/package/a2a-mcp-skillmap) as a stdio MCP server and registers it under the reserved `a2a-subagents` key. Each remote skill becomes a callable MCP tool — the LLM dispatches to them like any other tool.
-
-> **Bridge:** [`a2a-mcp-skillmap`](https://github.com/shashikanth-gs/a2a-mcp-skillmap) — the open-source bridge that fetches A2A agent cards, projects each skill as an MCP tool, and serves them over stdio or HTTP. See that repo for the full bridge documentation, config schema reference, response modes, session continuity, and OpenTelemetry integration.
+The reply is a task. The answer is the artifact named `response`:
 
 ```json
 {
-  "subAgents": {
-    "agents": [
-      {
-        "name": "coding",
-        "agentCardUrl": "https://coding.example.com/.well-known/agent-card.json",
-        "auth": { "mode": "bearer", "token": "${CODING_AGENT_TOKEN}" }
-      },
-      {
-        "name": "research",
-        "agentCardUrl": "https://research.example.com/",
-        "endpointUrlOverride": "https://research.internal.local/.well-known/agent-card.json"
-      }
-    ],
-    "options": {
-      "responseMode": "artifact",
-      "probeTimeoutMs": 5000,
-      "syncBudgetMs": 30000
-    }
+  "result": {
+    "kind": "task",
+    "status": { "state": "completed" },
+    "artifacts": [
+      { "name": "response", "parts": [{ "kind": "text", "text": "flatMap maps each element, then ..." }] }
+    ]
   }
 }
 ```
 
-The LLM sees `coding__<skillId>` and `research__<skillId>` tools. When `subAgents` is absent the parent starts normally with no side effects.
+That is the whole integration. Any A2A SDK, inspector or orchestrator can now use this agent.
 
-**Try it:** [`examples/a2a-subagents-scenario/`](examples/a2a-subagents-scenario/) — a self-contained runnable example with two fake sub-agents, a parent config, and a 26-assertion end-to-end test. No API keys required.
+**3. Make it yours** with a config file (name, skills, system prompt, MCP servers), then run `npx a2a-copilot --config ./config.json`:
 
-```bash
-# First time (or after changing packages/core): build @a2a-wrapper/core.
-# Its dist/ output is git-ignored and is NOT produced by `npm install`.
-npx turbo run build
-
-cd examples/a2a-subagents-scenario
-./start-all.sh
-```
-
-## Quick Start
-
-**60 seconds, no clone needed.** Turn GitHub Copilot into an A2A server (needs a GitHub account with Copilot access):
-
-```bash
-npm install -g a2a-copilot
-gh auth login        # or: export GITHUB_TOKEN=...
-
-cat > config.json <<'JSON'
+```json
 {
   "agentCard": {
-    "name": "Copilot Agent",
-    "description": "GitHub Copilot as an A2A agent",
-    "version": "1.0.0",
-    "protocolVersion": "0.3.0",
-    "streaming": true,
-    "defaultInputModes": ["text"],
-    "defaultOutputModes": ["text"],
+    "name": "Repo Helper",
+    "description": "Answers questions about this repository",
     "skills": [{ "id": "assistant", "name": "Coding Assistant", "description": "Answer coding questions", "tags": ["code"] }]
   },
   "server": { "port": 3000, "hostname": "127.0.0.1" },
   "copilot": { "model": "auto", "systemPrompt": "You are a concise coding assistant.", "systemPromptMode": "replace" }
 }
-JSON
-
-a2a-copilot --config ./config.json
 ```
 
-Then, from another terminal, discover and talk to it like any A2A client would:
+> [!WARNING]
+> A wrapper has **no built-in authentication**, and its default bind address is `0.0.0.0`. The agent behind it can read and change files and may run commands. Keep it on `127.0.0.1` as above, and read the [Security Guide](docs/guides/security.md) before you put one on a network.
+
+**No Copilot subscription?** Use another provider from the table below, point `a2a-copilot` at [your own model](a2a-copilot/README.md#bring-your-own-model-byok) (Ollama, OpenAI, Azure, Anthropic), or try the flow with no account at all:
 
 ```bash
-curl http://localhost:3000/.well-known/agent-card.json
-curl -X POST http://localhost:3000/a2a/jsonrpc -H 'content-type: application/json' -d '{
-  "jsonrpc": "2.0", "id": "1", "method": "message/send",
-  "params": { "message": { "kind": "message", "messageId": "m1", "role": "user",
-    "parts": [{ "kind": "text", "text": "What does Array.prototype.flatMap do?" }] },
-    "configuration": { "blocking": true } }
-}'
+git clone https://github.com/shashikanth-gs/a2a-wrapper.git && cd a2a-wrapper
+node examples/software-engineering-crew/planner.mjs --mock "Add a slugify(text) helper"
 ```
 
-The full walkthrough, with a recording, is in [`examples/copilot-quickstart`](examples/copilot-quickstart/). Claude, Codex, OpenCode and Antigravity work the same way with their own package and config block. When you're ready for more than one agent, try the [Software Engineering Crew](examples/software-engineering-crew/).
+The step by step version, for every provider, is in the [Quickstart](docs/getting-started/quickstart.md).
 
-> **Security:** the endpoint has no built-in authentication and agents can act on your machine. The config above binds to `127.0.0.1`. Read the [Security Guide](docs/security.md) before exposing it on a network.
+## Pick a provider
 
-### From source (all wrappers)
+All five do the same on the outside: streaming, multi-turn conversations by `contextId`, cancel, token usage per task, MCP servers, and other A2A agents as tools. They differ in what the backend can do.
 
-```bash
-# Clone the monorepo
-git clone https://github.com/shashikanth-gs/a2a-wrapper.git
-cd a2a-wrapper
+| | [a2a-copilot](a2a-copilot/) | [a2a-claude](a2a-claude/) | [a2a-opencode](a2a-opencode/) | [a2a-codex](a2a-codex/) | [a2a-antigravity](a2a-antigravity/) |
+|---|---|---|---|---|---|
+| **Drives** | GitHub Copilot SDK | Claude Agent SDK | An OpenCode server you run | OpenAI Codex SDK | Google Antigravity SDK (Python) |
+| **Models** | Copilot's, or your own endpoint | Claude | Any provider OpenCode has | Your Codex models | Gemini |
+| **You need** | Copilot access or a BYOK endpoint | `ANTHROPIC_API_KEY` | `opencode serve` | `codex login` | `GEMINI_API_KEY`, Python 3.10+ |
+| **Port** | 3000 | 3030 | 3000 | 3020 | 3040 |
+| Steer a running task | Yes | Yes | On OpenCode 2.x | No, queued | No, queued |
+| Can ask the client for permission | Yes | Yes | Yes | **No** | **No** |
+| If nobody is asked | Approves all | `permissionMode` decides | Allows all | Sandbox decides | Policy rules decide |
+| Cost per task | If reported | Yes | If reported | No | No |
+| JSON-schema output | No | Yes | No | No | Unverified |
+| Dockerfile (untested) | Yes | Yes | Yes | Yes | No |
+| Latest on npm | [![npm](https://img.shields.io/npm/v/a2a-copilot.svg?label=)](https://www.npmjs.com/package/a2a-copilot) | [![npm](https://img.shields.io/npm/v/a2a-claude.svg?label=)](https://www.npmjs.com/package/a2a-claude) | [![npm](https://img.shields.io/npm/v/a2a-opencode.svg?label=)](https://www.npmjs.com/package/a2a-opencode) | [![npm](https://img.shields.io/npm/v/a2a-codex.svg?label=)](https://www.npmjs.com/package/a2a-codex) | [![npm](https://img.shields.io/npm/v/a2a-antigravity.svg?label=)](https://www.npmjs.com/package/a2a-antigravity) |
 
-# Install all dependencies
-npm install
+Two gaps to know before you choose: **Codex and Antigravity cannot ask anyone for permission.** With Codex the sandbox mode is the guardrail, with Antigravity the policy rules are. Details, limits and what was tested for each provider are in [Choose a provider](docs/getting-started/choose-a-provider.md).
 
-# Build all packages so @a2a-wrapper/core is compiled to dist/
-# (dist/ is git-ignored and is NOT produced by `npm install`)
-npx turbo run build
+## How it works
 
-# Run a specific wrapper
-cd a2a-copilot
-npm run dev -- --config agents/example/config.json
-
-# Or
-cd a2a-opencode
-npm run dev -- --config agents/example/config.json
-
-# Or
-export ANTHROPIC_API_KEY=sk-... WORKSPACE_DIR=/path/to/repo
-cd a2a-claude
-npm run dev -- --config agents/example/config.json
-
-# Or
-export OPENAI_API_KEY=sk-... WORKSPACE_DIR=/path/to/repo
-cd a2a-codex
-npm run dev -- --config agents/example/config.json
-
-# Or
-export GEMINI_API_KEY=... WORKSPACE_DIR=/path/to/repo
-cd a2a-antigravity
-npm run dev -- setup
-npm run dev -- --config agents/example/config.json
+```mermaid
+flowchart LR
+    client["A2A client"]
+    subgraph wrapper["One wrapper process, for example a2a-claude"]
+        direction LR
+        core["<b>@a2a-wrapper/core</b><br/>protocol, tasks,<br/>sessions, cancel"]
+        provider["<b>Provider</b><br/>maps one<br/>backend SDK"]
+        core <-->|"run, steer, abort"| provider
+    end
+    backend["Coding agent<br/>and its MCP tools"]
+    client <-->|"A2A"| core
+    provider <--> backend
 ```
 
-## Development
+`@a2a-wrapper/core` owns everything that is A2A: the agent card, the task state machine, streaming, cancel ordering, queueing and the session bound to each `contextId`. A wrapper only implements a small provider interface that drives its backend, and contains no protocol code. That is why the five wrappers behave the same way, and why adding a sixth is mostly a matter of mapping one SDK.
 
-This monorepo uses [npm workspaces](https://docs.npmjs.com/cli/using-npm/workspaces), [Turborepo](https://turbo.build/) for task orchestration, and [Changesets](https://github.com/changesets/changesets) for versioning.
+The server speaks A2A v1.0 and v0.3 on the same port and picks one per request from the `A2A-Version` header, so older clients keep working. More in [Architecture](docs/concepts/architecture.md).
 
-```bash
-# Install dependencies for all packages
-npm install
+## Examples
 
-# Build all packages (core builds first, then wrappers in parallel)
-npx turbo run build
+| Example | What it shows | Needs |
+|---|---|---|
+| [Copilot quickstart](examples/copilot-quickstart/) | One config file turns Copilot into an A2A server | Copilot access |
+| [Software engineering crew](examples/software-engineering-crew/) | A planner hands a feature to Claude, then the result to Codex for tests | Nothing in `--mock` mode; API keys for the real run |
+| [Sub-agents scenario](examples/a2a-subagents-scenario/) | A parent agent calls two other A2A agents as tools | Nothing (fake sub-agents) |
+| [Mock Ollama](examples/mock-ollama/) | A fake LLM, so real `a2a-copilot` and `a2a-claude` turns run with no account | Nothing |
+| [OTel stack](examples/otel-stack/) | Traces from a wrapper in Arize Phoenix | Python for Phoenix |
 
-# Run tests across all packages
-npx turbo run test
+<img src="docs/assets/crew-demo.gif" alt="Recording of the crew example in mock mode: a planner delegates a feature to an implementer agent, then to a tester agent" width="760">
 
-# Type-check all packages
-npx turbo run typecheck
+## What is tested
 
-# Clean build artifacts
-npx turbo run clean
-```
+CI runs the unit and golden tests on Linux with Node 20 and 22. Live runs against real backends have so far been on Windows. Real backends on macOS and Linux, and the Docker images, are untested. If you try them, an [issue](https://github.com/shashikanth-gs/a2a-wrapper/issues) with the result helps either way.
 
-Turborepo caches build outputs — unchanged packages are skipped on subsequent runs.
+Upgrading from an earlier major version? The breaking changes, per package, are in [Upgrading](docs/guides/upgrading.md).
 
-### Working on a Specific Package
+## Documentation
 
-You can scope Turborepo to a single package with `--filter`:
+| If you want to | Read |
+|---|---|
+| Get a first agent answering | [Quickstart](docs/getting-started/quickstart.md) |
+| Understand the protocol and the wire format | [What is A2A](docs/getting-started/what-is-a2a.md) |
+| Decide which wrapper to use | [Choose a provider](docs/getting-started/choose-a-provider.md) |
+| Let one agent call others | [Sub-agents](docs/guides/sub-agents.md) |
+| Steer, interrupt or answer a running task | [Working with a running task](docs/guides/running-tasks.md) |
+| Know what a restart loses | [Restarts and persistence](docs/guides/restarts-and-persistence.md) |
+| Expose an agent safely | [Security Guide](docs/guides/security.md) |
+| Collect traces | [Observability](docs/guides/observability.md) |
+| Look up a config key, flag or endpoint | [Configuration reference](docs/reference/configuration.md), then the wrapper's own README |
+| Upgrade from an earlier major | [Upgrading](docs/guides/upgrading.md) |
+| Build on the shared library | [`@a2a-wrapper/core`](packages/core/) |
+| Add a wrapper or change the code | [CONTRIBUTING](CONTRIBUTING.md) (including [adding a wrapper](CONTRIBUTING.md#adding-a-new-wrapper)), [design notes](docs/design/) |
 
-```bash
-# Build only core
-npx turbo run build --filter=@a2a-wrapper/core
+Everything is indexed in [docs/](docs/README.md).
 
-# Test only a2a-copilot
-npx turbo run test --filter=a2a-copilot
+## When to use something else
 
-# Build a2a-opencode and its dependencies
-npx turbo run build --filter=a2a-opencode...
+| You want to | Use |
+|---|---|
+| Expose one of these five coding agents over A2A with a config file | **a2a-wrapper** |
+| Build your own agent from scratch | The official [A2A SDKs](https://a2a-protocol.org) |
+| Put a Python agent framework or a plain function behind A2A | A Python A2A adapter; this repository is Node and TypeScript |
 
-# Test only a2a-antigravity
-npx turbo run test --filter=a2a-antigravity
-```
-
-### Changesets Workflow
-
-Every PR that changes package behavior should include a changeset:
-
-```bash
-# Create a new changeset (interactive prompt)
-npx changeset
-```
-
-The CLI will ask which packages were affected, the semver bump type (patch / minor / major), and a summary. Commit the generated file with your PR.
-
-Every merge to `main` (with or without a changeset) publishes affected packages under the `canary` npm tag automatically — see [Release Channels](#packages) above. Changesets themselves accumulate on a long-lived "Version Packages" PR that the Changesets bot keeps up to date; merging it — whenever a maintainer decides a stable release is ready — is the first of two gates before anything publishes under `latest`. See [Release Process](CONTRIBUTING.md#release-process) for the full pipeline.
-
-## Adding a New Wrapper
-
-Adding a new A2A wrapper (e.g. `a2a-claude`) requires no changes to the root config or core package:
-
-1. **Create the directory** at the repo root following the `a2a-<name>` naming convention:
-   ```
-   a2a-<name>/
-   ├── package.json
-   ├── tsconfig.json
-   ├── src/
-   │   ├── index.ts
-   │   ├── cli.ts
-   │   ├── server/index.ts       # Calls core's createProviderServer
-   │   ├── config/               # types.ts (extends BaseAgentConfig), defaults.ts
-   │   └── <name>/provider.ts    # Implements ProviderExecutor
-   └── agents/
-       └── example/
-           └── config.json
-   ```
-
-2. **Implement the `ProviderExecutor` interface** from `@a2a-wrapper/core`. It handles task execution for your backend, using core's own types only (no `@a2a-js/sdk`). Define your backend config type extending `BaseAgentConfig<YourBackend>` and set up config defaults.
-
-3. **Serve it with `createProviderServer()`** from `@a2a-wrapper/core`, and keep the CLI a thin layer over that.
-
-4. **Add sub-agents support** (optional, ~10 lines): call `bootstrapSubAgents()` inside the provider's `initialize()` and provide a `toXxxMcpEntry()` adapter that maps the canonical `SynthesizedMcpDescriptor` to your wrapper's MCP entry shape. See `a2a-copilot/src/copilot/provider.ts` for a reference implementation.
-
-5. **Set up `package.json`** with:
-   - `name` set to `a2a-<name>`
-   - `@a2a-wrapper/core` as a dependency (`"*"`)
-   - `publishConfig.access` set to `"public"`
-   - `build`, `test`, and `typecheck` scripts
-
-6. **Run `npm install`** at the repo root to link the new package. The `a2a-*` workspace glob in the root `package.json` automatically picks up the new directory.
-
-7. **Verify everything works:**
-   ```bash
-   npx turbo run build test typecheck
-   ```
-
-8. **Create a changeset** for the initial release:
-   ```bash
-   npx changeset
-   ```
-
-See the [core package README](packages/core/README.md) for the full API guide.
-
-## Security
-
-Wrappers run coding agents behind an HTTP endpoint. Read the [Security Guide](docs/security.md) before exposing one beyond localhost.
-
-*a2a-wrapper is an independent project and is not affiliated with or endorsed by Anthropic, OpenAI, GitHub, or Google.*
-
-## Roadmap
-
-- **OpenTelemetry observability** — optional distributed tracing (`a2a.task.execute` + backend passthrough). Optional peers for `@opentelemetry/api` / SDK; CLI auto-bootstraps when `otel.exporter.endpoint` is set. Lightweight Phoenix demo (no Docker): [`examples/otel-stack`](examples/otel-stack). Guides: [Observability](docs/observability.md), [attribute ownership](docs/otel-attribute-ownership.md).
+These fit together: an orchestrator written with any A2A SDK can call the wrappers here.
 
 ## Contributing
 
-Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+Issues and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md). If the project is useful to you, a star helps other people find it.
 
 ## License
 
 [MIT](LICENSE) © a2a-wrapper contributors
+
+*a2a-wrapper is an independent project and is not affiliated with or endorsed by Anthropic, OpenAI, GitHub or Google.*

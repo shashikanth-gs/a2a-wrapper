@@ -546,6 +546,23 @@ describe("Hook F backend passthrough helpers", () => {
     expect(env?.["KEEP"]).toBe("1");
   });
 
+  it("starts the Claude env from the process environment when no base is given", () => {
+    // The Claude SDK's `env` replaces the subprocess environment: a map with
+    // only OTel keys would drop the API key, PATH and HOME.
+    process.env["A2A_CORE_OTEL_ENV_MARKER"] = "inherited";
+    try {
+      const env = buildClaudeOtelEnv({ enabled: true, backend: { claude: { enableTelemetry: true } } });
+      expect(env?.["CLAUDE_CODE_ENABLE_TELEMETRY"]).toBe("1");
+      expect(env?.["A2A_CORE_OTEL_ENV_MARKER"]).toBe("inherited");
+    } finally {
+      delete process.env["A2A_CORE_OTEL_ENV_MARKER"];
+    }
+  });
+
+  it("leaves the Claude env untouched when backend telemetry is off", () => {
+    expect(buildClaudeOtelEnv({ enabled: true })).toBeUndefined();
+  });
+
   it("merges Codex otel overrides under configOverrides.otel", () => {
     const merged = mergeCodexOtelOverrides(
       {

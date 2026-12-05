@@ -75,10 +75,19 @@ export function createCopilotTraceContextProvider(): () => W3cTraceContext {
   return () => getW3cTraceContext();
 }
 
+function inheritedEnv(): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined) env[key] = value;
+  }
+  return env;
+}
+
 /**
  * Env vars for the Claude Code subprocess when `otel.backend.claude` is on.
- * Merges into (or creates) the query `env` map. Includes ambient `process.env`
- * keys already present in `base` when provided.
+ * Merges into the query `env` map given as `base`; without one, the map starts
+ * as a copy of `process.env`, because the result is the subprocess's whole
+ * environment. Returns `base` unchanged when backend telemetry is off.
  *
  * `TRACEPARENT` / `TRACESTATE` are taken from the **current** active span
  * (call this inside `a2a.task.execute`).
@@ -90,7 +99,10 @@ export function buildClaudeOtelEnv(
   const c = otel?.backend?.claude;
   if (!c?.enableTelemetry) return base;
 
-  const env: Record<string, string> = { ...(base ?? {}) };
+  // The SDK's `env` option replaces the subprocess environment instead of
+  // extending it. With no base from the caller, start from this process's
+  // environment, or the subprocess loses its API key, PATH and HOME.
+  const env: Record<string, string> = base ? { ...base } : inheritedEnv();
   env["CLAUDE_CODE_ENABLE_TELEMETRY"] = "1";
 
   const endpoint = resolveOtlpEndpoint(otel, c.otlpEndpoint);

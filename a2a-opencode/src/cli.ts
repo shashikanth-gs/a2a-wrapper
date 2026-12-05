@@ -19,7 +19,7 @@ import { parseArgs } from "node:util";
 import { dirname, resolve } from "node:path";
 import { resolveConfig } from "./config/loader.js";
 import type { AgentConfig } from "./config/types.js";
-import { bootstrapOtelSdkFromConfig, shutdownOtelSdk } from "@a2a-wrapper/core";
+import { bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride } from "@a2a-wrapper/core";
 import { createA2AServer } from "./server/index.js";
 import { logger, LogLevel } from "./utils/logger.js";
 
@@ -49,7 +49,7 @@ Options:
   --agent-name <name>         Agent display name             (default: "OpenCode A2A Agent")
   --agent-description <desc>  Agent description
   --auto-approve              Auto-approve all permissions   (default: on)
-  --no-auto-approve           Require manual permission approval
+  --no-auto-approve           Reject permission requests (with --interactions ask: the A2A client is asked)
   --auto-answer               Auto-answer questions          (default: on)
   --no-auto-answer            Do not auto-answer questions
   --interactions <mode>       auto | ask  (default: auto = nobody is asked, --auto-approve / --auto-answer decide;
@@ -151,11 +151,9 @@ function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig> 
   }
 
   // Agent card name/description
-  if (values["agent-name"] || values["agent-description"]) {
-    overrides.agentCard = {} as AgentConfig["agentCard"];
-    if (values["agent-name"])          overrides.agentCard!.name = values["agent-name"] as string;
-    if (values["agent-description"])   overrides.agentCard!.description = values["agent-description"] as string;
-  }
+  // Only the flags that were given: one alone must not blank the other field (core's rule, the same in every wrapper).
+  const cardOverride = agentCardOverride(values["agent-name"] as string | undefined, values["agent-description"] as string | undefined);
+  if (cardOverride) overrides.agentCard = cardOverride as AgentConfig["agentCard"];
 
   // Features
   const featureOverrides: Partial<AgentConfig["features"]> = {};

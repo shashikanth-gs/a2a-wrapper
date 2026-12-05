@@ -52,6 +52,47 @@ export function runWithTaskOtelStore<T>(store: TaskOtelStore, fn: () => Promise<
   return als.run(store, fn);
 }
 
+/** Key under which the request method is noted in the SDK call context's `state`. */
+const METHOD_STATE_KEY = "a2a-wrapper.method";
+
+/** The A2A method of a request, by the name the request span records it under. */
+export type RequestMethodName = "message/send" | "message/stream";
+
+/**
+ * Make a request handler note which method it was called with, on the call context it is handed. The SDK passes that
+ * same object to the executor as `RequestContext.context`, which is the only way the method reaches the request span:
+ * the executor is not told whether the caller streams. Each method still returns exactly what it returned before.
+ */
+export function noteRequestMethods(handler: object): void {
+  const target = handler as Record<string, unknown>;
+  const note = (name: "sendMessage" | "sendMessageStream", method: RequestMethodName): void => {
+    const original = target[name];
+    if (typeof original !== "function") return;
+    target[name] = function (this: unknown, ...args: unknown[]): unknown {
+      try {
+        const state = (args[1] as { state?: Map<string, unknown> } | undefined)?.state;
+        if (state && typeof state.set === "function") state.set(METHOD_STATE_KEY, method);
+      } catch {
+        // telemetry never fails a request
+      }
+      return (original as (...a: unknown[]) => unknown).apply(this, args);
+    };
+  };
+  note("sendMessage", "message/send");
+  note("sendMessageStream", "message/stream");
+}
+
+/** The method noted by {@link noteRequestMethods} for this request, when there is one. */
+export function requestMethodName(ctx: RequestContext): RequestMethodName | undefined {
+  try {
+    const state = (ctx as unknown as { context?: { state?: Map<string, unknown> } }).context?.state;
+    const value = state?.get?.(METHOD_STATE_KEY);
+    return value === "message/send" || value === "message/stream" ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function pickString(...candidates: unknown[]): string | undefined {
   for (const c of candidates) {
     if (typeof c === "string" && c.length > 0) return c;

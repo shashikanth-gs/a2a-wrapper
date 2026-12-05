@@ -6,7 +6,7 @@
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { Logger, bootstrapOtelSdkFromConfig, shutdownOtelSdk } from "@a2a-wrapper/core";
+import { Logger, bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride } from "@a2a-wrapper/core";
 import { resolveConfig } from "./config/loader.js";
 import type { AgentConfig, AntigravityConfig } from "./config/types.js";
 import { createA2AServer } from "./server/index.js";
@@ -35,7 +35,7 @@ Options:
   --api-key <key>              Gemini API key                  (prefer GEMINI_API_KEY)
   --project <id>               Vertex/ADC project
   --location <region>          Vertex/ADC location
-  --python <path>              Python executable               (default: python3)
+  --python <path>              Python executable for the bridge (default: the venv made by 'setup', else python3)
   --agent-name <name>          Agent display name
   --agent-description <desc>   Agent description
   --stream-artifacts           Stream artifact chunks
@@ -46,7 +46,7 @@ Options:
 
 Setup options:
   --python <path>              Python 3.10+ executable used to create the managed venv
-  --venv-dir <path>            Override managed venv directory
+  --venv-dir <path>            Create the managed venv here (remembered for later starts)
   --force                      Recreate the managed venv before installing requirements
 
 Environment variables:
@@ -57,8 +57,8 @@ Environment variables:
   GOOGLE_CLOUD_PROJECT         Vertex project for authMode adc.
   GOOGLE_CLOUD_LOCATION        Vertex location for authMode adc.
   ANTIGRAVITY_PYTHON           Python executable for the bridge.
-  A2A_ANTIGRAVITY_HOME         Base directory for managed Python environment.
-  A2A_ANTIGRAVITY_VENV         Exact managed Python venv directory.
+  A2A_ANTIGRAVITY_VENV         Exact managed Python venv directory (wins over A2A_ANTIGRAVITY_HOME).
+  A2A_ANTIGRAVITY_HOME         Base directory for managed Python environment (<dir>/venv).
   LOG_LEVEL                    Log level override.
 
 Examples:
@@ -163,11 +163,9 @@ function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig> 
     }
   }
 
-  if (values["agent-name"] || values["agent-description"]) {
-    overrides.agentCard = { name: "", description: "" };
-    if (values["agent-name"]) overrides.agentCard.name = values["agent-name"] as string;
-    if (values["agent-description"]) overrides.agentCard.description = values["agent-description"] as string;
-  }
+  // Only the flags that were given: one alone must not blank the other field (core's rule, the same in every wrapper).
+  const cardOverride = agentCardOverride(values["agent-name"] as string | undefined, values["agent-description"] as string | undefined);
+  if (cardOverride) overrides.agentCard = cardOverride as AgentConfig["agentCard"];
 
   const featureOverrides: Partial<AgentConfig["features"]> = {};
   if (values["stream-artifacts"]) featureOverrides.streamArtifactChunks = true;

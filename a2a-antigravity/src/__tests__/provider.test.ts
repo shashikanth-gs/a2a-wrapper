@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { summarizeEvent, summarizeTask } from "@a2a-wrapper/core";
+import { promptTimeoutFailure, summarizeEvent, summarizeTask } from "@a2a-wrapper/core";
 import { AntigravityProvider } from "../antigravity/provider.js";
 import { failureCode } from "../antigravity/turn.js";
 import {
@@ -284,7 +284,9 @@ describe("failures and timeouts", () => {
     const failed = events.map((e: any) => e.payload).find((p: any) => p.$case === "statusUpdate" && p.value.metadata?.code);
     expect(failed.value.metadata.code).toBe("timeout");
     expect(bridge.canceled).toHaveLength(1);
-    expect(JSON.stringify(events.map(summarizeEvent))).toContain("Prompt timeout after 40ms");
+    // the wording every wrapper uses (core's `promptTimeoutFailure`)
+    expect(JSON.stringify(events.map(summarizeEvent))).toContain(promptTimeoutFailure(40).message);
+    expect(promptTimeoutFailure(40).message).toBe("Prompt timed out after 40ms.");
   });
 
   it("a prompt timeout is not held hostage by a bridge that ignores the halt request", async () => {

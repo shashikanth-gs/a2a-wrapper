@@ -9,6 +9,8 @@
     "a2a-opencode": "./dist/cli.js"
   },
   "scripts": {
+    "prepack": "node -e \"require('node:fs').copyFileSync('../LICENSE','LICENSE')\"",
+    "postpack": "node -e \"require('node:fs').rmSync('LICENSE',{force:true})\"",
     "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc",
     "start": "node dist/cli.js",
     "dev": "tsx src/cli.ts",
@@ -23,6 +25,7 @@
     "dist",
     "agents",
     "schemas",
+    "server.sh",
     "LICENSE"
   ],
   "publishConfig": {

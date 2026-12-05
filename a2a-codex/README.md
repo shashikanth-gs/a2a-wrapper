@@ -2,27 +2,35 @@
 
 [![npm version](https://img.shields.io/npm/v/a2a-codex.svg)](https://www.npmjs.com/package/a2a-codex)
 [![CI](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml/badge.svg)](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](../LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/LICENSE)
 [![Node.js >=20](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](https://nodejs.org)
+
+> Part of **[a2a-wrapper](https://github.com/shashikanth-gs/a2a-wrapper#readme)**: the same A2A server for GitHub Copilot, Claude, OpenCode, Codex and Antigravity. [Quickstart](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/getting-started/quickstart.md) · [Choose a provider](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/getting-started/choose-a-provider.md) · [Configuration reference](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/reference/configuration.md) · [Security](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/security.md) · [All docs](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/README.md)
+>
+> Upgrading from 1.x? See [Upgrading](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/upgrading.md).
 
 OpenAI Codex is a production-grade software engineering agent. It handles repository navigation, multi-step planning, shell command execution, file editing, and sandbox isolation — all the plumbing you'd spend months building from scratch.
 
-**a2a-codex** exposes it as a standalone, interoperable agent via the [A2A protocol](https://github.com/google-deepmind/a2a). Drop a JSON config file in, get a fully spec-compliant A2A server out. Any orchestrator that speaks A2A can discover and call it — no Codex-specific integration code required.
+**a2a-codex** exposes it as a standalone, interoperable agent via the [A2A protocol](https://a2a-protocol.org). Drop a JSON config file in, get a fully spec-compliant A2A server out. Any orchestrator that speaks A2A can discover and call it — no Codex-specific integration code required.
 
 > **The pattern:** MCP is the vertical rail — how agents access tools. A2A is the horizontal rail — how agents talk to each other. This library adds the horizontal rail to OpenAI Codex.
 
 **Features:**
 - Native [A2A v1.0](https://a2a-protocol.org) protocol, backward compatible with v0.3.x clients — Agent Card, JSON-RPC, REST, streaming
-- Powered by `@openai/codex-sdk` — any model your account lists (`codex debug models`); default `auto`
+- Powered by `@openai/codex-sdk` `^0.171.0` (the exec SDK: one `codex exec` process per turn) — any model your account lists (`codex debug models`); default `auto`
 - Repository sandboxing — `read-only`, `workspace-write`, `danger-full-access` modes
 - MCP tool support — stdio and Streamable HTTP transports
-- Multi-turn context continuity — each A2A `contextId` maps to a persistent Codex thread
-- AbortController-based cancellation
+- Multi-turn context continuity — each A2A `contextId` maps to a Codex thread that is resumed by id on the next message
+- Cancellation that kills the running Codex process; `queue` and `interrupt` for a message sent to a running task (no `steer`)
+- No approval or question flow: a task never goes to `input-required` (see [Approval policy](#approval-policy))
 - Multi-agent delegation via A2A sub-agents
 - Sideband events — reasoning summaries, command events, file-change events
+- Token usage per task in the `x-usage` metadata of the completed status (tokens only; Codex reports no cost)
+- Optional OpenTelemetry spans, with passthrough to Codex's own `[otel]` settings
 - JSON config file with layered overrides (JSON → env vars → CLI flags)
-- Docker-ready with corporate proxy CA support
+- Dockerfile included (the image is not built or tested in CI); the entrypoint supports a corporate proxy CA
 - TypeScript source with full type declarations
+- Requires Node.js 20 or later
 
 ## Quick Start
 
@@ -49,6 +57,13 @@ a2a-codex --config "$(npm root -g)/a2a-codex/agents/example/config.json"
 
 The agent card is available at `http://localhost:3020/.well-known/agent-card.json`.
 
+Notes:
+
+- A config file is optional: `a2a-codex --workspace /path/to/your/repo` runs with the built-in defaults.
+- Which credentials are used: `CODEX_API_KEY` if set, otherwise a saved `codex login`, otherwise `OPENAI_API_KEY`. The wrapper checks this at startup. If you keep the login in the OS credential store (`cli_auth_credentials_store = "keyring"` or `"auto"`), `OPENAI_API_KEY` is not passed on.
+- `codex login` and `codex debug models` need the Codex CLI on your `PATH` (`npm install -g @openai/codex`). The SDK brings its own copy for running turns, but a global install of `a2a-codex` does not put it on `PATH`.
+- The server has no authentication of its own. Bind it to a trusted interface or put it behind a gateway.
+
 ## Release Channels
 
 | Channel | Install | Cadence |
@@ -56,7 +71,7 @@ The agent card is available at `http://localhost:3020/.well-known/agent-card.jso
 | Stable | `npm install a2a-codex` | Manually reviewed and approved — see [Release Process](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/CONTRIBUTING.md#release-process) |
 | Canary | `npm install a2a-codex@canary` | Every merge to `main` that passes CI |
 
-Canary builds publish automatically after each merge, tagged like `a2a-codex@1.7.1-canary-20260812081117`. They're unreviewed and have no changelog entry — useful for trying a fix ahead of a stable release, not for production. `npm install a2a-codex` always resolves to the latest stable release regardless of how many canaries have shipped since.
+Canary builds publish automatically after each merge, tagged like `a2a-codex@<next version>-canary-<timestamp>`. They're unreviewed and have no changelog entry — useful for trying a fix ahead of a stable release, not for production. `npm install a2a-codex` always resolves to the latest stable release regardless of how many canaries have shipped since.
 
 ## Architecture
 
@@ -66,7 +81,7 @@ A2A Client (Orchestrator / Inspector / curl)
   │  JSON-RPC or REST over HTTP
   ▼
 Express Server  (a2a-codex)
-  │  ├─ /.well-known/agent-card.json  → Agent Card
+  │  ├─ /.well-known/agent-card.json  → Agent Card (also /.well-known/agent.json)
   │  ├─ /a2a/jsonrpc                  → JSON-RPC  (message/send, message/stream, …)
   │  ├─ /a2a/rest                     → REST handler
   │  ├─ /context                      → Read context.md
@@ -89,17 +104,22 @@ Core owns the A2A protocol and `@a2a-js/sdk`; this package only knows the Codex 
 
 | Variable | Required | Description |
 |---|---|---|
-| `OPENAI_API_KEY` | No* | OpenAI API key; omit after authenticating with `codex login` |
+| `OPENAI_API_KEY` | No* | OpenAI API key. Used when there is no `CODEX_API_KEY` and no saved `codex login` |
 | `WORKSPACE_DIR` | Yes* | Absolute path to the Git repository Codex will operate in |
 | `CODEX_MODEL` | No** | Pin a model; default `auto` = first model your account lists (`codex debug models`) |
 | `LOG_LEVEL` | No | `debug` \| `info` \| `warn` \| `error` (default: `info`) |
 | `PORT` | No | A2A server port (default: from config, fallback `3020`) |
+| `BIND_HOST` | No | Bind address (default: from config, fallback `0.0.0.0`). `HOSTNAME` is still read when it holds an IP address or `localhost`; a machine or container name in it (Docker and many shells set one) is ignored |
 | `ADVERTISE_HOST` | No | Hostname embedded in agent card URLs (default: `localhost`) |
-| `STREAM_ARTIFACTS` | No | Set `"true"` to stream artifact chunks (default: buffered) |
+| `AGENT_NAME`, `AGENT_DESCRIPTION` | No | Override `agentCard.name` / `agentCard.description`. Each sets only its own field |
+| `STREAM_ARTIFACTS` | No | Set `"true"` to stream artifact chunks; any other non-empty value forces buffered (default: buffered) |
+| `A2A_EVENTS_TRANSPORT`, `A2A_EVENTS_HTTP_URL` | No | Override `events.transport` (`a2a` \| `http` \| `both`) and `events.httpUrl` |
+| `CODEX_HOME` | No | Codex's own home directory (default `~/.codex`): credentials, the model cache and the thread files. Read by the Codex CLI and by the wrapper |
+| `CODEX_CA_CERTIFICATE` | No | Path to a CA certificate PEM file. Read by the Codex CLI, not by the wrapper |
 
-\* Authentication requires either `OPENAI_API_KEY` or credentials from `codex login`. `WORKSPACE_DIR` can instead be set via `codex.workingDirectory` or `--workspace`.
+\* Authentication requires either `OPENAI_API_KEY` or credentials from `codex login`. `WORKSPACE_DIR` can instead be set via `codex.workingDirectory` or `--workspace`; the directory must exist, or the server exits at startup.
 
-\** `auto` (also unset, empty or `default`) resolves at startup from `codex debug models`, falling back to Codex's model cache (`<CODEX_HOME>/models_cache.json`), then to Codex's own default if neither is available. The first listed model is the account's top-priority one, which may be the most capable and most expensive; pin a cheaper one if needed.
+\** `auto` (also unset, empty or `default`) resolves at startup from `codex debug models` (the `codex` on your `PATH`, or `codex.codexPathOverride`), falling back to Codex's model cache (`<CODEX_HOME>/models_cache.json`), then to Codex's own default if neither is available. The first listed model is the account's top-priority one, which may be the most capable and most expensive; pin a cheaper one if needed.
 
 ## Configuration Reference
 
@@ -125,7 +145,7 @@ All settings live in a single JSON config file. Priority order: **built-in defau
 > `agentCard.protocolVersion` below is optional and kept only for backward
 > compatibility with older config files — the server negotiates A2A v1.0 vs.
 > v0.3.x automatically per request and no longer reads this field. See
-> [Protocol Versions](../packages/core/README.md#protocol-versions) for how
+> [Protocol Versions](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/packages/core/README.md#protocol-versions) for how
 > negotiation works.
 
 ```json
@@ -170,6 +190,11 @@ All settings live in a single JSON config file. Priority order: **built-in defau
     "contextPrompt": "Explore this repository…"
   },
 
+  "events": {
+    "enabled": true,
+    "transport": "a2a"
+  },
+
   "session": {
     "reuseByContext": true,
     "ttl": 3600000,
@@ -194,6 +219,21 @@ All settings live in a single JSON config file. Priority order: **built-in defau
 }
 ```
 
+Notes on the keys above, and keys not shown:
+
+- `codex.model`: unset, empty, `auto` and `default` all mean `auto` (the default). An unset `${CODEX_MODEL}` is treated as unset.
+- `codex.developerInstructions` is passed to Codex as its `developer_instructions` config override (the Codex CLI in the pinned SDK has that key; the effect on a real model was not verified live). A blank value is ignored, and `codex.configOverrides.developer_instructions` wins when both are set. `AGENTS.md` (see below) remains the place for project instructions.
+- `timeouts.prompt` is accepted but not applied (see Known Limitations). `session.titlePrefix` is accepted and unused.
+- `session.idleTtl` has no default (the value above is only an example). `session.ttl` defaults to 1 hour, `session.cleanupInterval` to 5 minutes.
+- `codex.networkAccessEnabled` is Codex's `sandbox_workspace_write.network_access`, so it applies to the `workspace-write` sandbox. The wrapper logs a warning when it is `true`.
+- `codex.webSearchMode`: `disabled` (default), `cached` or `live`.
+- `codex.codexPathOverride`: path of the Codex CLI binary to use instead of the one bundled with the SDK.
+- `codex.configOverrides`: an object passed to the Codex CLI as `--config key=value` overrides.
+- `events`: where sideband events go. `transport` is `a2a` (default: trace artifacts on the task), `http` (POST to `httpUrl`, with `httpHeaders` and `httpTimeout`) or `both`.
+- `${VAR}` substitution is applied to `codex.workingDirectory`, `codex.model`, `codex.additionalDirectories`, MCP `args`, `env` and `headers`, sub-agent auth tokens, and `events.httpUrl` / `events.httpHeaders`. Other strings are used as written.
+- `mcp`, `subAgents` and `memory` are described in their own sections below. `otel` (optional OpenTelemetry; `otel.backend.codex` is merged into Codex's own `[otel]` configuration) is described in [the Observability guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/observability.md).
+- The JSON Schema of the file is [`schemas/agent-config.schema.json`](schemas/agent-config.schema.json). The loader itself does not validate against it: unknown keys are ignored.
+
 ### Sandbox modes
 
 | Mode | File access | When to use |
@@ -208,18 +248,29 @@ All settings live in a single JSON config file. Priority order: **built-in defau
 
 | Policy | Behaviour |
 |---|---|
-| `never` | Auto-approve all tool calls (default — required for headless A2A) |
-| `on-failure` | Approve only when a command fails |
-| `untrusted` | Approve tools from untrusted sources |
-| `on-request` | **Not supported** — interactive approvals are incompatible with headless A2A execution |
+| `never` | Codex never asks (default — the setting meant for headless A2A). What the sandbox does not allow fails inside Codex |
+| `on-failure` | Passed to Codex as is. Codex would ask when a sandboxed command fails; nobody can answer here |
+| `untrusted` | Passed to Codex as is. Codex would ask before commands it does not trust; nobody can answer here |
+| `on-request` | **Rejected at startup** — interactive approvals are incompatible with headless A2A execution |
 
 **There are no approvals and no questions to answer.** a2a-codex drives Codex through the exec SDK (`@openai/codex-sdk`, one `codex exec` process per turn), which has no channel for asking a person: Codex runs with the approval policy above, and a tool call it cannot run unapproved fails inside Codex. So, unlike a2a-copilot, a2a-claude and a2a-opencode, there is no `interactions` config section and a task never goes to `input-required`. (For MCP tools that need approval under `never`, see `defaultToolsApprovalMode` in the MCP section.) Interactive approvals would need Codex's app-server protocol, which is experimental and not used here.
 
 ## AGENTS.md and `.agents/skills/`
 
-Codex reads `AGENTS.md` in the workspace root for project-level instructions. Place agent configuration, coding standards, and tool usage rules there. The wrapper materializes memory-backed instructions to that path before each session.
+Codex reads `AGENTS.md` in the workspace root for project-level instructions. Place agent configuration, coding standards, and tool usage rules there.
 
-Skills can be placed in `.agents/skills/<skill-name>/SKILL.md`. Configure them via the `memory` block in `config.json`.
+Skills can be placed in `.agents/skills/<skill-name>/SKILL.md`.
+
+You can write both files yourself, or let the wrapper copy them in: with a `memory` block in `config.json`, the wrapper writes the instructions file to `<workspace>/AGENTS.md` and each skill directory to `<workspace>/.agents/skills/<skill-name>/` once at startup (not per session). Paths are relative to the config file. See [Memory Persistence](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/packages/core/README.md#memory-persistence) in the core README.
+
+```json
+{
+  "memory": {
+    "instructions": "./memory/instructions.md",
+    "skills": ["./memory/skills/code-review"]
+  }
+}
+```
 
 ```
 your-repo/
@@ -236,11 +287,15 @@ your-repo/
 
 | Transport | Supported | Notes |
 |---|---|---|
-| `stdio` | Yes | Spawns process at startup; args/env support `${VAR}` substitution |
-| `http` (Streamable HTTP) | Yes | HTTP headers support `${VAR}` substitution for auth tokens |
-| `sse` | **No** | SSE-only MCP servers are not supported; use `http` or `stdio` instead |
+| `stdio` | Yes | Started by the Codex CLI, not by the wrapper; `args` and `env` support `${VAR}` substitution (`command` does not) |
+| `http` (Streamable HTTP) | Yes | `headers` support `${VAR}` substitution for auth tokens (`url` does not) |
+| `sse` | **No** | SSE-only MCP servers are not supported; the server exits at startup with an error. Use `http` or `stdio` instead |
 
-MCP configuration is baked at SDK construction time. All MCP servers must be declared in `config.json` before the agent starts — runtime registration is not possible.
+MCP configuration is baked at SDK construction time. All MCP servers must be declared in `config.json` before the agent starts — runtime registration is not possible. The server name `a2a-subagents` is reserved for the sub-agent bridge.
+
+Per-server options: `enabled` (set `false` to skip a server), `toolTimeoutSec`, `defaultToolsApprovalMode` and `toolApprovalModes`; for `stdio` also `startupTimeoutSec`, `enabledTools` and `disabledTools`.
+
+Codex cannot prompt here, so an MCP tool that is not pre-approved fails with `MCP tool call requires approval, but approval policy is never`. Set `defaultToolsApprovalMode: "approve"` on the server, or `toolApprovalModes: { "<tool>": "approve" }` per tool (values: `auto`, `prompt`, `writes`, `approve`).
 
 ```json
 {
@@ -248,7 +303,8 @@ MCP configuration is baked at SDK construction time. All MCP servers must be dec
     "filesystem": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-filesystem", "${WORKSPACE_DIR}"]
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "${WORKSPACE_DIR}"],
+      "defaultToolsApprovalMode": "approve"
     },
     "linear": {
       "type": "http",
@@ -287,24 +343,29 @@ Any `a2a-codex` agent can delegate to other A2A agents. Declare them under `subA
 
 The Codex LLM sees `security__<skillId>` and `test-engineer__<skillId>` tools. MCP calls targeting the `a2a-subagents` server are enriched with `delegation: true` in sideband events for observability.
 
+The bridge is started as `npx -y a2a-mcp-skillmap@0.2.1` (the version is pinned in core), so `npx` and access to the npm registry are needed the first time. Its tools are pre-approved automatically. At startup the wrapper probes each agent card; a sub-agent that does not answer is logged as a warning and does not stop the server. Each agent may also set `auth` (`{ "mode": "bearer", "token": "${TOKEN}" }` or `{ "mode": "api_key", "token": "...", "headerName": "..." }`) and `endpointUrlOverride`.
+
 See `agents/multi-agent/config.json` for a bundled lead-engineer example.
 
 ## Sideband Event Mapping
 
-A2A sideband events are emitted through `AgentEventEmitter` for every Codex `ThreadEvent`. Use them for observability, tracing, and orchestration.
+A2A sideband events are emitted through `AgentEventEmitter` for the Codex `ThreadEvent`s below. With the default `events.transport: "a2a"` each one is a trace artifact on the task (`trace.lifecycle`, `trace.thinking`, `trace.mcp.start`, `trace.mcp`, `trace.decision`). Use them for observability, tracing, and orchestration.
 
 | Codex event / item | A2A sideband event | Notes |
 |---|---|---|
-| `reasoning` item | `thinking` | Text summary only — raw reasoning never exposed |
-| `command_execution` item | `tool_call_start` + `tool_call_end` | Output truncated at 10,000 chars; controlled by `emitCommandEvents` |
+| `turn.started` | `agent_started` | |
+| `reasoning` item | `thinking` | Text summary only — raw reasoning never exposed; controlled by `emitReasoningSummaries` |
+| `command_execution` item | `tool_call_start` + `tool_call_end` | `toolKind: "shell"`; command truncated at 500 chars, output at 10,000 chars; controlled by `emitCommandEvents` |
 | `file_change` item | `decision` | Path and operation kind only — file contents never emitted; controlled by `emitFileChangeEvents` |
 | `mcp_tool_call` → `a2a-subagents` | `tool_call_start` + `tool_call_end` | Enriched with `toolKind: "a2a_subagent"`, `delegation: true` |
-| `mcp_tool_call` → other servers | `tool_call_start` + `tool_call_end` | Standard MCP tool call |
+| `mcp_tool_call` → other servers | `tool_call_start` + `tool_call_end` | `toolKind: "mcp"`, with `server` and `tool` |
 | `todo_list` item | `decision` | Codex's internal planning list |
-| `web_search` item | `tool_call_start` | Web search metadata |
-| `turn.completed` | Status `completed` | Includes token usage |
-| `turn.failed` | Status `failed` | Sanitized error message |
-| `error` | `agent_error` | Sanitized error message |
+| `web_search` item | `tool_call_start` | The query; only when `webSearchMode` is not `disabled` |
+| `turn.completed` | `agent_finished` | Its `usage` is Codex's own reading, a running total of the whole thread; `taskUsage` is what this task spent (the same figures as `x-usage`). The task then completes, and the completed status carries what the task spent as `x-usage` (and `urn:a2a-wrapper:usage:v1`) |
+| `turn.failed` | `agent_error` | Sanitized error message. The task **fails** with that message and a `code` (`auth`, `rate_limit`, `unavailable` or `backend`) |
+| `error` (event or item) | `agent_error` | Sanitized error message |
+
+`x-usage` holds token counts (`inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens`, `reasoningTokens`), `llmCalls` and `model`. `cost` is always `null`: Codex reports none.
 
 ## Buffered vs Streaming Artifacts
 
@@ -333,7 +394,7 @@ A thread Codex no longer has (`codex exec resume` answers `no rollout found for 
   const handle = await createA2AServer(resolveConfig("agent.json"), { runStore: new MyPersistentRunStore() });
   ```
 - The A2A task store (what `tasks/get` and `tasks/list` read) is in memory unless you also pass your own `taskStore` (core's
-  `TaskStore` interface, see the [core README](../packages/core/README.md#task-store)): `createA2AServer(config, { runStore,
+  `TaskStore` interface, see the [core README](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/packages/core/README.md#task-store)): `createA2AServer(config, { runStore,
   taskStore })`. Task status, history and artifacts then survive a restart. Pass both: with a `taskStore` alone, a task the
   restart interrupted is only marked failed when a client next asks for it, and its backend run is not stopped. The CLI
   cannot configure either. One server process per task store.
@@ -344,7 +405,7 @@ A thread Codex no longer has (`codex exec resume` answers `no rollout found for 
 - `session.ttl` (default 1 hour) is the **maximum age** of a context's thread, as it always was: a context resumes its thread only while the thread is younger than `ttl`, however recently it was used; after that the next message starts a new thread.
 - `session.idleTtl` (unset by default) is an optional **idle** expiry, measured from the last use of the context.
 - `session.cleanupInterval` (default 5 minutes) is how often the wrapper forgets the bindings of contexts idle for longer than `ttl`. The threads stay on disk.
-- Start-up validation (`validateBindingsOnStart` in core) can drop bindings whose thread is gone: the wrapper answers by looking for the thread's rollout file under `$CODEX_HOME/sessions` (`~/.codex/sessions`), and says "unknown" when that directory cannot be read.
+- Core's start-up validation of bindings (`validateBindingsOnStart`) is off, and neither the config file nor `createA2AServer` can turn it on. The provider does implement the check it needs (`probeSession`: it looks for the thread's rollout file under `$CODEX_HOME/sessions`, `~/.codex/sessions` by default, and says "unknown" when that directory cannot be read), for code that builds core's `RunRegistry` itself.
 
 ## A message for a running task: queue and interrupt
 
@@ -367,9 +428,11 @@ Call `CancelTask` (v1 JSON-RPC) or `tasks/cancel` (v0.3 JSON-RPC) to cancel an i
 | Endpoint | Method | Description |
 |---|---|---|
 | `/context` | `GET` | Read the pre-built `context.md` from the workspace |
-| `/context/build` | `POST` | Trigger a read-only Codex thread to explore and describe the repository; writes `context.md` |
+| `/context/build` | `POST` | Run a read-only Codex thread that explores and describes the repository, write its answer to the context file, and return it |
 
 POST body (optional): `{ "prompt": "Describe the API layer in detail." }`
+
+`GET /context` returns the file `codex.contextFile` (default `context.md`) from the workspace as Markdown, or `404` when it does not exist. `POST /context/build` answers `{ status, message, response, context }`: `response` is the description Codex wrote and `context` the current content of the file (or `null`). The Codex thread is read-only, so the wrapper writes the answer to the file itself (overwriting an earlier one); `GET /context` then serves it. If Codex returns no text the call fails with `500` and nothing is written. `codex.contextFile` must name a file inside the workspace; the path is checked before Codex runs (a refused path costs no turn), and a symlink or junction that takes it outside the workspace is refused, for the write and for `GET /context` alike. The build thread uses Codex's own default model, not `codex.model`.
 
 ## CLI Reference
 
@@ -396,6 +459,8 @@ Options:
   --version                    Show version
 ```
 
+Short forms: `-c` (`--config`), `-p` (`--port`), `-w` (`--workspace`), `-m` (`--model`), `-h`, `-v`. Unknown flags are ignored without an error. `--agent-name` and `--agent-description` each set only their own field. Without `--config` the server runs with the built-in defaults.
+
 ## Bundled Example Agents
 
 | Config | Port | Description |
@@ -403,6 +468,8 @@ Options:
 | `agents/example/config.json` | 3020 | Workspace engineer — read + write access |
 | `agents/read-only-reviewer/config.json` | 3022 | Code reviewer — read-only, no file writes |
 | `agents/multi-agent/config.json` | 3021 | Lead engineer — delegates to sub-agents on ports 3010 and 3011 |
+
+The configs are in the npm package. The `start.sh` next to each one calls `server.sh`, which exists only in a checkout of the repository (it is not published), and defaults `WORKSPACE_DIR` to the empty `workspace/` directory beside it, which is not a Git repository: set `WORKSPACE_DIR` to a real repository.
 
 ## Security Boundaries
 
@@ -419,7 +486,11 @@ OS / Container boundary
 3. **MCP server permissions** — Each MCP server runs as a separate process (stdio) or connects to an external endpoint (http). Scope their permissions via the `args`, `env`, and `enabledTools` / `disabledTools` settings.
    In headless mode Codex cannot prompt, so MCP tools must be pre-approved or calls fail with `MCP tool call requires approval, but approval policy is never`. Set `defaultToolsApprovalMode: "approve"` on the server (or `toolApprovalModes: { "tool": "approve" }` per tool); values: `auto`, `prompt`, `writes`, `approve`. The `subAgents` bridge is pre-approved automatically.
 
+The HTTP server itself has **no authentication**: anyone who can reach the port can send tasks, cancel them and call `/context/build`, which spends a model turn and overwrites the context file in the workspace with the model's answer. Keep it on a trusted network or behind a gateway that authenticates callers.
+
 ## Docker
+
+The Dockerfile is provided as a starting point: the image is not built or tested in CI, and no image is published.
 
 Build from the **monorepo root** (the image needs local `@a2a-wrapper/core` source):
 
@@ -442,13 +513,14 @@ docker run -p 3020:3020 \
 ```bash
 docker run -p 3020:3020 \
   -e WORKSPACE_DIR=/workspace \
-  -e CODEX_MODEL=gpt-5.5 \
   -v ~/.codex:/home/node/.codex \
   -v /host/path/to/repo:/workspace \
   a2a-codex:latest
 ```
 
-The container runs as the `node` user (`HOME=/home/node`), so `~/.codex` maps to `/home/node/.codex`. Mount read-write (not `:ro`) because the Codex CLI writes session state alongside auth tokens.
+The container runs as the `node` user (`HOME=/home/node`), so `~/.codex` maps to `/home/node/.codex`. Mount read-write (not `:ro`) because the Codex CLI writes session state (the thread files that conversations resume from) alongside auth tokens. Add `-e CODEX_MODEL=<model id>` to pin a model.
+
+The image starts `agents/example/config.json`; pass `--config <path>` after the image name to use another one. The server listens on `0.0.0.0` in the container (the container id Docker puts in `HOSTNAME` is not taken as the bind address).
 
 **Shell sandboxing in Docker:** Codex isolates every shell command it runs using Linux user namespaces via `bwrap` (Bubblewrap). Standard Docker containers disable unprivileged namespaces, so shell tool calls fail unless you add `--privileged` or `--security-opt=seccomp:unconfined`. For local development with a ChatGPT subscription, using `server.sh` directly (without Docker) avoids this constraint entirely.
 
@@ -466,7 +538,9 @@ const handle = await createA2AServer(config);
 process.on("SIGTERM", () => handle.shutdown());
 ```
 
-`createA2AServer(config, options?)` takes `{ runStore?, taskStore?, eventTransport? }` and returns `{ provider, registry, server, app, shutdown }`: `provider` is the `CodexProvider` (a `ProviderExecutor` of `@a2a-wrapper/core`), `registry` core's run runtime.
+`createA2AServer(config, options?)` takes `{ runStore?, taskStore?, eventTransport? }` and returns `{ provider, registry, server, app, eventTransport, shutdown }`: `provider` is the `CodexProvider` (a `ProviderExecutor` of `@a2a-wrapper/core`), `registry` core's run runtime. It validates the configuration, resolves the model and starts listening before it resolves; a bad configuration rejects the promise.
+
+The package also exports `CodexProvider`, `SESSION_FORMAT`, `EventMapper`, `CODEX_BACKEND_PATHS`, `CODEX_CAPABILITIES`, `createCodexClient`, `DEFAULTS`, `resolveConfig`, `loadConfigFile`, `loadEnvOverrides`, `registryOptionsOf`, `buildAgentCard`, and the types `AgentConfig`, `CodexConfig`, `FeatureFlags`, `McpServerConfig`, `McpStdioServerConfig`, `McpHttpServerConfig`, `ServerHandle`, `CodexServerOptions`, `CodexProviderOptions`.
 
 <!-- snippet-prelude: declare const handle: Awaited<ReturnType<typeof import("a2a-codex").createA2AServer>>; -->
 ```typescript
@@ -479,13 +553,18 @@ console.log(summary);
 
 `CodexProvider` implements `@a2a-wrapper/core`'s `ProviderExecutor`; a2a-codex no longer depends on `@a2a-js/sdk` (only core does).
 
-- **`CodexExecutor` and `SessionManager` are removed** (also from `a2a-codex/codex`), with no shim. Use `CodexProvider` (a `ProviderExecutor`: `run`, `abort`, `abortOrphan`, `release`, `probeSession`) behind core's run runtime. It is not an SDK `AgentExecutor`: there is no `execute(ctx, bus)` or `cancelTask`; cancel and queueing go through the A2A endpoints (or core's `RunRegistry`).
+- **`CodexExecutor` and `SessionManager` are removed** (also from the deep import `a2a-codex/dist/codex/index.js`), with no shim. Use `CodexProvider` (a `ProviderExecutor`: `run`, `abort`, `abortOrphan`, `release`, `probeSession`) behind core's run runtime. It is not an SDK `AgentExecutor`: there is no `execute(ctx, bus)` or `cancelTask`; cancel and queueing go through the A2A endpoints (or core's `RunRegistry`).
 - **`createA2AServer(config, options?)`** now takes `{ runStore?, taskStore?, eventTransport? }` and returns a `ProviderServerHandle` (`provider`, `registry`, `server`, `app`, `shutdown`; there is no `executor` any more). Use `handle.provider.buildContext()` where you used `executor.buildContext()`. Custom event transports are passed as `{ eventTransport }` (it used to be set on `executor.customTransport`).
-- **Codex threads are resumed.** Before, a context kept its thread only in memory and `resumeThread` was never called (#100); now the thread id is bound to the `contextId` and resumed (with a durable `RunStore`, also across restarts: see "Conversations and restarts").
+- **Codex threads are resumed by id.** Before, a context kept its thread object in memory and `resumeThread` was never called (#100); now the thread id is bound to the `contextId` and resumed (with a durable `RunStore`, also across restarts: see "Conversations and restarts").
 - **No A2A SDK types in the public API.** `buildAgentCard` returns `@a2a-wrapper/core`'s own `AgentCard` type (plain data; the card served over HTTP is unchanged), and the server handle has `app`, `server`, `provider`, `registry`, `eventTransport` and `shutdown()`: `handle.executor` is no longer part of the type. Cancel, steering and replies go through the A2A endpoints or `handle.registry`; code that needs the SDK-typed objects uses `@a2a-wrapper/core/legacy`.
 - The deep import `a2a-codex/dist/codex/prompt-builder.js` (a re-export of `extractUserText`) is removed; import `extractUserText` from `@a2a-wrapper/core/legacy`.
 - `session.ttl` keeps its meaning (maximum age of a context's thread); `session.idleTtl` is new and optional.
-- **`x-usage` is what the task spent.** Codex reports `turn.completed.usage` as a running total of the whole thread; the old executor published that total as every task's usage (so it grew with each turn of a conversation). Core now diffs the readings per thread, and keeps the previous reading with the context binding (also across restarts with a durable store). A resumed thread whose previous reading was lost reports no tokens for that one task, then is exact.
+- **`x-usage` is new, and is what the task spent.** Release 1.7.2 put no usage on the completed status (only Codex's raw `usage` in the `agent_finished` sideband event, which is still there). Codex reports `turn.completed.usage` as a running total of the whole thread, so core diffs the readings per thread and keeps the previous reading with the context binding (also across restarts with a durable store). A resumed thread whose previous reading was lost reports no tokens for that one task, then is exact.
+- **A failed turn fails the task.** A stream that reports `turn.failed` now ends the task `failed` with the turn's error and a `code` (`auth`, `rate_limit`, `unavailable`, `backend`); it used to complete with an empty answer.
+- **The response artifact id is `response-<taskId>-<turn>`**, so the turns of one task (queue, interrupt) do not replace each other's answer. Do not parse the old ids.
+- **The default model is `auto`.** With no model configured, 1.7.2 let Codex use its own default (for example the one pinned in `~/.codex/config.toml`); now the wrapper picks the first model your account lists. Set `codex.model` or `CODEX_MODEL` to keep a specific one.
+- **`@openai/codex-sdk` is `^0.171.0`** (it was `^0.137.0`), which bundles Codex CLI 0.171.0.
+- New and additive: `queue` / `interrupt` for a running task, MCP `defaultToolsApprovalMode` / `toolApprovalModes`, the `otel` config section, the `taskStore` and `runStore` options.
 
 ## Live Smoke Test
 
@@ -514,7 +593,7 @@ curl -s -X POST http://localhost:3022/a2a/jsonrpc \
 kill $SERVER_PID
 ```
 
-Set `RUN_CODEX_INTEGRATION_TESTS=true` to include the live integration test in `npm test`.
+`node dist/cli.js` needs a checkout of the repository that has been built (`npm run build`); with the npm package, run `a2a-codex` instead. `npm test` runs unit tests against a fake Codex client only; there is no live integration test in the package.
 
 ## Known Limitations
 
@@ -525,6 +604,9 @@ Set `RUN_CODEX_INTEGRATION_TESTS=true` to include the live integration test in `
 - **One thread per A2A context.** Each A2A `contextId` maps to exactly one Codex thread (resumed by id, also after a restart when the run store is durable). Turns within a context are serialized by core's lane. Concurrent turns on the same context are queued, not parallelized.
 - **No steering, no approvals.** The exec SDK cannot talk to a running turn and cannot ask a person: `steer` is answered by core with an honest `queued` (`steer-unsupported`) and `interrupt` aborts the turn; there is no `interactions` section and no `input-required`. Both would need Codex's experimental app-server protocol, which this wrapper does not use.
 - **`timeouts.prompt` is not applied** (it never was for Codex): a turn runs until Codex ends it or the task is canceled.
+- **Text only.** Only the text parts of a message are sent to Codex; file and data parts are ignored. The answer is one text artifact; there is no structured (JSON schema) output.
+- **No cost in usage.** `x-usage` has token counts only.
+- **No authentication** on the HTTP endpoints, and the task and run stores are in memory unless you embed the wrapper and pass your own.
 - In `streamArtifactChunks` mode the stored task holds the response text twice (the chunks, then the last-chunk marker with the full text, both appended). This is the behaviour of earlier releases and is kept.
 - **Docker: shell sandboxing requires elevated privileges.** Codex wraps every shell command in `bwrap` (Bubblewrap), which creates Linux user namespaces. Standard Docker containers block unprivileged namespace creation, so shell tool calls fail inside a container unless you run with `--privileged` or `--security-opt=seccomp:unconfined`. For local development, running with `server.sh` directly (no Docker) is recommended.
 - **ChatGPT subscription: OAuth tokens expire.** When using ChatGPT Plus/Pro authentication (via `codex login`), the tokens in `~/.codex/auth.json` are short-lived. When they expire the agent returns auth errors; re-run `codex login` on the host to refresh. For long-running or unattended deployments, `OPENAI_API_KEY` is more reliable.
@@ -532,4 +614,4 @@ Set `RUN_CODEX_INTEGRATION_TESTS=true` to include the live integration test in `
 
 ## License
 
-[MIT](../LICENSE) © Shashi Kanth
+[MIT](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/LICENSE) © Shashi Kanth

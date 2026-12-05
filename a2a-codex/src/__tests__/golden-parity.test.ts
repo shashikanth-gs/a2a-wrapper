@@ -14,6 +14,8 @@
  *     old executor never emitted for a thrown error (it only did for a `turn.failed` event).
  *  5. A stream that reports `turn.failed` and then ends cleanly FAILS the task with the turn's error (the old executor completed
  *     it with an empty answer).
+ *  6. `agent_finished` also carries `taskUsage`: what the task spent, next to Codex's running total of the thread in `usage`
+ *     (unchanged). It is removed from the received events before comparing; `config-applied.test.ts` asserts it.
  */
 
 import { readFileSync } from "node:fs";
@@ -65,7 +67,8 @@ describe("provider output equals the executor it replaced (golden)", () => {
       const { server } = serve(s);
       const got = await server.stream({ text: "hello", contextId: "ctx-g" });
       expect(got.error ? String(got.error) : undefined).toBe(golden[s.name].streamError);
-      const events = got.events.map(summarizeEvent).map((e) => noIds(e));
+      // difference 6: `taskUsage` is additional
+      const events = got.events.map(summarizeEvent).map((e) => JSON.parse(JSON.stringify(noIds(e), (k, x) => (k === "taskUsage" ? undefined : x))));
       expect(events).toEqual(expectedStream(s.name, noIds(golden[s.name].stream)));
     });
 

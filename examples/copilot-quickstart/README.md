@@ -58,7 +58,7 @@ Because this is standard A2A, the same server also works with the official A2A S
 
 ## Security
 
-The endpoint has no built-in authentication, and Copilot can act on your machine depending on its tool permissions. Keep it on `127.0.0.1` (as this config does) and read the [Security Guide](../../docs/security.md) before exposing it.
+The endpoint has no built-in authentication, and Copilot can act on your machine depending on its tool permissions. Keep it on `127.0.0.1` (as this config does) and read the [Security Guide](../../docs/guides/security.md) before exposing it.
 
 ## Next
 

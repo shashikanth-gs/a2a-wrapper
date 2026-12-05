@@ -23,7 +23,7 @@ import {
   slugAgentId,
   type TaskInvocationKind,
 } from "./attributes.js";
-import { extractA2ATraceContext, runWithTaskOtelStore, type TaskOtelStore } from "./context.js";
+import { extractA2ATraceContext, requestMethodName, runWithTaskOtelStore, type TaskOtelStore } from "./context.js";
 import { decideInbound, resolvePropagationSettings } from "./propagation.js";
 import {
   resolveOtelEmissionPolicy,
@@ -137,6 +137,7 @@ export function instrumentExecutor(
       sessionId: trace.sessionId,
       gateway: trace.gateway,
       messageId,
+      methodName: requestMethodName(ctx),
       invocation,
       invocationKind,
     });

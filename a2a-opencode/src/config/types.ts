@@ -151,7 +151,7 @@ export interface FeatureFlags {
 
 /** Timeout settings. */
 export interface TimeoutConfig {
-  /** Timeout for a single prompt in ms (default: 300_000 = 5 min) */
+  /** Time limit of one turn in ms (default: 600_000 = 10 min). When it elapses the session's work is stopped and the task fails with code `timeout`. */
   prompt?: number;
   /** Polling interval in ms for fallback (default: 2_000) */
   pollingInterval?: number;

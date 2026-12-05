@@ -7,7 +7,7 @@
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { substituteEnvTokensInRecord, substituteEnvTokensInString, normalizeModel } from "@a2a-wrapper/core";
+import { substituteEnvTokensInRecord, substituteEnvTokensInString, normalizeModel, commonEnvOverrides } from "@a2a-wrapper/core";
 import { DEFAULTS } from "./defaults.js";
 import type { AgentConfig, McpServerConfig } from "./types.js";
 
@@ -53,15 +53,10 @@ export function loadConfigFile(filePath: string): AgentConfig {
 export function loadEnvOverrides(): Partial<AgentConfig> {
   const cfg: Partial<AgentConfig> = {};
 
-  const port = process.env["PORT"];
-  const hostname = process.env["HOSTNAME"];
-  const advertiseHost = process.env["ADVERTISE_HOST"];
-  if (port || hostname || advertiseHost) {
-    cfg.server = {};
-    if (port) cfg.server.port = parseInt(port, 10);
-    if (hostname) cfg.server.hostname = hostname;
-    if (advertiseHost) cfg.server.advertiseHost = advertiseHost;
-  }
+  // PORT, BIND_HOST (or an address-shaped HOSTNAME), ADVERTISE_HOST, AGENT_NAME, AGENT_DESCRIPTION: core reads them, the
+  // same way for every wrapper. Only what is set is returned.
+  const common = commonEnvOverrides();
+  if (common.server) cfg.server = common.server;
 
   const workspaceDir = process.env["WORKSPACE_DIR"];
   const model = process.env["ANTIGRAVITY_MODEL"] ?? process.env["GEMINI_MODEL"];
@@ -101,11 +96,7 @@ export function loadEnvOverrides(): Partial<AgentConfig> {
     cfg.logging = { level: logLevel };
   }
 
-  const agentName = process.env["AGENT_NAME"];
-  const agentDesc = process.env["AGENT_DESCRIPTION"];
-  if (agentName || agentDesc) {
-    cfg.agentCard = { name: agentName ?? "", description: agentDesc ?? "" };
-  }
+  if (common.agentCard) cfg.agentCard = common.agentCard as AgentConfig["agentCard"];
 
   return cfg;
 }
