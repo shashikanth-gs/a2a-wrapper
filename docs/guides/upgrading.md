@@ -55,6 +55,8 @@ Config files, CLI flags and environment variables of the previous versions keep 
 | The bridge protocol is version 2 | a2a-antigravity with a custom `antigravity.bridgePath` | Update the custom bridge |
 | With `antigravity.conversationId` set, every message opens its own SDK session on that conversation | a2a-antigravity | Also set `antigravity.saveDir` (a warning is logged without it) |
 | MCP servers go to the Claude CLI in the initialize request, not on the command line | a2a-claude with `executablePathOverride` | Nothing: a custom executable stays on the command line |
+| The `HOSTNAME` environment variable sets the bind address only when it holds an IP address or `localhost`. Before, any value was used, including the machine or container name that Docker and shells put there | All | Use the new `BIND_HOST` variable (or `server.hostname` / `--hostname`) if you set `HOSTNAME` to a DNS name to choose the bind address |
+| `AGENT_NAME` and `AGENT_DESCRIPTION` (and `--agent-name` / `--agent-description`) each change only their own field. Before, setting one could blank the other | All | Nothing |
 | `session.ttl` keeps its meaning; `session.idleTtl` (and `session.maxAge` in a2a-opencode) are new and optional | All | Nothing |
 
 ### What a client sees
