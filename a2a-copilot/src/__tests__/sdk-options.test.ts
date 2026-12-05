@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { parseCliUrl } from "../copilot/cli-url.js";
 import { CopilotProvider } from "../copilot/provider.js";
-import { buildByokOptions, buildSessionOptions } from "../copilot/session-options.js";
+import { buildByokOptions, buildSessionOptions, resumeRoutingOptions } from "../copilot/session-options.js";
 import { makeConfig } from "./helpers/config.js";
 
 const connectionOf = (copilot: Record<string, unknown>, otel?: unknown): any => {
@@ -70,5 +70,16 @@ describe("BYOK", () => {
     const opts = buildSessionOptions(makeConfig());
     expect(opts.inference).toBeUndefined();
     expect(opts.github).toBeUndefined();
+  });
+});
+
+describe("routing on resume", () => {
+  // The runtime keeps a session's routing: without this, removing `provider` breaks every session created with it.
+  it("is reset to Copilot's own models when no provider is configured", () => {
+    expect(resumeRoutingOptions({ model: "auto" })).toEqual({ inference: { defaultProvider: null }, github: { capi: { enabled: true } } });
+  });
+
+  it("is left to the BYOK options when a provider is configured", () => {
+    expect(resumeRoutingOptions({ model: "llama3", provider: { type: "openai", baseUrl: "http://localhost:11434/v1" } })).toEqual({});
   });
 });

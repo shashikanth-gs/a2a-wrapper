@@ -85,6 +85,17 @@ export function buildByokOptions(
 }
 
 /**
+ * Routing to add when resuming without BYOK. The runtime keeps a session's provider routing, so a session created with
+ * BYOK would otherwise fail to resume (`Default BYOK provider "byok" is not registered`) once `provider` is removed.
+ */
+export function resumeRoutingOptions(
+  copilot: AgentConfig["copilot"] | undefined,
+): Pick<SessionOptionsBase, "inference" | "github"> {
+  if (copilot?.provider) return {};
+  return { inference: { defaultProvider: null }, github: { capi: { enabled: true } } };
+}
+
+/**
  * The persona preamble wrapped around a `replace`-mode system prompt: keeps a deployed agent from leaking tool names,
  * MCP servers or its vendor.
  */

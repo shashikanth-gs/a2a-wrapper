@@ -58,7 +58,7 @@ import {
   type CopilotUserInputRequest,
 } from "./interactions.js";
 import { McpEvidenceHooks } from "./mcp-hooks.js";
-import { buildByokOptions, buildMcpServers, buildSessionOptions } from "./session-options.js";
+import { buildByokOptions, buildMcpServers, buildSessionOptions, resumeRoutingOptions } from "./session-options.js";
 import { parseCliUrl } from "./cli-url.js";
 import { CopilotTurn, describeFailure } from "./turn.js";
 import type { CopilotClientLike, CopilotSession } from "./types.js";
@@ -317,6 +317,11 @@ export class CopilotProvider implements ProviderExecutor {
       lastUsed: Date.now(),
     };
     const opts = buildSessionOptions(this.config);
+    if (how === "resume") {
+      const routing = resumeRoutingOptions(this.config.copilot);
+      if (routing.github) opts.github = { ...(opts.github as object), ...routing.github };
+      if (routing.inference) opts.inference = { ...(opts.inference as object), ...routing.inference };
+    }
     opts.hooks = { handlers: entry.hooks.getHooks() };
     opts.permissions = {
       onRequest: (request: CopilotPermissionRequest, invocation: unknown) => this.onPermission(entry, request, invocation),

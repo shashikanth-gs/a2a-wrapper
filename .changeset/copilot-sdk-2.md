@@ -14,3 +14,5 @@ Config files, flags, environment variables and stored Copilot sessions keep work
 
 Fixed: with `interactions.mode: "ask"`, denying a permission request without feedback left the task `working` until
 `timeouts.prompt`. The model is now told of the denial and answers it.
+
+Fixed: a session created with a BYOK `copilot.provider` can be resumed after the provider is removed from the config.
