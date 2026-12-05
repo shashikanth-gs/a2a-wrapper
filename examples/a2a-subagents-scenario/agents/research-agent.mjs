@@ -115,12 +115,13 @@ function handleJsonRpc(body) {
 
   const taskId = `research-task-${Date.now()}`;
 
+  // a2a-mcp-skillmap sends the called skill and the tool arguments as a data
+  // part: { kind: "data", data: { skillId, args } }. Plain A2A callers send text.
   const parts = req.params?.message?.parts ?? [];
-  const textPart = parts.find((p) => p.kind === "text" || p.type === "text");
-  const messageText = textPart?.text ?? JSON.stringify(req.params);
-
-  const skillHint = (req.params?.metadata?.skillId ?? req.method ?? "search").toLowerCase();
-  const skillId = skillHint.includes("summar") ? "summarize" : "search";
+  const call = parts.find((p) => p.kind === "data" && p.data?.skillId)?.data;
+  const textPart = parts.find((p) => p.kind === "text");
+  const messageText = call?.args?.message ?? textPart?.text ?? "";
+  const skillId = call?.skillId ?? "search";
 
   const artifact = handleSkill(skillId, messageText);
 

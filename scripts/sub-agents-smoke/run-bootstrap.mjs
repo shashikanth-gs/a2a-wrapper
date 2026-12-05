@@ -50,7 +50,10 @@ async function main() {
   }
 
   // 2. Spawn the bridge.
-  const child = spawn(result.descriptor.command, result.descriptor.args, {
+  // On Windows `npx` is a .cmd file, which `spawn` only runs through cmd.exe.
+  const { command, args } = result.descriptor;
+  const win = process.platform === "win32";
+  const child = spawn(win ? "cmd.exe" : command, win ? ["/d", "/s", "/c", command, ...args] : args, {
     stdio: ["pipe", "pipe", "pipe"],
     env: { ...process.env, FASTMCP_LOG_LEVEL: "INFO" },
   });
