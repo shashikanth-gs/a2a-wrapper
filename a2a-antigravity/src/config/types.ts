@@ -99,7 +99,8 @@ export interface AntigravityConfig {
   /**
    * An SDK conversation id every session resumes: one fixed conversation shared by all contexts. Omitted by default.
    * While it is set no context is bound to a conversation (`session.reuseByContext`, `ttl` and `idleTtl` do not apply) and
-   * every message opens its own SDK session on it. Needs `saveDir`.
+   * every message opens its own SDK session on it. Needs `saveDir`: without it every message starts without history
+   * (a warning is logged at start-up).
    */
   conversationId?: string;
   /** JSON schema object or path string for structured output. */
