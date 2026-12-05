@@ -136,7 +136,7 @@ describe("ask mode: permission requests reach the client", () => {
 
     // "no" denies; the second request parks the run again, which is what the blocking reply returns
     const reply1 = h.server.send({ text: "no", contextId: "ctx", taskId });
-    expect(await decision).toEqual({ kind: "reject" });
+    expect(await decision).toEqual({ kind: "reject", feedback: "The permission request was denied." }) // never bare: that aborts the turn;
     const decision2 = options.permissions.onRequest(shell, invocation);
     const second = promptOf(await reply1);
 
@@ -256,9 +256,9 @@ describe("the mapping", () => {
     const by = { id: "u", kind: "user" };
     expect(permissionResult({ outcome: "selected", optionId: "allow", by }, false)).toEqual({ kind: "approve-once" });
     expect(permissionResult({ outcome: "selected", optionId: "reject", feedback: "no", by }, false)).toEqual({ kind: "reject", feedback: "no" });
-    expect(permissionResult({ outcome: "selected", optionId: "something-else", by }, false)).toEqual({ kind: "reject" });
-    expect(permissionResult({ outcome: "declined", by }, false)).toEqual({ kind: "reject" });
-    expect(permissionResult({ outcome: "dismissed" }, false)).toEqual({ kind: "reject" });
+    expect(permissionResult({ outcome: "selected", optionId: "something-else", by }, false)).toEqual({ kind: "reject", feedback: expect.any(String) });
+    expect(permissionResult({ outcome: "declined", by }, false)).toEqual({ kind: "reject", feedback: expect.any(String) });
+    expect(permissionResult({ outcome: "dismissed" }, false)).toEqual({ kind: "reject", feedback: expect.any(String) });
     for (const outcome of ["canceled", "expired", "withdrawn"] as const) expect(permissionResult({ outcome }, false)).toEqual({ kind: "user-not-available" });
     expect(permissionResult({ outcome: "unavailable", reason: "x", code: "policy-auto" }, false)).toMatchObject({ kind: "reject" });
     expect(permissionResult({ outcome: "unavailable", reason: "x", code: "policy-auto" }, true)).toEqual({ kind: "approve-once" });

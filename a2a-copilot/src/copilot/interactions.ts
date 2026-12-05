@@ -105,6 +105,17 @@ export function permissionInteraction(request: CopilotPermissionRequest): CoreIn
 /** What the model is told when a request could not be put to a person. Fixed: core's own reason text is internal. */
 export const UNAVAILABLE_FEEDBACK = "The permission request could not be put to a person, so it was denied.";
 
+/** What the model is told when a denial comes without a reason of its own. */
+export const DENIED_FEEDBACK = "The permission request was denied.";
+
+/**
+ * A denial. Always with feedback: on a `reject` without it the runtime aborts the whole turn (an `aborted` idle) instead
+ * of letting the model answer, and the task would wait for an end that never comes.
+ */
+export function rejection(feedback?: string): CopilotPermissionResult {
+  return { kind: "reject", feedback: feedback || DENIED_FEEDBACK };
+}
+
 /** Is this `unavailable` the "nobody is asked" case (the policy is `auto`, or the runtime has no interactions)? */
 export function nobodyWasAsked(result: CoreInteractionResult): boolean {
   return result.outcome === "unavailable" && (result.code === "policy-auto" || result.code === "interactions-disabled");
@@ -120,17 +131,17 @@ export function permissionResult(result: CoreInteractionResult, providerAuto: bo
   switch (result.outcome) {
     case "selected":
       if (result.optionId === ALLOW_ONCE.id) return { kind: "approve-once" };
-      return { kind: "reject", ...(result.feedback ? { feedback: result.feedback } : {}) };
+      return rejection(result.feedback);
     case "unavailable":
-      return providerAuto && nobodyWasAsked(result) ? { kind: "approve-once" } : { kind: "reject", feedback: UNAVAILABLE_FEEDBACK };
+      return providerAuto && nobodyWasAsked(result) ? { kind: "approve-once" } : rejection(UNAVAILABLE_FEEDBACK);
     case "declined":
-      return { kind: "reject", ...(result.feedback ? { feedback: result.feedback } : {}) };
+      return rejection(result.feedback);
     case "canceled":
     case "expired":
     case "withdrawn":
       return { kind: "user-not-available" };
     default:
-      return { kind: "reject" };
+      return rejection();
   }
 }
 

@@ -53,6 +53,7 @@ import {
   permissionResult,
   questionAnswer,
   questionInteraction,
+  rejection,
   type CopilotPermissionRequest,
   type CopilotUserInputRequest,
 } from "./interactions.js";
@@ -349,7 +350,7 @@ export class CopilotProvider implements ProviderExecutor {
       return permissionResult(result, !this.askMode);
     } catch (e) {
       log.warn("Permission request failed", { error: (e as Error).message });
-      return this.askMode ? { kind: "reject" } : approve();
+      return this.askMode ? rejection() : approve();
     }
   }
 
