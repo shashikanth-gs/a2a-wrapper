@@ -69,9 +69,9 @@ Shared by all wrappers:
 | Variable | Sets |
 |---|---|
 | `PORT` | `server.port` |
-| `HOSTNAME` | `server.hostname`, the bind address |
+| `BIND_HOST` | `server.hostname`, the bind address. `HOSTNAME` is read too, but only when it holds an IP address or `localhost` |
 | `ADVERTISE_HOST` | `server.advertiseHost` |
-| `AGENT_NAME`, `AGENT_DESCRIPTION` | `agentCard.name`, `agentCard.description`. Set both or neither |
+| `AGENT_NAME`, `AGENT_DESCRIPTION` | `agentCard.name`, `agentCard.description`. Each sets only its own field |
 | `STREAM_ARTIFACTS` | `features.streamArtifactChunks`. Only the exact value `true` turns it on |
 | `LOG_LEVEL` | `logging.level` |
 | `A2A_EVENTS_TRANSPORT`, `A2A_EVENTS_HTTP_URL` | `events.transport`, `events.httpUrl` |
@@ -87,12 +87,7 @@ Per wrapper:
 | a2a-codex | `CODEX_MODEL`, `WORKSPACE_DIR`, `CODEX_HOME` |
 | a2a-antigravity | `GEMINI_API_KEY`, `GEMINI_MODEL`, `ANTIGRAVITY_AUTH_MODE`, `ANTIGRAVITY_PYTHON`, `GOOGLE_PROJECT`, `GOOGLE_LOCATION`, `WORKSPACE_DIR` |
 
-Two traps:
-
-- **`HOSTNAME` is the bind address.** Docker sets `HOSTNAME` to the container id and some shells export the machine name. The wrapper then tries to bind to that name. Pass `--hostname` explicitly, which wins.
-- **`AGENT_NAME` without `AGENT_DESCRIPTION` blanks the description**, and the other way round. The same holds for `--agent-name` and `--agent-description`.
-
-Both are reported as code issues to the maintainer; they are documented here because they are how the code behaves today.
+`HOSTNAME` deserves a note: Docker sets it to the container id and many shells export the machine name. Such a value is not a bind address and is ignored; only an IP address or `localhost` in `HOSTNAME` is used. Use `BIND_HOST` or `--hostname` to be explicit.
 
 ## CLI flags
 
@@ -104,7 +99,7 @@ Shared by all wrappers:
 | `--port <n>`, `-p` | Listen port |
 | `--hostname <addr>` | Bind address |
 | `--advertise-host <host>` | Host name in the agent card URLs |
-| `--agent-name <name>`, `--agent-description <text>` | Agent card name and description (set both) |
+| `--agent-name <name>`, `--agent-description <text>` | Agent card name and description; each sets only its own field |
 | `--stream-artifacts`, `--no-stream-artifacts` | Send the answer in chunks, or as one artifact at the end (default) |
 | `--log-level <level>` | `debug`, `info`, `warn`, `error` |
 | `--help`, `-h`, `--version`, `-v` | |

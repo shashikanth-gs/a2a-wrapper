@@ -21,7 +21,7 @@ An `a2a-*` wrapper turns a coding agent — one that can read files, edit files 
 
 `server.hostname` controls the bind address. `server.advertiseHost` / `advertiseProtocol` only change the URLs written into the agent card; they do not restrict who can connect.
 
-The wrappers also read the bind address from the `HOSTNAME` environment variable, which overrides the config file (the `--hostname` flag overrides both). Docker and some shells set `HOSTNAME` to the machine's name, so check the bind address logged at startup (`A2A server started` with `bind`) rather than assuming the config value is in effect.
+The bind address can also come from the `BIND_HOST` environment variable, which overrides the config file (the `--hostname` flag overrides both). The older `HOSTNAME` variable is read only when it holds an IP address or `localhost`; the machine or container name that Docker and many shells put there is ignored. The bind address in effect is logged at startup (`A2A server started` with `bind`).
 
 Every route is unauthenticated, not only the A2A transports: the agent card, `/health`, and the wrapper routes such as `/context`, `POST /context/build` (which starts a model run) and OpenCode's `/mcp/status`. Whoever can reach the port can also cancel a task, answer a pending question and steer a running task.
 

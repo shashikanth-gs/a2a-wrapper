@@ -40,6 +40,7 @@ export type {
 } from "./config/types.js";
 
 export { loadConfigFile, resolveConfig } from "./config/loader.js";
+export { agentCardOverride, commonEnvOverrides, type CommonEnvOverrides } from "./config/env.js";
 
 // ─── Events ─────────────────────────────────────────────────────────────────
 

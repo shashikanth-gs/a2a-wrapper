@@ -392,7 +392,7 @@ without a warning, so check spelling against the schema.
 |---|---|---|
 | `GITHUB_TOKEN` | GitHub token passed to the Copilot SDK (`copilot.githubToken`). Not used with `COPILOT_CLI_URL` | the Copilot runtime's stored login (`gh auth login`) |
 | `PORT` | Server port | `3000` |
-| `HOSTNAME` | Bind address. Docker and some shells set `HOSTNAME` themselves, and it then overrides `server.hostname`; pass `--hostname` to be sure | `0.0.0.0` |
+| `BIND_HOST` | Bind address. `HOSTNAME` is still read when it holds an IP address or `localhost`; a machine or container name in it (Docker and many shells set one) is ignored | `0.0.0.0` |
 | `ADVERTISE_HOST` | Hostname in agent card URLs | `localhost` |
 | `COPILOT_MODEL` | LLM model | `auto` |
 | `COPILOT_CLI_URL` | External Copilot CLI URL | auto |
@@ -1108,8 +1108,7 @@ copies `dist/`, `node_modules/` and the example `agents/` to `/app`, runs as the
 `node dist/cli.js` with the arguments you pass (default `--config agents/example/config.json`). Notes:
 
 - There is no `gh` CLI in the image: pass `GITHUB_TOKEN` (or use a [custom provider](#bring-your-own-model-byok)).
-- Docker sets the `HOSTNAME` variable in every container, and the wrapper reads `HOSTNAME` as its bind address. Add
-  `--hostname 0.0.0.0` to the arguments if the server must listen on all interfaces.
+- The server listens on `0.0.0.0` in the container (the container id Docker puts in `HOSTNAME` is not taken as the bind address).
 - Set `ADVERTISE_HOST` (or `server.advertiseHost`) to the name clients use to reach the container.
 - `server.sh` and the `start.sh` scripts are not in the image.
 

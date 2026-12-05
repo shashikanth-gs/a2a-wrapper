@@ -109,9 +109,9 @@ Core owns the A2A protocol and `@a2a-js/sdk`; this package only knows the Codex 
 | `CODEX_MODEL` | No** | Pin a model; default `auto` = first model your account lists (`codex debug models`) |
 | `LOG_LEVEL` | No | `debug` \| `info` \| `warn` \| `error` (default: `info`) |
 | `PORT` | No | A2A server port (default: from config, fallback `3020`) |
-| `HOSTNAME` | No | Bind address (default: from config, fallback `0.0.0.0`). Many shells and every Docker container already export `HOSTNAME` as the machine name, and the wrapper then binds to that name |
+| `BIND_HOST` | No | Bind address (default: from config, fallback `0.0.0.0`). `HOSTNAME` is still read when it holds an IP address or `localhost`; a machine or container name in it (Docker and many shells set one) is ignored |
 | `ADVERTISE_HOST` | No | Hostname embedded in agent card URLs (default: `localhost`) |
-| `AGENT_NAME`, `AGENT_DESCRIPTION` | No | Override `agentCard.name` / `agentCard.description`. Set both: setting only one replaces the other with an empty string |
+| `AGENT_NAME`, `AGENT_DESCRIPTION` | No | Override `agentCard.name` / `agentCard.description`. Each sets only its own field |
 | `STREAM_ARTIFACTS` | No | Set `"true"` to stream artifact chunks; any other non-empty value forces buffered (default: buffered) |
 | `A2A_EVENTS_TRANSPORT`, `A2A_EVENTS_HTTP_URL` | No | Override `events.transport` (`a2a` \| `http` \| `both`) and `events.httpUrl` |
 | `CODEX_HOME` | No | Codex's own home directory (default `~/.codex`): credentials, the model cache and the thread files. Read by the Codex CLI and by the wrapper |
@@ -459,7 +459,7 @@ Options:
   --version                    Show version
 ```
 
-Short forms: `-c` (`--config`), `-p` (`--port`), `-w` (`--workspace`), `-m` (`--model`), `-h`, `-v`. Unknown flags are ignored without an error. `--agent-name` and `--agent-description` should be given together: giving only one replaces the other with an empty string. Without `--config` the server runs with the built-in defaults.
+Short forms: `-c` (`--config`), `-p` (`--port`), `-w` (`--workspace`), `-m` (`--model`), `-h`, `-v`. Unknown flags are ignored without an error. `--agent-name` and `--agent-description` each set only their own field. Without `--config` the server runs with the built-in defaults.
 
 ## Bundled Example Agents
 
@@ -520,7 +520,7 @@ docker run -p 3020:3020 \
 
 The container runs as the `node` user (`HOME=/home/node`), so `~/.codex` maps to `/home/node/.codex`. Mount read-write (not `:ro`) because the Codex CLI writes session state (the thread files that conversations resume from) alongside auth tokens. Add `-e CODEX_MODEL=<model id>` to pin a model.
 
-The image starts `agents/example/config.json`; pass `--config <path>` after the image name to use another one. Docker sets `HOSTNAME` to the container id, and the wrapper takes `HOSTNAME` as its bind address (see the environment table), so the server listens on the container's own address rather than `0.0.0.0`; pass `--hostname 0.0.0.0` after the image name if you need all interfaces.
+The image starts `agents/example/config.json`; pass `--config <path>` after the image name to use another one. The server listens on `0.0.0.0` in the container (the container id Docker puts in `HOSTNAME` is not taken as the bind address).
 
 **Shell sandboxing in Docker:** Codex isolates every shell command it runs using Linux user namespaces via `bwrap` (Bubblewrap). Standard Docker containers disable unprivileged namespaces, so shell tool calls fail unless you add `--privileged` or `--security-opt=seccomp:unconfined`. For local development with a ChatGPT subscription, using `server.sh` directly (without Docker) avoids this constraint entirely.
 

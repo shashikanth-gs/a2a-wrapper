@@ -99,7 +99,7 @@ wrapper does not add it to prompts.
 |---|---|---|
 | `--config <path>`, `--agent-json <path>`, `-c` | | The JSON config file |
 | `--port <n>`, `-p` | `PORT` | `server.port` (default `3030`) |
-| `--hostname <addr>` | `HOSTNAME` | `server.hostname` (default `0.0.0.0`) |
+| `--hostname <addr>` | `BIND_HOST` | `server.hostname` (default `0.0.0.0`) |
 | `--advertise-host <host>` | `ADVERTISE_HOST` | `server.advertiseHost` (default `localhost`) |
 | `--workspace <path>`, `--working-dir <path>`, `-w` | `WORKSPACE_DIR` | `claude.workingDirectory` |
 | `--model <model>`, `-m` | `CLAUDE_MODEL` | `claude.model` |
@@ -112,9 +112,8 @@ wrapper does not add it to prompts.
 | `--log-level <level>` | `LOG_LEVEL` | `logging.level` (`debug`, `info`, `warn`, `error`) |
 | `--help`, `-h` / `--version`, `-v` | | Print usage / the package version |
 
-Notes: unknown flags are ignored without an error. `HOSTNAME` is read from the environment, and containers and some
-shells set it to the machine's name, which then replaces `server.hostname` unless `--hostname` is passed. Setting only one
-of `AGENT_NAME` / `AGENT_DESCRIPTION` (or of the two flags) replaces the other with an empty string, so set both.
+Notes: unknown flags are ignored without an error. `HOSTNAME` is still read when it holds an IP address or `localhost`; a machine or container name in it (Docker and many shells set one) is ignored. `AGENT_NAME` /
+`AGENT_DESCRIPTION` and the two flags each set only their own field.
 `advertiseProtocol` and everything else has no flag or variable: use the config file.
 
 ## Release Channels
@@ -903,9 +902,8 @@ not built or tested in CI, so treat the `Dockerfile` as a starting point. Things
 
 - The process runs as `node` (uid 1000): the mounted workspace must be writable by that user for Claude to edit files.
 - Claude session transcripts are written inside the container (`/home/node/.claude`), so they are lost with the container.
-- Docker sets `HOSTNAME` to the container id, and the wrapper reads `HOSTNAME` as the bind address; if you need the
-  server on all interfaces (for example for a health check against `localhost` inside the container), pass
-  `--config agents/example/config.json --hostname 0.0.0.0` after the image name (arguments replace the default `--config`).
+- The server listens on `0.0.0.0` in the container (the container id Docker puts in `HOSTNAME` is not taken as the bind
+  address). To pass other arguments, put `--config agents/example/config.json ...` after the image name (arguments replace the default `--config`).
 - Set `ADVERTISE_HOST` (and `server.advertiseProtocol` in the config) to what clients use to reach the container.
 - The image has no `git` or other development tools beyond what `node:20-slim` ships; add what your agent's shell commands need.
 

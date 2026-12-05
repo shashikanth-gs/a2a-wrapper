@@ -433,7 +433,7 @@ Only the string `true` turns a boolean variable on; any other non-empty value tu
 | Variable | Description | Default |
 |---|---|---|
 | `PORT` | Server port | `3000` |
-| `HOSTNAME` | Bind address. Docker sets `HOSTNAME` in every container (to the container id), and the variable overrides `server.hostname`: in a container the wrapper binds to the container's own hostname unless you pass `--hostname 0.0.0.0` | `0.0.0.0` |
+| `BIND_HOST` | Bind address. `HOSTNAME` is still read when it holds an IP address or `localhost`; a machine or container name in it (Docker and many shells set one) is ignored | `0.0.0.0` |
 | `ADVERTISE_HOST` | Hostname in agent card URLs | `localhost` |
 | `OPENCODE_URL` | OpenCode server URL | `http://localhost:4096` |
 | `OPENCODE_API_VERSION` | `auto`, `1` or `2` (OpenCode server API generation) | `auto` |
@@ -446,7 +446,7 @@ Only the string `true` turns a boolean variable on; any other non-empty value tu
 | `INTERACTIONS_MODE` | `auto` (nobody is asked) or `ask` (permissions and questions go to the A2A client) | `auto` |
 | `STREAM_ARTIFACTS` | Stream chunks in real time | `false` |
 | `LOG_LEVEL` | `debug`\|`info`\|`warn`\|`error` | `info` |
-| `AGENT_NAME` | Override agent card name. Set `AGENT_DESCRIPTION` too: setting only one of the two replaces the other with an empty string | _(from config)_ |
+| `AGENT_NAME` | Override agent card name. | _(from config)_ |
 | `AGENT_DESCRIPTION` | Override agent card description (same caveat) | _(from config)_ |
 | `MCP_<NAME>_URL` | Override the `url` of the remote MCP server whose config key is `<name>` in lower case (`MCP_MY_TOOLS_URL` sets `mcp.my_tools.url`). Only useful for a server that is already in the config | _(from config)_ |
 | `A2A_EVENTS_TRANSPORT` | `a2a`, `http` or `both`; overrides `events.transport` | _(from config)_ |
@@ -958,7 +958,7 @@ docker run -p 3000:3000 \
 
 Notes:
 
-- `--hostname 0.0.0.0` is there because Docker sets the `HOSTNAME` variable in the container and the wrapper reads `HOSTNAME` as its bind address (see [Environment Variables](#environment-variables)).
+- `--hostname 0.0.0.0` states the bind address explicitly; it is also the default (the container id Docker puts in `HOSTNAME` is not taken as the bind address, see [Environment Variables](#environment-variables)).
 - On Linux, `host.docker.internal` needs `--add-host=host.docker.internal:host-gateway`. The OpenCode server must listen on an address the container can reach, not only on `127.0.0.1`.
 - `opencode.projectDirectory` is a path on the OpenCode server's machine. `memory`, `GET /context` and `subAgents` read and write files in that directory from the wrapper's side, so they only work when the container mounts the same directory at the same path.
 - The agent card advertises `http://localhost:3000` unless you set `ADVERTISE_HOST` (and `server.advertiseProtocol`) to the address callers use.

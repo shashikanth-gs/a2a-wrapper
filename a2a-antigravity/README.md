@@ -303,8 +303,8 @@ Setup options:
 Notes:
 
 - The server command ignores options it does not know (no error). `setup` rejects them.
-- Pass `--agent-name` and `--agent-description` together: one alone sets the other to an empty string. The same holds
-  for the `AGENT_NAME` / `AGENT_DESCRIPTION` environment variables.
+- `--agent-name` and `--agent-description` can be given separately; each sets only its own field. The same holds for the
+  `AGENT_NAME` / `AGENT_DESCRIPTION` environment variables.
 - `server.advertiseProtocol` (`http` or `https`, default `http`) has no flag: set it in the config file.
 
 ### Programmatic API
@@ -482,11 +482,11 @@ server or of the Python process.
 | `GOOGLE_CLOUD_PROJECT` / `GOOGLE_PROJECT` | Required for `adc` | Vertex project |
 | `GOOGLE_CLOUD_LOCATION` / `GOOGLE_LOCATION` | Required for `adc` | Vertex location |
 | `PORT` | No | A2A server port |
-| `HOSTNAME` | No | Bind address |
+| `BIND_HOST` | No | Bind address (`server.hostname`). `HOSTNAME` is still read when it holds an IP address or `localhost`; a machine or container name in it (Docker and many shells set one) is ignored |
 | `ADVERTISE_HOST` | No | Hostname embedded in agent card URLs |
 | `STREAM_ARTIFACTS` | No | Set `"true"` to stream artifact chunks (any other value turns it off) |
 | `LOG_LEVEL` | No | `debug` \| `info` \| `warn` \| `error` |
-| `AGENT_NAME` / `AGENT_DESCRIPTION` | No | Agent card name and description (set both, see the CLI notes) |
+| `AGENT_NAME` / `AGENT_DESCRIPTION` | No | Agent card name and description; each sets only its own field |
 
 *Can also be set via `antigravity.workingDirectory` in config or `--workspace`. `WORKSPACE_DIR` is an override like the
 others; the example configs additionally reference it as `${WORKSPACE_DIR}`.

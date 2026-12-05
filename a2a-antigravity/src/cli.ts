@@ -6,7 +6,7 @@
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { Logger, bootstrapOtelSdkFromConfig, shutdownOtelSdk } from "@a2a-wrapper/core";
+import { Logger, bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride } from "@a2a-wrapper/core";
 import { resolveConfig } from "./config/loader.js";
 import type { AgentConfig, AntigravityConfig } from "./config/types.js";
 import { createA2AServer } from "./server/index.js";
@@ -163,11 +163,9 @@ function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig> 
     }
   }
 
-  if (values["agent-name"] || values["agent-description"]) {
-    overrides.agentCard = { name: "", description: "" };
-    if (values["agent-name"]) overrides.agentCard.name = values["agent-name"] as string;
-    if (values["agent-description"]) overrides.agentCard.description = values["agent-description"] as string;
-  }
+  // Only the flags that were given: one alone must not blank the other field (core's rule, the same in every wrapper).
+  const cardOverride = agentCardOverride(values["agent-name"] as string | undefined, values["agent-description"] as string | undefined);
+  if (cardOverride) overrides.agentCard = cardOverride as AgentConfig["agentCard"];
 
   const featureOverrides: Partial<AgentConfig["features"]> = {};
   if (values["stream-artifacts"]) featureOverrides.streamArtifactChunks = true;
