@@ -332,7 +332,8 @@ context until its binding expires (`session.ttl`).
 
 With `antigravity.conversationId` all contexts share that one fixed conversation
 (it must already exist in `saveDir`, see [What survives a restart](#what-survives-a-restart); the wrapper
-logs a warning at start-up when `saveDir` is not set). No context is bound, `reuseByContext`, `ttl` and
+logs a warning at start-up when `saveDir` is not set, because every
+message then fails with "cannot resume"). No context is bound, `reuseByContext`, `ttl` and
 `idleTtl` do not apply, and every message opens its own SDK session on it.
 
 After a server restart a task found still active is reported as stopped: the

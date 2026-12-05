@@ -425,10 +425,10 @@ export class AntigravityProvider implements ProviderExecutor {
       );
     }
 
-    // Not an error: the configuration still runs, but a fixed conversation that is not kept on disk has nothing to resume.
+    // Not a start-up error, but every message will fail: the SDK can only resume a fixed conversation that is on disk.
     if (ag.conversationId && !ag.saveDir) {
       log.warn(
-        "antigravity.conversationId is set without antigravity.saveDir: every message starts without history. " +
+        "antigravity.conversationId is set without antigravity.saveDir: every message will fail (\"cannot resume\"). " +
         "Set saveDir to the directory that holds the conversation.",
       );
     }

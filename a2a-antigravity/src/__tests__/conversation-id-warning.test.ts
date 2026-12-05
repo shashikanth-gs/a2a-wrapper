@@ -20,7 +20,7 @@ describe("conversationId without saveDir", () => {
   it("warns once at start-up", async () => {
     const warnings = await warningsAtStart({ conversationId: C1 });
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain("every message starts without history");
+    expect(warnings[0]).toContain("every message will fail");
   });
 
   it("is silent with a saveDir, or with no conversationId", async () => {
