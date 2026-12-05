@@ -82,11 +82,15 @@ export function looksLikeRawToolCall(text: string): boolean {
   return hasName && hasArgs;
 }
 
-/** The text of the failure as the caller sees it (the same wording the wrapper has always used). */
+/**
+ * The text of the failure as the caller sees it (the same wording the wrapper has always used). The missing-token hint is
+ * for the SDK's own "no permission handler" start-up error only: an error that merely contains the word "permission" (a
+ * file the agent may not read, a denied tool) keeps its own text.
+ */
 export function describeFailure(error: unknown, cliUrl: string | undefined): { message: string; code: "auth" | "unavailable" | "backend" } {
   const msg = (error as Error)?.message ?? String(error);
   const isConnErr = msg.includes("ECONNREFUSED") || msg.includes("ENOTFOUND") || msg.includes("connect") || msg.includes("socket");
-  const isAuthErr = msg.includes("onPermissionRequest") || msg.toLowerCase().includes("permission") || msg.includes("handler is required");
+  const isAuthErr = msg.includes("onPermissionRequest") || msg.includes("handler is required");
   if (isAuthErr) return { message: "GITHUB_TOKEN not set. Run `gh auth login` or set GITHUB_TOKEN env var.", code: "auth" };
   if (isConnErr && cliUrl) return { message: `Cannot reach GitHub Copilot CLI server at ${cliUrl}. Is it running?`, code: "unavailable" };
   return { message: `Error: ${msg}`, code: "backend" };
