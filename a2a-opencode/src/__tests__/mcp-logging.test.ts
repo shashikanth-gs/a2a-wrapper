@@ -7,7 +7,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OpenCodeClientWrapper } from "../opencode/client.js";
-import { registerMcpServers } from "../opencode/mcp-manager.js";
+import { redactText, registerMcpServers, rememberSecrets } from "../opencode/mcp-manager.js";
 
 const SECRETS = ["sk-env-SECRET-1", "Bearer hdr-SECRET-2", "arg-SECRET-3", "query-SECRET-4", "userinfo-SECRET-5"];
 
@@ -132,5 +132,17 @@ describe("what the OpenCode server answers is not logged raw", () => {
     expect(out).toContain("mcp.add response");
     expect(out).toContain("mcp.connect response");
     for (const secret of SECRETS) expect(out).not.toContain(secret);
+  });
+});
+
+describe("ordinary config values are not treated as secrets", () => {
+  it("a flag, a number or a short word in the config is not blanked out of every log line", () => {
+    rememberSecrets({
+      type: "local",
+      command: ["npx", "server", "true", "1000", "info"],
+      environment: { DEBUG: "true", PORT: "1000", LOG_LEVEL: "debug", API_KEY: "sk-live-0123456789" },
+    } as never);
+    const line = redactText("status true after 1000ms, level debug info, key sk-live-0123456789");
+    expect(line).toBe("status true after 1000ms, level debug info, key <redacted>");
   });
 });

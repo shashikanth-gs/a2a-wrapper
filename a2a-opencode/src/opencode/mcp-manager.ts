@@ -36,8 +36,11 @@ const knownSecrets = new Set<string>();
 
 export function rememberSecrets(config: McpServerConfig): void {
   if (!config || typeof config !== "object") return;
+  // Only what can be a secret: a flag, a number or a short word (`true`, `1000`, `debug`) is ordinary configuration, and
+  // replacing it would blank those words out of every log line. Short secrets in a URL or an `Authorization` value are
+  // still caught by the patterns in `redactText`.
   const add = (v: unknown): void => {
-    if (typeof v === "string" && v.length >= 4) knownSecrets.add(v);
+    if (typeof v === "string" && v.length >= 8 && !/^(?:\d+(?:\.\d+)?|true|false|null|undefined)$/i.test(v)) knownSecrets.add(v);
   };
   if (config.type === "remote") {
     for (const v of Object.values(config.headers ?? {})) add(v);
