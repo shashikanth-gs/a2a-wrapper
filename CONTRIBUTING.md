@@ -4,8 +4,11 @@ Thanks for your interest in contributing! This is a monorepo containing multiple
 
 ## Prerequisites
 
-- [Node.js](https://nodejs.org/) >= 20.0.0
+- [Node.js](https://nodejs.org/) >= 20.0.0 (CI tests Node.js 20 and 22)
 - npm (comes with Node.js)
+- Python 3 only if you work on `a2a-antigravity` (CI uses 3.12)
+
+CI runs on Linux (`ubuntu-latest`) only. macOS and Windows are not tested in CI, so run the test suite locally if your change is platform-sensitive (paths, process spawning, shell scripts).
 
 ## Repository Structure
 
@@ -18,8 +21,11 @@ a2a-wrapper/
 ├── a2a-opencode/          # a2a-opencode — OpenCode wrapper
 ├── a2a-codex/             # a2a-codex — OpenAI Codex SDK wrapper
 ├── a2a-antigravity/       # a2a-antigravity — Google Antigravity SDK wrapper
+├── docs/                  # Cross-cutting guides (security, observability) and design docs
+├── examples/              # Runnable multi-agent examples and demo stacks
+├── scripts/               # Repo checks (check-examples) and smoke scripts
 ├── turbo.json             # Turborepo task pipeline
-├── .changeset/            # Changesets versioning config
+├── .changeset/            # Changesets config and pending changesets
 └── package.json           # Root workspace config
 ```
 
@@ -66,6 +72,8 @@ npx turbo run typecheck
 # Clean build artifacts
 npx turbo run clean
 ```
+
+The root `package.json` has the same tasks as scripts (`npm run build`, `npm test`, `npm run typecheck`, `npm run clean`). `typecheck` and `test` build their dependencies first, so `@a2a-wrapper/core` is always compiled before a wrapper is checked against it.
 
 ### Examples and documentation snippets
 
@@ -127,15 +135,19 @@ This creates a markdown file in `.changeset/` — commit it with your PR.
 - Breaking changes → `major`
 - Documentation-only or CI-only changes → no changeset needed
 
+Wrappers depend on an exact `@a2a-wrapper/core` version, and Changesets updates that pin (`updateInternalDependencies: "patch"`), so a core release also releases every wrapper with at least a patch bump.
+
 ## Release Process
 
 Once a PR is merged to `main`, three things happen automatically:
 
-1. **CI** re-validates `main` (build, typecheck, test).
-2. **Canary publish** — once CI succeeds, every affected package is published to npm under the `canary` dist-tag with a snapshot version like `1.8.0-canary-20260812070958`. Install one with `npm install <package>@canary`. This never touches `main` — the snapshot version bump happens only in the CI runner and is discarded, so pending changesets are left intact.
-3. **Version Packages PR** — the Changesets bot opens/updates a PR on `main` that batches all pending changesets into real version bumps and CHANGELOG entries.
+1. **CI** (`ci.yml`) re-validates `main`: build, typecheck and test on Node.js 20 and 22 (Linux), `npm run check:examples`, and a smoke test of `a2a-antigravity`'s managed Python setup and npm package contents.
+2. **Canary publish** — once CI succeeds, every package with a pending changeset (and every package that depends on one) is published to npm under the `canary` dist-tag with a snapshot version like `1.8.0-canary-20260812070958` (the version the pending changesets would produce, plus a timestamp). Install one with `npm install <package>@canary`. This never touches `main` — the snapshot version bump happens only in the CI runner and is discarded, so pending changesets are left intact. When no changeset is pending (right after the Version Packages PR merged) nothing is published to `canary`.
+3. **Version Packages PR** (`version.yml`) — the Changesets bot opens/updates a PR titled "chore: version packages" that batches all pending changesets into real version bumps and CHANGELOG entries.
 
-When a maintainer merges the Version Packages PR, the release workflow checks whether a release is ready (no pending changesets and at least one package version not yet published) and, if so, waits for **manual approval** via the `release` GitHub Environment before running `npx changeset publish` under the `latest` dist-tag and creating GitHub releases.
+When a maintainer merges the Version Packages PR and CI passes on that commit, the release job checks whether a release is ready (no pending changesets and at least one public package whose version differs from the one on npm) and, if so, waits for **manual approval** via the `release` GitHub Environment. It then rebuilds, runs the tests and the `a2a-antigravity` Python setup check again, runs `npx changeset publish` (the `latest` dist-tag), pushes a git tag per published package and creates one combined GitHub release (`release-<date>-<run number>`) with the changelog sections of every package that was published.
+
+Publishing uses npm Trusted Publishing (OIDC); there is no npm token in the repository. The publish jobs run on Node.js 24 with npm 11.
 
 So `npm install <package>` always gets the latest approved stable release, while `npm install <package>@canary` gets the most recent merge to `main`.
 
@@ -143,7 +155,7 @@ Both the canary and stable-release publish steps live in the single `.github/wor
 
 ## Adding a New Wrapper
 
-Adding a new A2A wrapper (e.g. `a2a-claude`) requires no changes to the root config or core package:
+Adding a new A2A wrapper (e.g. `a2a-claude`) requires no changes to the root workspace config:
 
 1. Create a directory at the repo root following the `a2a-<name>` naming convention:
    ```
@@ -167,9 +179,10 @@ Adding a new A2A wrapper (e.g. `a2a-claude`) requires no changes to the root con
 
 2. In `package.json`, set:
    - `name` to `a2a-<name>`
-   - `@a2a-wrapper/core` as a dependency (`"*"`)
+   - `@a2a-wrapper/core` as a dependency, pinned to the exact current version like the existing wrappers (Changesets keeps the pin in sync on release)
    - `publishConfig.access` to `"public"`
-   - A `build`, `test`, and `typecheck` script
+   - `engines.node` to `">=20.0.0"`
+   - A `build`, `test`, `typecheck` and `clean` script
 
 3. Implement the `ProviderExecutor` interface from `@a2a-wrapper/core`. Wrappers use core's own types only: no `@a2a-js/sdk` import and no SDK type in any public declaration (both enforced by tests in `packages/core/src/__tests__/architecture/`).
 
@@ -187,6 +200,8 @@ Adding a new A2A wrapper (e.g. `a2a-claude`) requires no changes to the root con
    npx changeset
    ```
 
+7. Before the first release, a maintainer has to register the npm trusted publisher for the new package (workflow `publish.yml`, no environment) and add the package to the `fix-release-notes` job in `.github/workflows/publish.yml`. Add it to the package list in `SECURITY.md` as well.
+
 The `a2a-*` workspace glob in the root `package.json` automatically picks up the new directory — no config edits needed.
 
 ## Pull Request Process
@@ -201,7 +216,7 @@ The `a2a-*` workspace glob in the root `package.json` automatically picks up the
    ```bash
    npx changeset
    ```
-5. Open a pull request against `main`. CI will build and test across Node.js 20 and 22.
+5. Open a pull request against `main`. CI will build, typecheck and test on Node.js 20 and 22 (Linux only) and run `npm run check:examples`.
 6. Address review feedback and ensure CI passes.
 
 ## Code of Conduct

@@ -2,6 +2,8 @@
 
 How to collect traces from `a2a-*` wrappers with [OpenTelemetry](https://opentelemetry.io/), and how that relates to A2A sideband `trace.*` artifacts.
 
+Everything on this page needs `@a2a-wrapper/core` 3.0.0 or later and the wrapper releases built on it. Core 2.x has no OpenTelemetry support, no `otel` config section and no `events.transport: "both"`.
+
 ## Two channels (keep both)
 
 | Channel | Purpose | Transport |
@@ -18,7 +20,7 @@ Sideband is unchanged when you enable OTel. OTel does **not** replace A2A artifa
 | `@opentelemetry/api` | Optional peer of `@a2a-wrapper/core` — create spans / propagate context |
 | OpenTelemetry **SDK** + OTLP exporter | Owned by **your host app** or a wrapper CLI bootstrap — **not** a hard dependency of core |
 
-Without a registered `TracerProvider`, wrapper span calls are no-ops (zero overhead for most installs).
+Spans are created only when `otel.enabled` is `true` **and** a tracer is registered (`setOtelTracer`, a global `TracerProvider`, or the CLI bootstrap below). Otherwise wrapper span calls are no-ops (zero overhead for most installs).
 
 ### Register a tracer (library / host)
 
@@ -40,10 +42,14 @@ setOtelTracer(trace.getTracer("a2a-wrapper"));
 
 ### CLI bootstrap (Phase 4)
 
-Wrapper CLIs call `bootstrapOtelSdkFromConfig` when `otel.enabled` and
-`otel.exporter.endpoint` are set. That **dynamically imports** optional peers
-(`@opentelemetry/sdk-node`, `@opentelemetry/exporter-trace-otlp-http`). If they
-are missing, the process continues with no-op spans.
+Every wrapper CLI calls `bootstrapOtelSdkFromConfig` at startup. It does something only when
+`otel.enabled` is `true` and `otel.exporter.endpoint` is set: it then **dynamically imports**
+`@opentelemetry/api`, `@opentelemetry/sdk-node` (and `@opentelemetry/sdk-trace-base`, which
+`sdk-node` installs) and one exporter: `@opentelemetry/exporter-trace-otlp-proto` by default
+(`otel.exporter.protocol: "http/protobuf"`), or `@opentelemetry/exporter-trace-otlp-http` for
+`"http/json"`. If they are missing, a warning is printed once and the process continues with
+no-op spans. Spans are sent to `<endpoint>/v1/traces` (the suffix is added when absent), one
+request per span (`SimpleSpanProcessor`), under the service name `otel.serviceName`.
 
 ```bash
 # Keep these ranges: later releases need @opentelemetry/api 1.10, which
@@ -114,9 +120,12 @@ Mock-LLM smoke (no Phoenix): `node examples/mock-ollama/smoke.mjs`.
 
 | Field | Meaning |
 |---|---|
-| `otel.enabled` | Emit wrapper spans such as `a2a.task.execute` |
-| `otel.exporter.endpoint` | Shared OTLP hint inherited by backends when their own endpoint is omitted |
-| `otel.mirrorAgentEvents` | Also turn sideband tool events into wrapper OTel tool spans (default `false`) |
+| `otel.enabled` | Emit wrapper spans such as `a2a.task.execute` (default `false`) |
+| `otel.serviceName` | Service name of the CLI-bootstrapped SDK (default `a2a-wrapper`); also handed to the Copilot and Claude backends |
+| `otel.tracerName` | Tracer name used by the CLI bootstrap (default `a2a-wrapper`) |
+| `otel.exporter.endpoint` | OTLP HTTP base URL the CLI bootstrap exports to; also inherited by backends when their own endpoint is omitted |
+| `otel.exporter.protocol` | `http/protobuf` (default) or `http/json`. gRPC is not supported by the CLI bootstrap |
+| `otel.mirrorAgentEvents` | Also turn sideband tool events into wrapper OTel tool spans (default `false`). Has no effect while a backend exporter under `otel.backend` is configured, unless `emitOverlappingBackendSpans` is set |
 | `otel.taskUsageRollup` | Stamp `a2a.task.usage.*` (± `gen_ai.usage.*`) on the task span (default `true`; sideband `x-usage` always) |
 | `otel.annotateUsageCalls` | Per-call `a2a.llm.call` span **events** when wrapper is sole token source (default `false`; Claude/Codex wired) |
 | `otel.backend.copilot` | **a2a-copilot only** — Hook F: Copilot CLI OTLP + `onGetTraceContext` |
@@ -289,8 +298,11 @@ Notes:
 | `gen_ai.agent.name` / `a2a.agent.name` | `agentCard.name` |
 | `gen_ai.conversation.id` | A2A `contextId` (platform session join key) |
 | `a2a.wrapper.core.version` | `@a2a-wrapper/core` package version |
-| `a2a.wrapper.sdk` / `.sdk.version` | Which `a2a-*` package + version (also mirrored as `.name` / `.version`) |
-| `a2a.task.usage.*` | Per-**request** rollup from `LlmUsageAccumulator` when `otel.taskUsageRollup` (default on) |
+| `a2a.wrapper.sdk` / `.sdk.version` | Which `a2a-*` package + version (also mirrored as `a2a.wrapper.name` / `a2a.wrapper.version`) |
+| `a2a.protocol.version` | The server's `protocolVersion` option (`1.0`) |
+| `a2a.propagation.policy` / `a2a.propagation.source` | How the inbound trace context was handled (see above) |
+| `a2a.session.reused` / `a2a.session.id` | Whether the turn resumed a backend session, and its id (Copilot, Codex, OpenCode, Antigravity) |
+| `a2a.task.usage.*` | Per-**request** rollup from `LlmUsageAccumulator` when `otel.taskUsageRollup` (default on): `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens`, `llm_calls`, `duration_ms`, and `cost` / `model` when known |
 | `gen_ai.usage.*` on task span | **Only when backend OTel is off** (fallback sole source) |
 
 **Ownership reminder:** wrapper owns A2A/protocol + correlation IDs. Backend owns per-call `gen_ai.usage.*` on LLM spans when its OTel is on. Do not treat the wrapper as the universal owner of GenAI token attrs ([#254](https://github.com/open-telemetry/semantic-conventions-genai/issues/254) is still drafting A2A shape).
@@ -299,7 +311,7 @@ Full matrix + gateway metadata mapping: [otel-attribute-ownership.md](./otel-att
 
 ## Usage / tokens — do not double-count
 
-Backends (Copilot, Claude, Codex, …) already report tokens via SDK events. We keep that on the **A2A sideband** (`trace.usage`, `metadata["x-usage"]`) always — that is not OTLP. The task usage summary is also sent through the configured **event transport** (HTTP collector or custom) as the `usage` field of the `agent_finished` event (and `agent_error` for Copilot), so a collector can account for worker usage without reading the A2A response. Copilot, Claude and Codex do this; see each package README for the exact payload.
+Backends (Copilot, Claude, Codex, …) already report tokens via SDK events. We keep that on the **A2A sideband** always — that is not OTLP: the final status of a turn carries the summary as `metadata["x-usage"]` and, in core's provider-neutral shape, as `metadata["urn:a2a-wrapper:usage:v1"]`; per-call `trace.usage` artifacts are published only where a wrapper has `features.trackUsage` on. The usage is also sent through the configured **event transport** (HTTP collector or custom) as the `usage` field of the `agent_finished` event, and of `agent_error` with what was spent before the failure (`null` when no call was made), so a collector can account for worker usage without reading the A2A response. All five wrappers do this; the shape of `usage` differs per wrapper (Copilot and OpenCode send the `x-usage` summary, Claude, Codex and Antigravity what their backend reported), so see each package README for the exact payload.
 
 For **OpenTelemetry**:
 
@@ -313,7 +325,7 @@ Rules:
 1. **Never** open a second LLM span just to carry usage.
 2. **Never** emit wrapper token **metrics** that sum with backend GenAI metrics (Phase 2 does not add counters).
 3. Dashboards: either sum `gen_ai.usage.*` on backend LLM spans **or** read `a2a.task.usage.*` on `a2a.task.execute` — not both.
-4. Copilot, Antigravity, Claude, and Codex call `applyUsageSummaryToActiveSpan` on completed turns (per-request rollup; opt out with `otel.taskUsageRollup: false`).
+4. Every wrapper reports a turn's usage through core's `RunObservability`, which calls `applyUsageSummaryToActiveSpan` (per-request rollup; opt out with `otel.taskUsageRollup: false`).
 5. Claude/Codex also call `applyUsageCallToActiveSpan` per LLM call — **no-op unless** `otel.annotateUsageCalls: true` (and backend OTel is off). Sideband `x-usage` is never gated by these flags.
 
 ## Programmatic API
@@ -329,7 +341,7 @@ import {
 import { extractA2ATraceContext } from "@a2a-wrapper/core/legacy";
 ```
 
-The server (`createProviderServer`, or the legacy `createA2AServer`) automatically instruments its executor so every `a2a-*` provider gets `a2a.task.execute` / `a2a.task.cancel` when `otel.enabled` is true and a tracer is registered.
+The server (`createProviderServer`, or the legacy `createA2AServer`) automatically instruments its executor so every `a2a-*` provider gets `a2a.task.execute` / `a2a.task.cancel` when `otel.enabled` is true and a tracer is registered. The backend helpers the wrappers use (`buildCopilotTelemetryOptions`, `buildClaudeOtelEnv`, `mergeCodexOtelOverrides`, `injectW3cTraceHeaders`, ...) are exported from the same entry point.
 
 ## Privacy
 

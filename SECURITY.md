@@ -13,7 +13,7 @@ The following packages are actively maintained and receive security updates:
 | `a2a-codex` | Latest |
 | `a2a-antigravity` | Latest |
 
-Only the latest published version of each package is supported with security patches.
+Only the latest published version of each package (the npm `latest` dist-tag) is supported with security patches. Older majors are not patched. `canary` builds are unreviewed previews of `main` and are not supported releases.
 
 ## Reporting a Vulnerability
 
@@ -40,7 +40,10 @@ When reporting, include:
 This policy covers all workspace packages in the [a2a-wrapper monorepo](https://github.com/shashikanth-gs/a2a-wrapper):
 
 - **`@a2a-wrapper/core`** (`packages/core/`) — shared A2A protocol core library
-- **`a2a-copilot`** (`a2a-copilot/`) — A2A wrapper for Copilot
+- **`a2a-copilot`** (`a2a-copilot/`) — A2A wrapper for GitHub Copilot
 - **`a2a-opencode`** (`a2a-opencode/`) — A2A wrapper for OpenCode
+- **`a2a-claude`** (`a2a-claude/`) — A2A wrapper for Claude
+- **`a2a-codex`** (`a2a-codex/`) — A2A wrapper for OpenAI Codex
+- **`a2a-antigravity`** (`a2a-antigravity/`) — A2A wrapper for Google Antigravity
 
 For deployment guidance (network exposure, permission modes, workspace hygiene), see the [Security Guide](docs/security.md).
