@@ -493,7 +493,7 @@ Send a second message to a task that is still running and choose what it means w
 | Delivery | What happens |
 |---|---|
 | `queue` (default) | The message waits and runs as the next turn of the same task, on the same session. |
-| `steer` | Sent with Copilot's native `mode: "immediate"`. The answer is `inserted` when Copilot reports it folded the message into the turn in flight, or `queued` (held by Copilot) when it did not consume it in time (`timeouts.steerAck`, default 5 s) or ran it as its own run; the task then continues with that message's own turn. If the turn ends (or reaches `timeouts.prompt`) while the message still waits for Copilot's report, the answer is `rejected` (`no-active-turn`): the message is taken back from Copilot's queue and was not delivered, so send it again. |
+| `steer` | Sent with Copilot's native `mode: "immediate"`. The answer is `inserted` when Copilot reports it folded the message into the turn in flight, or `queued` (held by Copilot) when it did not consume it in time (`timeouts.steerAck`, default 5 s) or ran it as its own run; the task then continues with that message's own turn. If the turn ends (or reaches `timeouts.prompt`) while the message still waits for Copilot's report, the answer is `rejected` (`no-active-turn`): the message was not delivered, so send it again. It is taken back from Copilot's queue, and if Copilot has already started it, or starts it later, that run is aborted and its output is kept out of the next message on the context. |
 | `interrupt` | `session.abort()`, then the message runs next. Copilot's own queue is kept. |
 
 The caller gets one `Message` carrying the result under `urn:a2a-wrapper:delivery-result:v1`. A cancel (`tasks/cancel`)

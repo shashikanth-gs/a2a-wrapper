@@ -55,6 +55,8 @@ const log = logger.child("turn");
 export const DEFAULT_STEER_ACK_MS = 5_000;
 /** How long `abort` waits for the session to go idle after `session.abort()`. */
 export const ABORT_IDLE_WAIT_MS = 3_000;
+/** How long a session is watched for a steered message that was given up on and may still start. */
+export const ORPHAN_WATCH_MS = 60_000;
 /**
  * The wait handed to the SDK's `sendAndWait` in non-streaming mode: the longest a timer can run. The prompt limit is the
  * wrapper's own timer (which is paused while a person decides), so the SDK must not time the turn out itself.
@@ -99,6 +101,89 @@ export function describeFailure(error: unknown, cliUrl: string | undefined): { m
   if (isAuthErr) return { message: "GITHUB_TOKEN not set. Run `gh auth login` or set GITHUB_TOKEN env var.", code: "auth" };
   if (isConnErr && cliUrl) return { message: `Cannot reach GitHub Copilot CLI server at ${cliUrl}. Is it running?`, code: "unavailable" };
   return { message: `Error: ${msg}`, code: "backend" };
+}
+
+/**
+ * Watches one Copilot session for runs nobody listens to. A steered message a turn gave up on (the turn ended or timed
+ * out before Copilot reported what it did with it) can still be started by Copilot afterwards. The watch outlives the
+ * turn: when such a message starts it is aborted, and until that run has ended (its idle, or the next turn's own prompt
+ * starting) its output is kept out of whichever turn is running on the session by then.
+ */
+class SessionWatch {
+  private readonly dropped = new Map<string, ReturnType<typeof setTimeout>>();
+  private unsubs: Array<() => void> = [];
+  /** An orphaned run is in progress: text and the next idle are its, not the current turn's. */
+  orphanRunning = false;
+
+  constructor(private readonly session: CopilotSession) {}
+
+  /** A turn gave up on this message. `started`: Copilot already reported that it runs it. */
+  drop(handle: string, started: boolean): void {
+    this.listen();
+    if (started) {
+      this.stopOrphan(handle);
+      return;
+    }
+    // Copilot's queue was emptied, so the message normally never starts: stop watching for it after a while.
+    const forget = setTimeout(() => {
+      this.dropped.delete(handle);
+      this.unlistenIfIdle();
+    }, ORPHAN_WATCH_MS);
+    forget.unref?.();
+    this.dropped.set(handle, forget);
+  }
+
+  /** The current turn's own prompt started: whatever ran before it is over. */
+  ownRunStarted(): void {
+    this.orphanRunning = false;
+    this.unlistenIfIdle();
+  }
+
+  /** Listen on the session only while there is something to watch for, so a finished turn leaves no listener behind. */
+  private listen(): void {
+    if (this.unsubs.length > 0) return;
+    this.unsubs.push(
+      this.session.on("user.message", (event: any) => {
+        const id = event?.data?.clientTurnId;
+        if (typeof id !== "string" || !this.dropped.has(id)) return;
+        clearTimeout(this.dropped.get(id));
+        this.dropped.delete(id);
+        this.stopOrphan(id);
+      }),
+      this.session.on("session.idle", () => {
+        if (!this.orphanRunning) return;
+        // Cleared after this event was handed to every listener: the turn running now must still see `orphanRunning`
+        // when it gets this same idle, whichever listener is called first.
+        queueMicrotask(() => {
+          this.orphanRunning = false;
+          this.unlistenIfIdle();
+        });
+      }),
+    );
+  }
+
+  private unlistenIfIdle(): void {
+    if (this.orphanRunning || this.dropped.size > 0) return;
+    for (const u of this.unsubs.splice(0)) if (typeof u === "function") u();
+  }
+
+  private stopOrphan(handle: string): void {
+    log.warn("A steered message that was given up on started; aborting it", { handle, sessionId: this.session.sessionId });
+    this.orphanRunning = true;
+    void Promise.resolve()
+      .then(() => this.session.abort())
+      .catch((e: Error) => log.debug("Aborting an orphaned run failed", { error: e?.message }));
+  }
+}
+
+const watches = new WeakMap<object, SessionWatch>();
+function watchSession(session: CopilotSession): SessionWatch {
+  let watch = watches.get(session as object);
+  if (!watch) {
+    watch = new SessionWatch(session);
+    watches.set(session as object, watch);
+  }
+  return watch;
 }
 
 /** What a turn needs from the provider. */
@@ -150,14 +235,17 @@ export class CopilotTurn {
   private readonly echoWaiters = new Map<string, (delivery: string | undefined) => void>();
   /** Handles answered `queued` and not yet begun. */
   private readonly held = new Set<string>();
-  /** Handles this turn gave up on (the turn timed out or ended first): if Copilot starts one anyway it is aborted. */
-  private readonly dropped = new Set<string>();
+  /** Outlives the turn: stops a steered message this turn gave up on if Copilot starts it anyway. */
+  private readonly watch: SessionWatch;
+  /** The idle that ends the turn was seen: the turn is finishing, nothing new is taken on. */
+  private finishing = false;
   private readonly idleWaiters = new Set<() => void>();
   private readonly steerAckMs: number;
 
   constructor(private readonly opts: TurnOptions) {
     this.cfg = opts.config;
     this.session = opts.session;
+    this.watch = watchSession(opts.session);
     this.request = opts.request;
     this.steerAckMs = opts.steerAckMs ?? DEFAULT_STEER_ACK_MS;
     this.seg = this.newSegment(opts.run);
@@ -246,7 +334,7 @@ export class CopilotTurn {
 
     this.subscribe("assistant.message_delta", (event) => {
       const delta = event?.data?.deltaContent ?? "";
-      if (!delta) return;
+      if (!delta || this.watch.orphanRunning) return; // an orphaned run's text is not this turn's answer
       this.seg.text += delta;
       this.seg.response.delta(delta);
     });
@@ -263,7 +351,7 @@ export class CopilotTurn {
     // Final assistant message (safety net if deltas were empty)
     this.subscribe("assistant.message", (event) => {
       const content = event?.data?.content ?? "";
-      if (content && !this.seg.text) this.seg.text = content;
+      if (content && !this.seg.text && !this.watch.orphanRunning) this.seg.text = content;
     });
 
     this.subscribe("assistant.reasoning", (event) => {
@@ -339,6 +427,12 @@ export class CopilotTurn {
         log.warn("Ignoring the idle of an earlier, aborted run", { taskId, sessionId: this.sessionId });
         return;
       }
+      // The end of a run nobody listens to (a steered message an earlier turn gave up on), not of this turn.
+      if (this.watch.orphanRunning) {
+        log.warn("Ignoring the idle of an orphaned run", { taskId, sessionId: this.sessionId });
+        return;
+      }
+      this.finishing = true;
       this.done.resolve();
     });
 
@@ -527,7 +621,7 @@ export class CopilotTurn {
     // before the abort, because Copilot starts the next queued message as soon as the running one stops.
     for (const handle of [...this.held]) {
       this.held.delete(handle);
-      this.dropped.add(handle);
+      this.watch.drop(handle, false);
       try {
         this.seg.view.settleSteer(handle, "dropped");
       } catch {
@@ -591,7 +685,7 @@ export class CopilotTurn {
   // ─── Steering ─────────────────────────────────────────────────────────────
 
   async steer(message: CoreMessage): Promise<SteerOutcome> {
-    if (this.ended || this.closing) return { state: "rejected", reason: "no-active-turn" };
+    if (this.ended || this.closing || this.finishing) return { state: "rejected", reason: "no-active-turn" };
     const text = corePartsText(message.parts);
     if (!text) return { state: "rejected", reason: "unsupported", detail: "only text can be steered into a Copilot turn" };
     const handle = `copilot-steer-${message.id}`;
@@ -618,11 +712,12 @@ export class CopilotTurn {
 
     if (delivery === "steering") return { state: "inserted" };
 
-    if (this.ended || this.closing) {
-      // The turn ended while the message waited for its echo. Nobody would settle a handle now (the task would stay
-      // `working` for ever), so the message is not held: it is taken back from Copilot's queue and core runs it as its own
-      // turn (or refuses it, when the task is over).
-      this.dropped.add(handle);
+    if (this.ended || this.closing || this.finishing) {
+      // The turn ended (or its closing idle was seen) while the message waited for its echo. Nobody would settle a handle
+      // now (the task would stay `working` for ever), so the message is not held: the client is told `rejected` and sends
+      // it again. Copilot must not run it unseen: it is taken out of Copilot's queue, and if Copilot has started it
+      // already (the echo came), or starts it later, the session watch aborts that run.
+      this.watch.drop(handle, delivery !== undefined);
       await this.clearNativeQueue();
       return { state: "rejected", reason: "no-active-turn", detail: "the turn ended before Copilot delivered the message" };
     }
@@ -641,12 +736,8 @@ export class CopilotTurn {
       waiter(typeof delivery === "string" ? delivery : undefined);
       return;
     }
-    if (this.dropped.delete(clientTurnId)) {
-      // A message this turn gave up on started anyway (Copilot took it before its queue was emptied): stop it, nobody
-      // is listening to that run.
-      log.warn("A dropped steered message started; aborting it", { handle: clientTurnId, sessionId: this.sessionId });
-      this.abortRequested = true;
-      void this.session.abort().catch((e: Error) => log.debug("Aborting a dropped message failed", { error: e.message }));
+    if (clientTurnId === this.request.turnId) {
+      this.watch.ownRunStarted();
       return;
     }
     if (!this.held.has(clientTurnId)) return;
