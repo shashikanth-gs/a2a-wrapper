@@ -1,5 +1,195 @@
 # Changelog
 
+## 3.0.0
+
+### Major Changes
+
+- 18622db: Only core knows A2A and its SDK: the main entry point exports no type of `@a2a-js/sdk` any more (#112, epic #81).
+
+  ## Breaking and migration
+
+  - Everything with an SDK-typed signature moved, with unchanged behaviour, to `@a2a-wrapper/core/legacy` (deprecated): the SDK type re-exports (`AgentCard`, `Message`, `Part`, `TaskState`, `TaskStatusUpdateEvent`, `TaskArtifactUpdateEvent`, `ExecutionEventBus`, `RequestContext`), `createA2AServer` / `ServerOptions` / `ServerHandle` / `A2AExecutor` / `createCli`, the `publish*` helpers, `extractUserText`, `A2ATransport`, `resolveTransport`, `TaskRunRegistry` and friends, `CoreExecutor`, the bus and task store pieces, the executor telemetry helpers, the A2A adapter functions and `createTestServer`. Change the import path.
+  - `buildAgentCard` returns core's own `AgentCard`; `AgentCardSigningOptions` is core-typed (`privateKey: CryptoKey | KeyObject | JsonWebKey`; `protectedHeader.alg` is required). The served card is unchanged.
+  - `ProviderServerHandle` no longer types `executor`; `ProviderServerOptions.registerRoutes` takes `(app)` only.
+  - `createProviderTestServer` returns a server without `handler` and with an opaque `taskStore`.
+  - The build now removes `dist` first, so removed files can no longer be published.
+
+  See the table in core's README.
+
+### Minor Changes
+
+- 4787965: Add the core-owned run runtime and cancel entry point (#107). `RunRegistry` owns one run per task with a single terminal claim shared by complete, fail, reject, cancel and expiry; `cancel(taskId, by)` claims synchronously, settles pending interactions and queued messages, publishes exactly one `canceled` status before awaiting anything and runs `provider.abort` in the background, applying the `AbortOutcome` (binding cleared and `release` called on `discard`). Cancel now works at `input-required` after `execute()` returned, `interrupt` stops a turn without ending the task, two `execute()` calls never run the provider concurrently, and the next turn of a context waits for the abort to settle. Orphans (a task the SDK cancels with no event bus, or left active across a restart) reach `abortOrphan` through `OrphanGuardTaskStore` and `RunRegistry.sweep`. Also adds `InMemoryRunStore`, `CoreExecutor`, `RunEventBusManager`, the opt-in `runRegistry` server option and the `unknown` queued-message state. `TaskRunRegistry` is unchanged for wrappers: it is now a shim over the same run handle.
+- 340a8ec: Core pieces the Claude provider needs (#111), all additive for wrappers; behaviour change in one place, below.
+
+  - **A rebind to a different session ref resets the binding's `createdAt`** (the owner is kept; binding the same ref again keeps it). `bindingMaxAgeMs` therefore measures the age of the session the binding names, also when a provider replaces a context's session without deleting the binding first. This changes what a rebind did before (it kept `createdAt`), and the existing core test that asserted it is updated.
+  - `CoreError.meta`: JSON-safe machine-readable extras rendered as metadata of the failed or rejected status (`code` and `retryable` win over a key of the same name), so a wrapper keeps details such as a rate limit's reset time.
+  - `createResponseStream` accepts an optional artifact `id` (default `response-<uuid>`).
+
+- 23d46bf: Add context binding persistence and resume after a restart (#110, part of #81; also what Codex thread resume, #100, needs once that wrapper is migrated). `run.bind(session)` now persists a `ContextBinding` (owner and tenant of the caller, timestamps, `lastUsedAt`, `session` with an `issuer` of `<provider id>@<ProviderInfo.sessionFormat ?? "1">`, so a version bump keeps every conversation) through the `RunStore`: a rebind replaces it, a bind after a cancel or from a stale turn is dropped, writes of one context are applied in call order, and `bind` throws a `TypeError` for an empty `ref` or a `meta` that cannot be stored. When a request arrives for a context core loads the binding AFTER the context's lane slot is held and hands it to the provider as `CoreRequest.session`, with these rules: another caller's (or tenant's) context is refused (task `rejected`, `CoreError.code: "forbidden"`, spec 13.1; never a silent fresh session), a binding written by another provider or session format (new optional `ProviderInfo.sessionFormat`; `RunRegistryOptions.issuer` overrides the derived issuer; `%` and `@` are escaped in it; an unknown provider identity matches nothing) is discarded, never replayed and never released, an expired one (`RunRegistryOptions.bindingTtlMs`, default none) is dropped, `authorize(by, "resume", target)` stays the choke point, and a resume touches `lastUsedAt`. New `CoreError.code` `session-not-found` (`SESSION_NOT_FOUND`, `SessionNotFoundError`): a provider that cannot resume `request.session` reports it and core deletes the binding, waits for the first `provider.run` to settle (bounded by `abortTimeoutMs`; otherwise the turn fails with the code and the abandoned call gets a best-effort `abort`) and retries the SAME turn once with no session (never twice, never after the turn published output). New optional `ProviderExecutor.probeSession(session)` (`"alive" | "gone" | "unknown"`) used by `validateBindingsOnStart` (default `false`; `RunRegistry.sweep()` then reports `SweepReport.bindings`), and `RunRegistry.sweepBindings({olderThanMs?})` removes idle bindings older than the TTL and never those of a context with a live, parked or orphaned run. `RunStore` gains `listBindings`, `touchBinding` and a compare-and-delete `deleteBinding(contextId, ifRef?)` that now resolves a boolean (custom stores must add them; `runStoreContractTests` covers them); `ContextBinding` gains an optional `lastUsedAt`; `ExecuteInit` gains an optional `tenant` that `CoreExecutor` fills from the call context. An abort outcome of `discard` (also after a restart, through `abortOrphan`) clears the binding only when it still names the aborted session and never sends a mismatched issuer's ref to `release`.
+- 0d58392: Provider-contract follow-ups from the Copilot and Claude migrations (#124), all additive (design doc 3.16).
+
+  - **Cumulative usage readings.** `run.reportUsage(reading)` and `RunObservability.recordCumulative(call, reading)`: a provider hands core a `cumulative` `CoreUsage` (with `series`, optionally `byModel`) and core returns the per-turn delta (`usageDelta`: per series and per model, a decrease starts a new epoch, never negative) against the previous reading, kept with the context binding (`ContextBinding.usageBaseline`) so it survives a restart. A lost baseline reports the whole reading only when the provider sets `CoreUsage.fresh`, otherwise nothing (never an over-report); a different series is a new total; rebinding another session ref resets the baseline. `RunObservability.usageNow()` returns what `finish()` reports without closing the lifecycle. `addModelUsage` is exported.
+  - **`CoreRequest.turn`**: the 1-based per-task turn ordinal, persisted as `RunRecord.turnCount` (keeps counting after a restart), and `turnArtifactId(kind, taskId, turn)`.
+  - **`run.settleSteer(handle, "requeue")`**: a provider-held steer that would be lost (an interrupt ends the backend process) becomes a core-queued message. Order after an interrupt: the interrupting message, then requeued steers in arrival order, then the messages that were already queued; persisted positions follow the same order.
+  - **Behaviour change: an `interrupt` now runs NEXT**, ahead of messages that were already core-queued (it was appended behind them), as design doc 3.4 says. One existing test asserted the old order and is rewritten.
+  - **Compatibility**: `CoreRequest.turn` is a new REQUIRED field and `run.bind` now returns a promise; hand-built `CoreRequest`s and fake `CoreTaskRun` views in wrapper test harnesses must be updated (none in this repository needed it).
+  - A degenerate cumulative reading (missing, null or zeroed totals) never replaces the usage baseline; an interrupted, canceled or stale turn reports nothing, so its spend lands on the next turn of the session.
+  - **`run.bind` resolves `"stored" | "dropped"`** (a caller that ignores the result keeps working; a live view still throws for an unstorable argument, a stale view never throws).
+  - **`run.status({ meta })`**: a non-terminal status with metadata and no text.
+  - **`CoreRequest.interactionMode`**: the mode of the runtime's interaction policy, so a provider need not guess it from its own configuration.
+
+- 27defb6: Add the core-owned domain model and an A2A v1 adapter (additive, no existing export changed). New SDK-free types: `CorePart` (open union with an `unknown` member), `CoreTaskState`, `CoreRequest`, `CoreMessage` with `queue`/`steer`/`interrupt` delivery, `CoreInteraction` and `CoreInteractionResult`, `CoreUsage`, `SteerOutcome`, `AbortOutcome`, the `PendingInteraction`/`ContextBinding`/`RunRecord` persistence records, and the `ProviderExecutor` contract (`CoreTaskRun` is the provider-facing run). The adapter (`fromA2APart`, `toA2APart`, `fromA2ATaskState`, `toA2ATaskState`, `coreRequestFromContext`, `toStatusUpdate`, `toArtifactUpdate`, `renderInteraction`, `parseInteractionReply`, and friends) is the only new module that imports `@a2a-js/sdk`; unknown parts and task states round-trip instead of being dropped, and `isApproval` approves only an explicit `allow_*` selection.
+
+  Review fixes to the same model (still unreleased, so folded in): a task is a sequence of turns (`queue` and `interrupt` run as the next turn of the same task, `SteerOutcome` has `queued`, `DeliveryResult` names task, message and holder, `abort` takes a reason, `CoreRequest` has `turnId`); a provider cannot name a task state (`CoreTaskRun.status` is replaced by `progress`, `reject` is added, `classifyState` makes callers handle unknown states, `TASK_STATE_UNSPECIFIED` is never sent); records carry a versioned owner header, are JSON-safe and round-trip through `encodeRecord` / `decodeRecord`; `CoreInteraction` is a union checked by `normalizeInteraction`, with withdrawal, a per-task FIFO, reply codes for text approvals and a fix for free-form "no" answers; `usageDelta` converts running totals to deltas per series and model with reset detection; adapter wire keys are versioned (`urn:a2a-wrapper:<name>:v1`), listed in `WIRE_EXTENSIONS` and declarable with `agentExtensionDeclarations`, with the old keys still read inbound. Second round: `CoreTaskRun.beginHeldTurn` / `dropHeld` for provider-held messages (a task is terminal only when nothing is queued or held), strict record codec (`$bytes:v1` marker, non-plain values throw), four-character `replyCode` salted by id and `seq`, `QueuedMessageRecord`, `OrphanInfo`, and a typed `signal.reason`.
+
+- d5e560b: The A2A task store (task status, history, artifacts) can be replaced (#135): `createProviderServer` and every wrapper's `createA2AServer` take a `taskStore` option typed with core's own `TaskStore` interface, and core exports `InMemoryTaskStore`. Without the option nothing changes. No persistent store ships (#69) and the CLI cannot configure one. Pass a persistent `runStore` together with a persistent `taskStore`; work in flight still does not survive a restart, and one server process per store.
+
+  Behaviour changes in core: an unfinished task that this server is not running is ended `failed` before a message, `tasks/get` or resubscribe for it is served; a reply is not stored if it cannot be checked for secrets; and store errors reach clients only as `task store unavailable` or `run store unavailable` (the cause is logged).
+
+- ac774d3: Add the interactions runtime (#108, with #65 and #57 at the core level). `run.ask` is real for the `RunRegistry` path: core assigns the interaction id, `seq` and reply code, keeps a per-task FIFO with exactly one presented interaction, publishes `input-required` (`auth-required` for auth) through the adapter's `renderInteraction`, persists a redacted `PendingInteraction` through `RunStore` (new `putPending` / `getPending` / `listPending`) and parks the run. A reply is a second `execute()` on the same task: `handleReply` parses it against the presented interaction only (a text approval needs the reply code, stale or unknown replies are ignored with a re-prompt, unknown never approves) and the SAME `provider.run` continues. Interactions expire per kind (10 minutes, auth 30) through `registry.expire`, can be withdrawn with `AskOptions.signal`, and are canceled by cancel and by the end of the run. New `InteractionPolicy` (`interactionPolicy`, `mode: "auto" | "ask"`, `autoAnswer`; default `auto` keeps today's behaviour). The restart sweep now handles `interrupted` records: `provider.reattach(pending, runs)` for interactions with a handle, otherwise the task fails with "server restarted". `CoreExecutor` opens a reply's stream with the Task snapshot and closes the attachment at every park; a task-store publisher writes the A2A store for runs nobody consumes. Also moves `parseInteractionReply` to the SDK-free model (still exported from the adapter) and adds `RunPublisher.interaction`. Secret answers are also removed from the stored A2A task history (`OrphanGuardTaskStore`), concurrent replies cannot break each other's stream (`registry.beginReply`), `autoAnswer` rules apply in `auto` mode too, and the per-task publisher bookkeeping and store write queues are scoped to the registry and the store (no process-global maps).
+- bb576d3: Orphan handling follow-ups (additive). Core no longer calls `provider.abortOrphan` for an orphaned run whose context has a LIVE run in the same registry (the startup sweep and the store-cancel path): the live run uses the context's session, so stopping it or discarding its binding would be wrong; the orphan is reported as confirmed and the binding is left alone. `OrphanInfo` gains the optional `heldHandles` (the provider-held steer handles core knows for the run) so a provider can cancel exactly those. The `abort` contract now states the interrupt rule: held steers are requeued into core (`settleSteer(handle, "requeue")`) on `interrupt` and cancelled and dropped on `cancel`.
+- 4a5869b: Core pieces a wrapper needs to implement `ProviderExecutor` without touching the A2A SDK or an event bus (#111), all additive; wrappers still on the bus-based executor are unaffected.
+
+  - `RunObservability`: the run-scoped replacement for `createExecutionObservability` + the usage accumulator plumbing. Its sideband emitter publishes the same `trace.*` artifacts through `run.artifact` (new `RunTransport`), `recordCall` / `setContextWindow` feed the usage accumulator (and `trace.usage` / `context_window` with `trackUsage`), and `finish()` / `error()` / `canceled()` close the lifecycle with exactly one terminal event (bounded wait) and return the `x-usage` metadata and the same totals as a `CoreUsage`.
+  - `createResponseStream`: the `response-<uuid>` artifact (chunked or buffered) wrappers publish today, on a run.
+  - `CoreArtifact.extensions` (rendered as the artifact's extension URIs), `corePartsText`, `InteractionsConfig` (the `interactions` config section: mode, timeouts, auto-answer rules), `resolveTransportWith` and `agentEventToTrace` (the shared A2A trace rendering).
+  - `createProviderServer`: `createA2AServer` for a provider (builds the run runtime and the core executor).
+  - Test harness for wrappers (`createProviderTestServer`, `createTestServer`, `summarizeEvent`, `summarizeTask`): serves a provider through the real SDK request handler and returns plain-data summaries, so wrapper tests need no SDK import.
+  - `RunRegistryOptions.bindingMaxAgeMs`: a hard maximum age of a context binding, measured from `createdAt` and never extended by use (an over-age binding is deleted and released at resume, same path as the idle TTL, and removed by `sweepBindings`). Independent of `bindingTtlMs`.
+  - `run.settleSteer(handle, "inserted" | "dropped")`: records the real delivery of a provider-held steer after the fact (record `done` or `dropped`, handle no longer held, no turn started; idempotent, silent after a cancel).
+  - The `unavailable` outcome of `run.ask` carries a typed `code` (`policy-auto`, `interactions-disabled`, `invalid-request`, `internal`; open union, `reason` text unchanged) so a provider need not read its own configuration to decide approve or deny.
+
+- 2df2406: Add steering of in-flight tasks (#109). A message sent to a RUNNING task carries a caller-chosen `delivery`: `queue` (the default; core's lane runs it as the next turn of the same task, persisted as a `QueuedMessageRecord` with the atomic `queued -> running` claim and an honest `position`), `steer` (the provider's `steer` handler returns `inserted`, `queued{handle}` or `rejected`; no handler means core queues it and says so) or `interrupt` (`abort(info, "interrupt")`, then the message is the next turn and the task stays non-terminal; no `abort` handler means a queue with the reason; an interrupt with no content parks the task in `input-required` marked `interrupted`). New `RunRegistry.deliver(taskId, message, by, request)` returns the `DeliveryResult` and is idempotent by message id (and `idempotencyKey`); every intent goes through `authorize(by, "queue" | "steer" | "interrupt", task)`. `steer` and `interrupt` are routed before the interaction reply path: they never answer an interaction (a steer waits behind it, an interrupt may preempt it). A non-final turn's result is now published as output. Over A2A, `RunEventBusManager` gives a message to a working task a private bus and `CoreExecutor` answers it with one Message carrying the result (`urn:a2a-wrapper:delivery-result:v1`), so the client never gets an error for a message that will be delivered, a blocking `message/send` returns at once and the running stream is untouched. Also `runStoreContractTests(factory)` (a reusable suite any `RunStore` can be verified against) and the S2 spike pinned as tests. A steer in flight when its turn ends no longer loses the message (it runs as the next turn, `reason: "turn-ended-during-steer"`), and reply claims are tokens kept fresh by their holder. `RunRegistryOptions` gains `steerTimeoutMs` (default 30 s), `interruptedTimeoutMs` and `replyClaimTtlMs`.
+- ba063f9: Add `TaskRunRegistry`: provider-neutral task cancellation (#66). It owns the A2A rules every wrapper otherwise re-implements: run claiming, a guarded event bus that drops late events once a task is canceled, publishing `canceled` before the backend abort is awaited (the SDK closes the bus once `execute` returns), idempotent no-op cancels for unknown or finished tasks, and a bounded abort with an `onAbortFailed` hook. Wrappers supply only how to abort their backend. Also exports `TaskRun`, `CancelHooks`, `CANCELED` and `DEFAULT_ABORT_TIMEOUT_MS`.
+- 8a7e7d3: Default `model` is now `auto` everywhere: no wrapper pins a model name in code (#95).
+
+  - Core: new `AUTO_MODEL`, `isAutoModel` and `normalizeModel`. Unset, empty, `auto` and `default` (any case) all mean "let the provider choose".
+  - a2a-copilot: the default changes from `claude-sonnet-4.5` to `auto`, passed as the literal `auto`, which the Copilot runtime accepts (the old default is rejected by the runtime bundled with `@github/copilot-sdk` 1.0.34). Example configs no longer pin models. A custom BYOK provider still requires an explicit model.
+  - a2a-codex: `auto` (the new default) picks the first model Codex lists for the logged-in account (`codex debug models`, then the `models_cache.json` fallback, then Codex's own default), so a stale model pinned in `~/.codex/config.toml` is no longer inherited. Explicit names still win.
+  - a2a-claude, a2a-opencode, a2a-antigravity: `auto`/`default`/empty resolve to unset so the backend applies its own default.
+
+- 8b1fa0d: Two start-up traps in every wrapper, now handled once in core (`commonEnvOverrides`, `agentCardOverride`):
+
+  - **`HOSTNAME` is no longer taken as the bind address when it holds a machine or container name.** Docker sets `HOSTNAME` to the container id and many shells export the machine name, so a wrapper in a container tried to listen on that name instead of `server.hostname`. `HOSTNAME` is still honoured when its value is an IP address or `localhost` (so `HOSTNAME=127.0.0.1` keeps working). The new `BIND_HOST` variable sets the bind address without that ambiguity and wins over `HOSTNAME`. _Behaviour change: a `HOSTNAME` holding a DNS name you meant as the bind address is now ignored; use `BIND_HOST` or `--hostname`._
+  - **`AGENT_NAME` without `AGENT_DESCRIPTION` (or the reverse) no longer replaces the other with an empty string.** The same for `--agent-name` / `--agent-description` in a2a-claude, a2a-codex and a2a-antigravity. Each sets only its own field.
+  - A `PORT` that is not a number is ignored instead of becoming `NaN`.
+
+- f58692c: A turn that reaches `timeouts.prompt` now **fails** the task in a2a-copilot and a2a-opencode (code `timeout`, message "Prompt timed out after N ms."), and the backend turn is stopped (`session.abort()` in Copilot, the session abort on the OpenCode server). Before, the task ended `completed` with the text received so far and the backend kept working. _Behaviour change._ a2a-claude and a2a-antigravity already failed such a task.
+
+  - core: new `promptTimeoutFailure(timeoutMs)` and `PromptTimeoutError`, so every provider reports the timeout the same way. a2a-claude uses it (same message as before).
+  - a2a-opencode: the polling fallback fails the same way when it runs out of time; the dead `300000` fallback and the schema text for `timeouts.prompt` now say the real default, `600000`.
+  - Not changed: a timeout error raised by the Copilot SDK itself (a `session.error` whose message contains "timeout") still completes the task with a truncation note.
+
+- f6efa31: feat(otel): opt-in Langfuse and Phoenix attribute sets (`otel.compat`)
+
+  - New `otel.compat: ["langfuse", "openinference"]` (env `A2A_OTEL_COMPAT`, default none). Adds `langfuse.observation.type` and the OpenInference `openinference.span.kind`, `agent.name`, `graph.node.*` (parent edge only when a parent agent is known) to the request span, and the tool equivalents to mirrored tool spans, so Langfuse and Phoenix draw their agent views.
+  - Standard attributes are never changed; with no compat selected the attribute set is identical to before.
+  - Content (`input.value`/`output.value`) and `llm.token_count.*` are intentionally not added.
+  - The JSON Schema of every wrapper gains `otel.compat`.
+
+- a2bfdd2: feat(otel): optional OpenTelemetry task spans via `@opentelemetry/api`
+
+  - Optional peer `@opentelemetry/api` (no SDK/exporter in core)
+  - `instrumentExecutor` in `createA2AServer` for `a2a.task.execute` / cancel
+  - `AgentEventEmitter` respects emission policy (no duplicate tool spans when backend OTel is on)
+  - Exports: `setOtelTracer`, `withSpan`, `extractA2ATraceContext`, `getW3cTraceContext`, `resolveOtelEmissionPolicy`, …
+
+- dda8404: feat(events): event attribution, `events.transport: "both"`, and `${VAR}` in event settings
+
+  - New `events.transport: "both"` sends each event to the A2A sideband and the HTTP collector with the same `eventId`; a failing collector never blocks the A2A copy.
+  - `events.httpUrl` and `events.httpHeaders` values support `${VAR}` substitution (unset variable: left as written, warned once, value never logged). New env overrides `A2A_EVENTS_TRANSPORT` and `A2A_EVENTS_HTTP_URL`.
+  - Every event now carries the orchestrator's `propagatedMetadata` (bounded to 64 keys / 8 KB, key charset `[A-Za-z0-9_.-]`, secret-looking keys redacted).
+  - A2A trace artifacts gain `eventId`, `parentAgentId`, `otelTraceId`, `otelSpanId` in metadata and `event_id`, `parent_agent_id`, `propagated_metadata` in data.
+  - The JSON Schema of every wrapper accepts `events.transport: "both"`.
+
+- 079ce38: feat(otel): join the caller's distributed trace (design: `docs/design/distributed-tracing.md`)
+
+  - `a2a.task.execute` now continues the W3C `traceparent` / `tracestate` sent by the caller (HTTP header for JSON-RPC and REST, message metadata as fallback), with strict validation.
+  - Behaviour change: the request span is now `SpanKind.SERVER`. When `@opentelemetry/instrumentation-http` is active the span nests under the HTTP SERVER span as `INTERNAL` instead (`otel.span.server: "auto"`), so there are no duplicate SERVER spans.
+  - New config: `otel.propagation.{inbound,trustedPeers,untrusted,carriers}`, `otel.span.{server,enrichServerSpan}`, `otel.exporter.headers`, `server.trustProxy`; env overrides `A2A_OTEL_INBOUND`, `A2A_OTEL_TRUSTED_PEERS`, `A2A_OTEL_UNTRUSTED`, `A2A_OTEL_CARRIERS`, `A2A_OTEL_SERVER_SPAN`, `A2A_OTEL_ENRICH_SERVER_SPAN`.
+  - Trust: `trustedPeers` limits who may supply trace context; the caller address is set by the server from the socket (a client `x-a2a-peer` header is overwritten). Untrusted callers get `restart` (new trace plus span link) or `ignore`.
+  - Request spans record `a2a.propagation.policy` and `a2a.propagation.source`.
+  - Event-transport events and A2A artifact data carry `otelTraceId` / `otelSpanId`.
+  - The JSON Schema of every wrapper gains the new `otel` and `server` fields.
+
+- a2bfdd2: feat(otel): Phase 2 usage mapping + shared execution observability
+
+  - Hook E: `applyUsageSummaryToActiveSpan` with anti-dupe policy — `a2a.task.usage.*` rollup always; `gen_ai.usage.*` only when backend OTel is off
+  - Hook B: `createExecutionObservability` adopted by all wrappers
+  - Hook C: `annotateSessionOnTaskSpan`; W3C `injectW3cTraceHeaders` for outbound calls
+  - Docs: usage double-count rules in `docs/observability.md`
+
+- a2bfdd2: feat(otel): Phase 3 backend passthrough (Hook F)
+
+  - Core helpers: Copilot telemetry/onGetTraceContext, Claude OTel env + TRACEPARENT, Codex otel overrides
+  - `withSpan` activates real OTel context so parent-link works
+  - Shared `otel.exporter` endpoint inheritance
+  - Wire Copilot / Claude / Codex; OpenCode/Antigravity documented
+
+- a2bfdd2: feat(otel): Phase 4 CLI bootstrap, span links, Jaeger demo stack
+
+  - `bootstrapOtelSdkFromConfig` / `shutdownOtelSdk` via dynamic import in `createCli`
+  - Span links on continue/retry invocations
+  - Optional peers for sdk-node + OTLP HTTP exporter
+  - `examples/otel-stack` docker-compose (Jaeger OTLP)
+
+- a2bfdd2: feat(otel): Phase 5 attribute ownership + gateway ID mapping
+
+  - docs/otel-attribute-ownership.md aligned with draft GenAI A2A #254
+  - Span attrs: gen_ai.operation.name, a2a.method.name, session.id, a2a.gateway.\*
+  - extractA2ATraceContext reads conversation/session/passkey/spectrum/ticket metadata
+  - Claude + Codex applyUsageSummaryToActiveSpan + x-usage on completed turns
+
+- a2bfdd2: feat(otel): Phoenix demo, package identity attrs, usage flags
+
+  - Replace Jaeger compose requirement with Arize Phoenix (`phoenix serve`, optional Docker)
+  - CLI bootstrap defaults to `http/protobuf` via `@opentelemetry/exporter-trace-otlp-proto` (Phoenix rejects JSON)
+  - Stamp `a2a.wrapper.core.version`, `a2a.wrapper.sdk`, `a2a.wrapper.sdk.version` on task spans
+  - Wire all wrapper servers with package name/version
+  - `otel.taskUsageRollup` (default true) + `otel.annotateUsageCalls` (default false; Claude/Codex per-call events)
+  - Smoke scripts: `examples/otel-stack/smoke-export.mjs`
+
+- 55b2f9d: feat(otel): opt-in OpenTelemetry GenAI span names (`otel.spanNaming`)
+
+  - New `otel.spanNaming: "legacy" | "semconv"` (env `A2A_OTEL_SPAN_NAMING`, default `legacy`). `semconv` names the request span `invoke_agent {agent}` and mirrored tool spans `execute_tool {tool}`; the default is unchanged.
+  - Only names change, attributes are identical in both modes, and `a2a.task.cancel` is never renamed.
+  - The JSON Schema of every wrapper gains `otel.spanNaming`.
+
+### Patch Changes
+
+- dc4be8a: chore(deps): upgrade `@a2a-js/sdk` to ^1.3.0
+
+  - Bumps the SDK range (dependency and peer range in core) from ^1.0.0 to ^1.3.0
+  - core: the SDK now routes v0.3 JSON-RPC requests by an exact `A2A-Version: 0.3` header; `createA2AServer` normalizes `0.3.x` values (e.g. `0.3.0`) to `0.3` so legacy clients keep working
+
+- 90d6a1e: Fix: with `otel.backend.claude.enableTelemetry` on and no `claude.marketplaces`, the Claude subprocess was started with an environment that held only the OTel variables, so it lost `ANTHROPIC_API_KEY`, `PATH` and `HOME`. `buildClaudeOtelEnv` now starts from the process environment when the caller gives no base map.
+- b4fc20a: The config schema and `--help` no longer promise what is not done. Settings that are accepted but not applied say so in the schema (`session.titlePrefix` outside OpenCode, Codex `timeouts.prompt`, Claude MCP `startupTimeoutSec` / `toolTimeoutSec` / `enabledTools` / `disabledTools`), `agentCard.protocolVersion` carries no default, Antigravity `timeouts.*` and `responseSchema` are described, `a2a-claude --help` lists the `default` permission mode, `a2a-opencode --help` says what `--no-auto-approve` does, and the `a2a-copilot --help` examples use a current model name. No behaviour changes.
+- 1242389: `a2a.method.name` on the request span is now the method the caller used: `message/stream` for a streamed request (JSON-RPC `message/stream` or `SendStreamingMessage`, or REST), `message/send` otherwise. It was always `message/send`.
+- 81e7f0a: Packages ship what their manifests list. Every published package now carries the MIT `LICENSE` file: the manifests listed it but the tarballs did not have it, so `prepack` copies the repository's one LICENSE in and `postpack` removes the copy. `a2a-copilot`, `a2a-claude`, `a2a-codex` and `a2a-opencode` ship `server.sh`, which the shipped `agents/*/start.sh` scripts execute. Core takes `SimpleSpanProcessor` from `@opentelemetry/sdk-node` itself and declares `@opentelemetry/sdk-trace-base` as an optional peer for the fallback, so OpenTelemetry start-up no longer depends on an undeclared package being hoisted.
+- a2a2847: The trace extension on the agent card names `trace.thinking`, the artifact that carries reasoning. It said `trace.thought`, which no artifact is called.
+- a2bfdd2: feat(otel): BYOK cookout + shared mock-ollama; wire CLI OTel bootstrap
+
+  - examples/mock-ollama/ — reusable fake Ollama (OpenAI + Anthropic) for any cookout
+  - examples/otel-stack/cookout-byok.mjs layers Phoenix/OTel on that stub
+  - Hand-rolled wrapper CLIs now call bootstrapOtelSdkFromConfig / shutdownOtelSdk
+  - CLI bootstrap uses SimpleSpanProcessor for reliable short-lived export
+
+- a2bfdd2: fix(otel): per-wrapper OTel schema — common at top, backend knobs only for that package
+
+  OpenCode no longer advertises `otel.backend.codex` (and peers). Shared flags stay
+  on `otel.*`; only `otel.backend.<this-wrapper>` appears in each agent schema.
+
+- 8df577b: `setOtelTracer` accepts the `Tracer` of `@opentelemetry/api` as it is, so the documented host setup type-checks. Types only.
+- 98d2027: Add `claude.outputFormat` to request structured JSON output from the Claude
+  session. Maps 1:1 onto the Claude Agent SDK's `Options.outputFormat`
+  (`{ type: "json_schema", schema }`) and is validated at startup. When set, the
+  SDK's `structured_output` is published as an `application/json` data part on the
+  `response` artifact, alongside the existing text part — text-only clients are
+  unaffected, and behaviour is unchanged when `outputFormat` is omitted.
+
+  The core change adds an optional, backward-compatible `structuredData` parameter
+  to `publishFinalArtifact` / `publishLastChunkMarker`.
+
 ## 2.1.1
 
 ### Patch Changes

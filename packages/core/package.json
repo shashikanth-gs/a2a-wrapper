@@ -1,6 +1,6 @@
 {
   "name": "@a2a-wrapper/core",
-  "version": "2.1.1",
+  "version": "3.0.0",
   "description": "Shared infrastructure core for A2A protocol wrapper projects. Provides logging, configuration loading, event publishing, agent card building, server bootstrapping, session management, and CLI scaffolding.",
   "type": "module",
   "exports": {
@@ -16,7 +16,9 @@
   "types": "./dist/index.d.ts",
   "typesVersions": {
     "*": {
-      "legacy": ["dist/legacy.d.ts"]
+      "legacy": [
+        "dist/legacy.d.ts"
+      ]
     }
   },
   "main": "./dist/index.js",

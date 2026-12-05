@@ -1,5 +1,176 @@
 # a2a-antigravity
 
+## 1.0.0
+
+### Major Changes
+
+- 51936fa: a2a-antigravity is now built on `@a2a-wrapper/core`'s provider contract and no longer depends on `@a2a-js/sdk` (#111, epic #81). Core owns everything A2A (task lifecycle, cancel ordering, queueing, the per-context lane, the persisted context binding); the wrapper drives the Google Antigravity SDK through its Python bridge. Agent card, `message/send` and `message/stream` results, artifact names and chunks, `trace.*` artifacts, `x-usage`, multi-turn by `contextId`, MCP servers, model handling, config, CLI, environment variables and the Python setup are unchanged, checked by a golden test against the previous executor (20 recorded scripted-bridge scenarios).
+
+  ## Breaking
+
+  - `AntigravityExecutor` and `SessionManager` are removed from the public API, with no shim. `AntigravityProvider` replaces them: it implements `ProviderExecutor` of `@a2a-wrapper/core`.
+  - `createA2AServer(config)` now takes `(config, { runStore?, eventTransport? })` and returns `{ provider, registry, ... }` (a `ProviderServerHandle`); there is no `handle.executor` (see below).
+  - The private bridge protocol is version 2. A custom `antigravity.bridgePath` must speak it. `BridgeClient.openSession` takes `(sessionId, { conversationId? })`.
+
+  Client-visible differences: the redundant `submitted` status is gone; a completed status also carries `urn:a2a-wrapper:usage:v1`; a failed status carries `code` (`auth`, `backend`, `invalid_request`, `rate_limit`, `timeout`, `unavailable`); the response artifact id is `response-<taskId>-<turn>`; `agent_finished` follows the artifacts of the events before it; a bridge that dies or a prompt timeout closes the lifecycle with `agent_error`; a turn the backend cancels on its own fails the task instead of reporting `canceled`.
+
+  With `antigravity.conversationId` configured (one conversation shared by all contexts) no context is bound to a conversation and every message opens its own SDK session on it; before, a context kept its SDK session between messages.
+
+  ## Fixed
+
+  - Cancel published `canceled` twice, and a turn canceled while queued still ran.
+  - A cancel that arrived before the SDK answered sent no halt request.
+  - `subAgents` failed start-up with the reserved `a2a-subagents` MCP key.
+  - Concurrent first requests could start two bridge processes.
+  - A library printing to stdout could corrupt the bridge protocol.
+
+  ## New
+
+  - Resume by conversation id: the SDK conversation is bound to the `contextId` and resumed after the Python process or the server restarts. Needs `antigravity.saveDir` and, across server restarts, a persistent `runStore`; otherwise the context starts a new conversation.
+  - Messages to a running task are queued by core (Antigravity has no steering) and `interrupt` works.
+  - `session.idleTtl` (optional). `session.ttl` keeps its meaning: the maximum age of a context's conversation.
+
+  Verified live with `gemini-3.1-flash-lite`: send, streaming, multi-turn, resume after restart, cancel, queue and interrupt, an MCP tool call, and per-turn usage. Not verified: structured output, thought events, built-in tools such as `run_command`, Vertex/ADC.
+
+  ## Breaking: no A2A SDK types in the public API (#112)
+
+  - `buildAgentCard` returns `@a2a-wrapper/core`'s own `AgentCard` type (the served card is byte-for-byte unchanged).
+  - The server handle is core-typed (`app`, `server`, `provider`, `registry`, `eventTransport`, `shutdown()`); `handle.executor` is no longer part of the type. SDK-typed objects are in `@a2a-wrapper/core/legacy`.
+  - The build now removes `dist` first, so removed files can no longer be published.
+  - A warning is logged at start-up when `antigravity.conversationId` is set without `saveDir` (every message then fails with the SDK's "cannot resume" error).
+
+### Minor Changes
+
+- d5e560b: The A2A task store (task status, history, artifacts) can be replaced (#135): `createProviderServer` and every wrapper's `createA2AServer` take a `taskStore` option typed with core's own `TaskStore` interface, and core exports `InMemoryTaskStore`. Without the option nothing changes. No persistent store ships (#69) and the CLI cannot configure one. Pass a persistent `runStore` together with a persistent `taskStore`; work in flight still does not survive a restart, and one server process per store.
+
+  Behaviour changes in core: an unfinished task that this server is not running is ended `failed` before a message, `tasks/get` or resubscribe for it is served; a reply is not stored if it cannot be checked for secrets; and store errors reach clients only as `task store unavailable` or `run store unavailable` (the cause is logged).
+
+- e4557b3: Python environment discovery:
+
+  - **`a2a-antigravity setup --venv-dir <path>` is now found by later server starts.** `setup` records the directory in a `venv-location` file next to the default environment; a plain `setup` goes back to the default. Before, the server only looked at the default place and silently ran `python3` from `PATH` instead.
+  - **`A2A_ANTIGRAVITY_VENV` (the exact directory) now wins over `A2A_ANTIGRAVITY_HOME`** when both are set. Before, `A2A_ANTIGRAVITY_HOME` won. _Behaviour change for setups that export both._
+  - `--help`: `--python` no longer claims `python3` is the default (the environment made by `setup` is preferred when it exists).
+
+- 8b1fa0d: Two start-up traps in every wrapper, now handled once in core (`commonEnvOverrides`, `agentCardOverride`):
+
+  - **`HOSTNAME` is no longer taken as the bind address when it holds a machine or container name.** Docker sets `HOSTNAME` to the container id and many shells export the machine name, so a wrapper in a container tried to listen on that name instead of `server.hostname`. `HOSTNAME` is still honoured when its value is an IP address or `localhost` (so `HOSTNAME=127.0.0.1` keeps working). The new `BIND_HOST` variable sets the bind address without that ambiguity and wins over `HOSTNAME`. _Behaviour change: a `HOSTNAME` holding a DNS name you meant as the bind address is now ignored; use `BIND_HOST` or `--hostname`._
+  - **`AGENT_NAME` without `AGENT_DESCRIPTION` (or the reverse) no longer replaces the other with an empty string.** The same for `--agent-name` / `--agent-description` in a2a-claude, a2a-codex and a2a-antigravity. Each sets only its own field.
+  - A `PORT` that is not a number is ignored instead of becoming `NaN`.
+
+- f6efa31: feat(otel): opt-in Langfuse and Phoenix attribute sets (`otel.compat`)
+
+  - New `otel.compat: ["langfuse", "openinference"]` (env `A2A_OTEL_COMPAT`, default none). Adds `langfuse.observation.type` and the OpenInference `openinference.span.kind`, `agent.name`, `graph.node.*` (parent edge only when a parent agent is known) to the request span, and the tool equivalents to mirrored tool spans, so Langfuse and Phoenix draw their agent views.
+  - Standard attributes are never changed; with no compat selected the attribute set is identical to before.
+  - Content (`input.value`/`output.value`) and `llm.token_count.*` are intentionally not added.
+  - The JSON Schema of every wrapper gains `otel.compat`.
+
+- dda8404: feat(events): event attribution, `events.transport: "both"`, and `${VAR}` in event settings
+
+  - New `events.transport: "both"` sends each event to the A2A sideband and the HTTP collector with the same `eventId`; a failing collector never blocks the A2A copy.
+  - `events.httpUrl` and `events.httpHeaders` values support `${VAR}` substitution (unset variable: left as written, warned once, value never logged). New env overrides `A2A_EVENTS_TRANSPORT` and `A2A_EVENTS_HTTP_URL`.
+  - Every event now carries the orchestrator's `propagatedMetadata` (bounded to 64 keys / 8 KB, key charset `[A-Za-z0-9_.-]`, secret-looking keys redacted).
+  - A2A trace artifacts gain `eventId`, `parentAgentId`, `otelTraceId`, `otelSpanId` in metadata and `event_id`, `parent_agent_id`, `propagated_metadata` in data.
+  - The JSON Schema of every wrapper accepts `events.transport: "both"`.
+
+- 079ce38: feat(otel): join the caller's distributed trace (design: `docs/design/distributed-tracing.md`)
+
+  - `a2a.task.execute` now continues the W3C `traceparent` / `tracestate` sent by the caller (HTTP header for JSON-RPC and REST, message metadata as fallback), with strict validation.
+  - Behaviour change: the request span is now `SpanKind.SERVER`. When `@opentelemetry/instrumentation-http` is active the span nests under the HTTP SERVER span as `INTERNAL` instead (`otel.span.server: "auto"`), so there are no duplicate SERVER spans.
+  - New config: `otel.propagation.{inbound,trustedPeers,untrusted,carriers}`, `otel.span.{server,enrichServerSpan}`, `otel.exporter.headers`, `server.trustProxy`; env overrides `A2A_OTEL_INBOUND`, `A2A_OTEL_TRUSTED_PEERS`, `A2A_OTEL_UNTRUSTED`, `A2A_OTEL_CARRIERS`, `A2A_OTEL_SERVER_SPAN`, `A2A_OTEL_ENRICH_SERVER_SPAN`.
+  - Trust: `trustedPeers` limits who may supply trace context; the caller address is set by the server from the socket (a client `x-a2a-peer` header is overwritten). Untrusted callers get `restart` (new trace plus span link) or `ignore`.
+  - Request spans record `a2a.propagation.policy` and `a2a.propagation.source`.
+  - Event-transport events and A2A artifact data carry `otelTraceId` / `otelSpanId`.
+  - The JSON Schema of every wrapper gains the new `otel` and `server` fields.
+
+- a2bfdd2: feat(otel): Phoenix demo, package identity attrs, usage flags
+
+  - Replace Jaeger compose requirement with Arize Phoenix (`phoenix serve`, optional Docker)
+  - CLI bootstrap defaults to `http/protobuf` via `@opentelemetry/exporter-trace-otlp-proto` (Phoenix rejects JSON)
+  - Stamp `a2a.wrapper.core.version`, `a2a.wrapper.sdk`, `a2a.wrapper.sdk.version` on task spans
+  - Wire all wrapper servers with package name/version
+  - `otel.taskUsageRollup` (default true) + `otel.annotateUsageCalls` (default false; Claude/Codex per-call events)
+  - Smoke scripts: `examples/otel-stack/smoke-export.mjs`
+
+- 55b2f9d: feat(otel): opt-in OpenTelemetry GenAI span names (`otel.spanNaming`)
+
+  - New `otel.spanNaming: "legacy" | "semconv"` (env `A2A_OTEL_SPAN_NAMING`, default `legacy`). `semconv` names the request span `invoke_agent {agent}` and mirrored tool spans `execute_tool {tool}`; the default is unchanged.
+  - Only names change, attributes are identical in both modes, and `a2a.task.cancel` is never renamed.
+  - The JSON Schema of every wrapper gains `otel.spanNaming`.
+
+### Patch Changes
+
+- dc4be8a: chore(deps): upgrade `@a2a-js/sdk` to ^1.3.0
+
+  - Bumps the SDK range (dependency and peer range in core) from ^1.0.0 to ^1.3.0
+  - core: the SDK now routes v0.3 JSON-RPC requests by an exact `A2A-Version: 0.3` header; `createA2AServer` normalizes `0.3.x` values (e.g. `0.3.0`) to `0.3` so legacy clients keep working
+
+- 5420063: Upgrade the pinned `google-antigravity` Python SDK from 0.1.5 to 0.1.24 (#87). The bridge now passes `capabilities.compactionThreshold` through `CompactionConfig` on the agent config, because `CapabilitiesConfig.compaction_threshold` is deprecated in the SDK. Python >=3.10 is still supported. Note the SDK's own changes: `ASK_QUESTION` is no longer in the default tool set, and the built-in `START_SUBAGENT` tool was renamed `INVOKE_SUBAGENT`.
+- 8a7e7d3: Default `model` is now `auto` everywhere: no wrapper pins a model name in code (#95).
+
+  - Core: new `AUTO_MODEL`, `isAutoModel` and `normalizeModel`. Unset, empty, `auto` and `default` (any case) all mean "let the provider choose".
+  - a2a-copilot: the default changes from `claude-sonnet-4.5` to `auto`, passed as the literal `auto`, which the Copilot runtime accepts (the old default is rejected by the runtime bundled with `@github/copilot-sdk` 1.0.34). Example configs no longer pin models. A custom BYOK provider still requires an explicit model.
+  - a2a-codex: `auto` (the new default) picks the first model Codex lists for the logged-in account (`codex debug models`, then the `models_cache.json` fallback, then Codex's own default), so a stale model pinned in `~/.codex/config.toml` is no longer inherited. Explicit names still win.
+  - a2a-claude, a2a-opencode, a2a-antigravity: `auto`/`default`/empty resolve to unset so the backend applies its own default.
+
+- 519ea51: A prompt timeout uses the failure every wrapper shares (core's `promptTimeoutFailure`): code `timeout` as before, with the text `Prompt timed out after <n>ms.` (it was `Prompt timeout after <n>ms`).
+- b4fc20a: The config schema and `--help` no longer promise what is not done. Settings that are accepted but not applied say so in the schema (`session.titlePrefix` outside OpenCode, Codex `timeouts.prompt`, Claude MCP `startupTimeoutSec` / `toolTimeoutSec` / `enabledTools` / `disabledTools`), `agentCard.protocolVersion` carries no default, Antigravity `timeouts.*` and `responseSchema` are described, `a2a-claude --help` lists the `default` permission mode, `a2a-opencode --help` says what `--no-auto-approve` does, and the `a2a-copilot --help` examples use a current model name. No behaviour changes.
+- 81e7f0a: Packages ship what their manifests list. Every published package now carries the MIT `LICENSE` file: the manifests listed it but the tarballs did not have it, so `prepack` copies the repository's one LICENSE in and `postpack` removes the copy. `a2a-copilot`, `a2a-claude`, `a2a-codex` and `a2a-opencode` ship `server.sh`, which the shipped `agents/*/start.sh` scripts execute. Core takes `SimpleSpanProcessor` from `@opentelemetry/sdk-node` itself and declares `@opentelemetry/sdk-trace-base` as an optional peer for the fallback, so OpenTelemetry start-up no longer depends on an undeclared package being hoisted.
+- a2bfdd2: feat(otel): BYOK cookout + shared mock-ollama; wire CLI OTel bootstrap
+
+  - examples/mock-ollama/ — reusable fake Ollama (OpenAI + Anthropic) for any cookout
+  - examples/otel-stack/cookout-byok.mjs layers Phoenix/OTel on that stub
+  - Hand-rolled wrapper CLIs now call bootstrapOtelSdkFromConfig / shutdownOtelSdk
+  - CLI bootstrap uses SimpleSpanProcessor for reliable short-lived export
+
+- a2bfdd2: fix(otel): per-wrapper OTel schema — common at top, backend knobs only for that package
+
+  OpenCode no longer advertises `otel.backend.codex` (and peers). Shared flags stay
+  on `otel.*`; only `otel.backend.<this-wrapper>` appears in each agent schema.
+
+- a2bfdd2: feat(otel): Phase 2 usage mapping + shared execution observability
+
+  - Hook E: `applyUsageSummaryToActiveSpan` with anti-dupe policy — `a2a.task.usage.*` rollup always; `gen_ai.usage.*` only when backend OTel is off
+  - Hook B: `createExecutionObservability` adopted by all wrappers
+  - Hook C: `annotateSessionOnTaskSpan`; W3C `injectW3cTraceHeaders` for outbound calls
+  - Docs: usage double-count rules in `docs/observability.md`
+
+- Updated dependencies [dc4be8a]
+- Updated dependencies [4787965]
+- Updated dependencies [340a8ec]
+- Updated dependencies [23d46bf]
+- Updated dependencies [0d58392]
+- Updated dependencies [27defb6]
+- Updated dependencies [d5e560b]
+- Updated dependencies [ac774d3]
+- Updated dependencies [18622db]
+- Updated dependencies [bb576d3]
+- Updated dependencies [4a5869b]
+- Updated dependencies [2df2406]
+- Updated dependencies [ba063f9]
+- Updated dependencies [8a7e7d3]
+- Updated dependencies [90d6a1e]
+- Updated dependencies [b4fc20a]
+- Updated dependencies [8b1fa0d]
+- Updated dependencies [1242389]
+- Updated dependencies [81e7f0a]
+- Updated dependencies [f58692c]
+- Updated dependencies [a2a2847]
+- Updated dependencies [a2bfdd2]
+- Updated dependencies [f6efa31]
+- Updated dependencies [a2bfdd2]
+- Updated dependencies [dda8404]
+- Updated dependencies [079ce38]
+- Updated dependencies [a2bfdd2]
+- Updated dependencies [a2bfdd2]
+- Updated dependencies [a2bfdd2]
+- Updated dependencies [a2bfdd2]
+- Updated dependencies [a2bfdd2]
+- Updated dependencies [a2bfdd2]
+- Updated dependencies [55b2f9d]
+- Updated dependencies [8df577b]
+- Updated dependencies [98d2027]
+  - @a2a-wrapper/core@3.0.0
+
 ## 0.2.2
 
 ### Patch Changes
