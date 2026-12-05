@@ -161,6 +161,7 @@ export interface ClaudeConfig {
 // ─── Session Config ─────────────────────────────────────────────────────────
 
 export interface SessionConfig {
+  /** Accepted so that a config file shared with another wrapper loads. Not used by this wrapper. */
   titlePrefix?: string;
   /** Reuse sessions by A2A contextId (default: true) */
   reuseByContext?: boolean;
@@ -252,13 +253,13 @@ export interface McpStdioServerConfig {
   /** Environment variables for the spawned process. Values support ${ENV_VAR} substitution. */
   env?: Record<string, string>;
   enabled?: boolean;
-  /** MCP server startup timeout in seconds. */
+  /** Not applied: the Claude Agent SDK has no per-server startup timeout. Accepted so a config shared with another wrapper loads. */
   startupTimeoutSec?: number;
-  /** Per-tool call timeout in seconds. */
+  /** Not applied: the Claude Agent SDK has no per-server tool timeout. Accepted so a config shared with another wrapper loads. */
   toolTimeoutSec?: number;
-  /** Allowlist of tool names to expose. If set, only these tools are accessible. */
+  /** Not applied. To limit tools use `claude.allowedTools` / `claude.disallowedTools` with `mcp__<server>__<tool>` names. */
   enabledTools?: string[];
-  /** Denylist of tool names to block. */
+  /** Not applied. To block tools use `claude.disallowedTools` with `mcp__<server>__<tool>` names. */
   disabledTools?: string[];
 }
 
@@ -273,6 +274,7 @@ export interface McpHttpServerConfig {
    */
   headers?: Record<string, string>;
   enabled?: boolean;
+  /** Not applied: the Claude Agent SDK has no per-server tool timeout. Accepted so a config shared with another wrapper loads. */
   toolTimeoutSec?: number;
 }
 

@@ -9,7 +9,7 @@
  * Usage:
  *   a2a-copilot --agent-json agents/example/config.json
  *   a2a-copilot --agent-json agents/my-agent/config.json --port 3001
- *   a2a-copilot --agent-name "My Agent" --port 8080 --model gpt-4o
+ *   a2a-copilot --agent-name "My Agent" --port 8080 --model gpt-4.1
  *
  * Run `a2a-copilot --help` for the full flag reference.
  */
@@ -44,7 +44,7 @@ Options:
                               Only needed when pointing at a running VS Code Copilot
                               language server (typically http://localhost:4321)
   --model <model>             LLM model                      (default: auto = Copilot chooses)
-                              Examples: gpt-4o, gpt-4.1, claude-sonnet-4.5
+                              Examples: gpt-4.1, gpt-4.1, claude-sonnet-4.5
   --workspace <path>          Workspace directory for context files
   --agent-name <name>         Agent display name             (default: "Copilot A2A Agent")
   --agent-description <desc>  Agent description
@@ -58,7 +58,7 @@ Options:
 
 Examples:
   npx a2a-copilot                                        # start with built-in defaults on port 3000
-  npx a2a-copilot --port 3001 --model gpt-4o             # override port and model
+  npx a2a-copilot --port 3001 --model gpt-4.1             # override port and model
   npx a2a-copilot --agent-json ./my-agent.json           # load full agent config from file
   npx a2a-copilot --agent-json ./my-agent.json --port 3001
 `);

@@ -35,8 +35,7 @@
           "type": "string"
         },
         "protocolVersion": {
-          "default": "0.3.0",
-          "deprecated": "Superseded by A2A v1.0's per-interface `protocolVersion`\n(see `AgentCard.supportedInterfaces[]`, built by `buildAgentCard`).\nKept for backward compatibility with existing config files only —\nthe agent card builder no longer reads this value.",
+          "deprecated": "Superseded by A2A v1.0's per-interface `protocolVersion`\n(see `AgentCard.supportedInterfaces[]`, built by `buildAgentCard`).\nKept for backward compatibility with existing config files only —\nthe agent card builder no longer reads this value, so it has no default.",
           "description": "A2A protocol version this agent supports.",
           "type": "string"
         },
@@ -676,6 +675,7 @@
           "type": "object"
         },
         "toolTimeoutSec": {
+          "description": "Not applied: the Claude Agent SDK has no per-server tool timeout. Accepted so a config shared with another wrapper loads.",
           "type": "number"
         },
         "type": {
@@ -730,7 +730,7 @@
           "type": "string"
         },
         "disabledTools": {
-          "description": "Denylist of tool names to block.",
+          "description": "Not applied. To block tools use `claude.disallowedTools` with `mcp__<server>__<tool>` names.",
           "items": {
             "type": "string"
           },
@@ -740,7 +740,7 @@
           "type": "boolean"
         },
         "enabledTools": {
-          "description": "Allowlist of tool names to expose. If set, only these tools are accessible.",
+          "description": "Not applied. To limit tools use `claude.allowedTools` / `claude.disallowedTools` with `mcp__<server>__<tool>` names.",
           "items": {
             "type": "string"
           },
@@ -754,11 +754,11 @@
           "type": "object"
         },
         "startupTimeoutSec": {
-          "description": "MCP server startup timeout in seconds.",
+          "description": "Not applied: the Claude Agent SDK has no per-server startup timeout. Accepted so a config shared with another wrapper loads.",
           "type": "number"
         },
         "toolTimeoutSec": {
-          "description": "Per-tool call timeout in seconds.",
+          "description": "Not applied: the Claude Agent SDK has no per-server tool timeout. Accepted so a config shared with another wrapper loads.",
           "type": "number"
         },
         "type": {
@@ -1030,6 +1030,7 @@
           "type": "boolean"
         },
         "titlePrefix": {
+          "description": "Accepted so that a config file shared with another wrapper loads. Not used by this wrapper.",
           "type": "string"
         },
         "ttl": {

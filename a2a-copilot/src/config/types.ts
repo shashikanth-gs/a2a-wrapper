@@ -197,7 +197,7 @@ export interface CopilotConfig {
 
 /** Session lifecycle management. */
 export interface SessionConfig {
-  /** Session title prefix (default: "A2A Session") */
+  /** Accepted so that a config file shared with another wrapper loads. Not used by this wrapper. */
   titlePrefix?: string;
   /** Reuse sessions by A2A contextId (default: true) */
   reuseByContext?: boolean;

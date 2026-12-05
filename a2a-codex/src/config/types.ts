@@ -127,6 +127,7 @@ export interface CodexConfig {
 // ─── Session Config ─────────────────────────────────────────────────────────
 
 export interface SessionConfig {
+  /** Accepted so that a config file shared with another wrapper loads. Not used by this wrapper. */
   titlePrefix?: string;
   /** Resume the Codex thread of a context on its next message (default: true). With false every task starts a new thread. */
   reuseByContext?: boolean;
@@ -169,7 +170,10 @@ export interface FeatureFlags {
 // ─── Timeout Config ─────────────────────────────────────────────────────────
 
 export interface TimeoutConfig {
-  /** Timeout for a single prompt in ms (default: 600_000 = 10 min) */
+  /**
+   * Not applied: a Codex turn runs until Codex ends it or the task is canceled. Accepted so a config shared with
+   * another wrapper loads.
+   */
   prompt?: number;
 }
 

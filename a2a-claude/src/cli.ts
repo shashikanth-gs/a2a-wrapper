@@ -43,7 +43,7 @@ Options:
   --workspace <path>           Workspace directory (Git repo)  (alias: --working-dir)
   --working-dir <path>         Workspace directory (Git repo)  (alias: --workspace)
   --model <model>              Claude model                    (e.g. claude-sonnet-5, claude-opus-4-8)
-  --permission-mode <mode>     Permission mode                 (acceptEdits | dontAsk | plan | bypassPermissions)
+  --permission-mode <mode>     Permission mode                 (default | acceptEdits | dontAsk | plan | bypassPermissions)
   --agent-name <name>          Agent display name
   --agent-description <desc>   Agent description
   --stream-artifacts           Stream artifact chunks (spec-correct, streaming clients)

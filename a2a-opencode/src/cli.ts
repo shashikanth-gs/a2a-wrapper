@@ -49,7 +49,7 @@ Options:
   --agent-name <name>         Agent display name             (default: "OpenCode A2A Agent")
   --agent-description <desc>  Agent description
   --auto-approve              Auto-approve all permissions   (default: on)
-  --no-auto-approve           Require manual permission approval
+  --no-auto-approve           Reject permission requests (with --interactions ask: the A2A client is asked)
   --auto-answer               Auto-answer questions          (default: on)
   --no-auto-answer            Do not auto-answer questions
   --interactions <mode>       auto | ask  (default: auto = nobody is asked, --auto-approve / --auto-answer decide;

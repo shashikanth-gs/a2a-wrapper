@@ -35,8 +35,7 @@
           "type": "string"
         },
         "protocolVersion": {
-          "default": "0.3.0",
-          "deprecated": "Superseded by A2A v1.0's per-interface `protocolVersion`\n(see `AgentCard.supportedInterfaces[]`, built by `buildAgentCard`).\nKept for backward compatibility with existing config files only —\nthe agent card builder no longer reads this value.",
+          "deprecated": "Superseded by A2A v1.0's per-interface `protocolVersion`\n(see `AgentCard.supportedInterfaces[]`, built by `buildAgentCard`).\nKept for backward compatibility with existing config files only —\nthe agent card builder no longer reads this value, so it has no default.",
           "description": "A2A protocol version this agent supports.",
           "type": "string"
         },
@@ -920,7 +919,7 @@
           "type": "boolean"
         },
         "titlePrefix": {
-          "description": "Session title prefix (default: \"A2A Session\")",
+          "description": "Accepted so that a config file shared with another wrapper loads. Not used by this wrapper.",
           "type": "string"
         },
         "ttl": {

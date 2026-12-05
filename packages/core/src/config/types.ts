@@ -87,8 +87,7 @@ export interface AgentCardConfig {
    * @deprecated Superseded by A2A v1.0's per-interface `protocolVersion`
    * (see `AgentCard.supportedInterfaces[]`, built by `buildAgentCard`).
    * Kept for backward compatibility with existing config files only —
-   * the agent card builder no longer reads this value.
-   * @default "0.3.0"
+   * the agent card builder no longer reads this value, so it has no default.
    */
   protocolVersion?: string;
 
@@ -225,7 +224,8 @@ export interface ServerConfig {
  */
 export interface SessionConfig {
   /**
-   * Prefix applied to session titles when creating new backend sessions.
+   * Prefix applied to session titles when creating new backend sessions. Only a wrapper whose backend has session
+   * titles uses it; the others accept and ignore it.
    * @default "A2A Session"
    */
   titlePrefix?: string;
@@ -296,8 +296,8 @@ export interface BaseFeatureFlags {
  */
 export interface TimeoutConfig {
   /**
-   * Maximum time to wait for a single prompt/request to complete.
-   * @default 300_000 (5 minutes)
+   * Maximum time to wait for a single prompt/request to complete. Core applies no default: each wrapper documents
+   * its own (600_000, 10 minutes, where the wrapper enforces a limit).
    */
   prompt?: number;
 
