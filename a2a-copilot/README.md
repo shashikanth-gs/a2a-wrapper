@@ -115,14 +115,15 @@ LangGraph / ADK / Microsoft Agent Framework
 # Install globally
 npm install -g a2a-copilot
 
-# Run the bundled example agent
-a2a-copilot --config agents/example/config.json
+# Run the bundled example agent (it ships inside the package)
+a2a-copilot --config "$(npm root -g)/a2a-copilot/agents/example/config.json"
 ```
 
 Or run without installing:
 
 ```bash
-npx a2a-copilot --config agents/example/config.json
+# with your own config file
+npx a2a-copilot --config ./config.json
 ```
 
 > **⚠️ Authentication required:** You must set a `GITHUB_TOKEN` environment variable **or** run `gh auth login` before starting the server. Without valid GitHub credentials the server will fail with an auth error. You also need a GitHub account with Copilot access.
@@ -964,7 +965,8 @@ Streaming uses SSE for real-time status updates and artifact chunks. Set `--stre
 For debugging or sharing a single CLI instance across multiple agents:
 
 ```bash
-# Start CLI in headless mode
+# Start CLI in headless mode. Its protocol version must be one this release's
+# Copilot SDK supports, or the wrapper stops with "SDK protocol version mismatch".
 copilot --headless --port 4321
 
 # Point the wrapper at it

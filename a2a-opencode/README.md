@@ -104,14 +104,15 @@ npm install -g a2a-opencode
 # Start OpenCode server (required — runs on port 4096 by default)
 opencode serve
 
-# In a separate terminal, run the bundled example agent
-a2a-opencode --config agents/example/config.json
+# In a separate terminal, run the bundled example agent (it ships inside the package)
+a2a-opencode --config "$(npm root -g)/a2a-opencode/agents/example/config.json"
 ```
 
 Or run without installing:
 
 ```bash
-npx a2a-opencode --config agents/example/config.json
+# with your own config file
+npx a2a-opencode --config ./config.json
 ```
 
 > **Prerequisites:** [OpenCode](https://opencode.ai) 1.x or 2.x installed and running (`opencode serve`). The wrapper connects to it on `http://localhost:4096` by default. OpenCode 2.x also needs its server password — see [OpenCode 1.x and 2.x](#opencode-1x-and-2x).
@@ -869,8 +870,9 @@ A full Postman collection covering all endpoints is included at [`docs/A2A-OpenC
 ## Context Building
 
 ```bash
-# Trigger the LLM to discover available data and write context.md
-curl -X POST http://localhost:3000/context/build
+# Trigger the LLM to discover available data and write context.md.
+# The body is optional only when opencode.contextPrompt is set in the config.
+curl -X POST http://localhost:3000/context/build   -H 'content-type: application/json'   -d '{"prompt": "List the files in this project and summarize what each does."}'
 
 # Read the built context
 curl http://localhost:3000/context

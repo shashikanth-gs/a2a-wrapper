@@ -52,13 +52,16 @@ npx turbo run build
 # 2. A scratch git repo both agents share (Codex requires a git repository)
 export WORKSPACE_DIR=$(mktemp -d)
 git -C "$WORKSPACE_DIR" init && git -C "$WORKSPACE_DIR" commit --allow-empty -m init
+echo "$WORKSPACE_DIR"   # export the same value in terminals A and B
 
-# 3. Terminal A — the implementer (Claude) on :3030
+# 3. Terminal A — the implementer (Claude) on :3030, from the repo root
+export WORKSPACE_DIR=/the/path/printed/above
 export ANTHROPIC_API_KEY=sk-ant-...
 cd a2a-claude && npm run dev -- --config agents/example/config.json
 
-# 4. Terminal B — the tester (Codex) on :3020
-export OPENAI_API_KEY=sk-...          # same WORKSPACE_DIR as above
+# 4. Terminal B — the tester (Codex) on :3020, from the repo root
+export WORKSPACE_DIR=/the/path/printed/above
+export OPENAI_API_KEY=sk-...          # or: codex login, then export CODEX_MODEL
 cd a2a-codex && npm run dev -- --config agents/example/config.json
 
 # 5. Terminal C — run the crew

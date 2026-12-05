@@ -33,7 +33,8 @@ npm install -g a2a-codex
 
 export OPENAI_API_KEY=sk-...
 export WORKSPACE_DIR=/path/to/your/repo
-a2a-codex --config agents/example/config.json
+# the example config ships inside the package
+a2a-codex --config "$(npm root -g)/a2a-codex/agents/example/config.json"
 ```
 
 **Option B — ChatGPT subscription (no API key needed):**
@@ -42,8 +43,8 @@ If you have a ChatGPT Plus or Pro subscription and have already run `codex login
 
 ```bash
 export WORKSPACE_DIR=/path/to/your/repo
-export CODEX_MODEL=<a model from `codex debug models`>   # optional
-a2a-codex --config agents/example/config.json
+export CODEX_MODEL="a-model-id"   # optional; list them with: codex debug models
+a2a-codex --config "$(npm root -g)/a2a-codex/agents/example/config.json"
 ```
 
 The agent card is available at `http://localhost:3020/.well-known/agent-card.json`.

@@ -46,7 +46,8 @@ The CLI is also runnable directly:
 ```bash
 npm install -g a2a-claude
 export ANTHROPIC_API_KEY=sk-ant-... WORKSPACE_DIR=/path/to/your/repo
-a2a-claude --config agents/example/config.json
+# the example config ships inside the package
+a2a-claude --config "$(npm root -g)/a2a-claude/agents/example/config.json"
 ```
 
 ## Release Channels

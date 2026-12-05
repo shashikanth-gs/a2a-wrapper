@@ -135,14 +135,16 @@ Step 6: Call a tool on each sub-agent
   ℹ calling coding__review...
   ✓ coding__review returned no error
   ✓ coding__review response contains text content
+  ✓ coding__review reached the review skill with the tool input
        Response preview: "[coding-agent / review] Reviewed: "function add(a, b) { return a + b; }"..."
   ℹ calling research__search...
   ✓ research__search returned no error
   ✓ research__search response contains text content
+  ✓ research__search reached the search skill with the tool input
        Response preview: "[research-agent / search] Results for: "A2A protocol multi-agent systems"..."
 
 ──────────────────────────────────────────
-PASS — 26/26 assertions passed
+PASS — 28/28 assertions passed
 ```
 
 ---
@@ -201,6 +203,10 @@ Each agent is a plain Node.js HTTP server with three endpoints:
 | `/.well-known/agent-card.json` | GET | A2A agent card — `a2a-mcp-skillmap` fetches this to discover skills |
 | `/health` | GET | Health check — used by the startup probe |
 | `/a2a/jsonrpc` | POST | A2A JSON-RPC — handles `message/send` calls from the bridge |
+
+The bridge sends each tool call as a data part,
+`{ "kind": "data", "data": { "skillId": "review", "args": { "message": "..." } } }`,
+and the agents pick the skill from `skillId`.
 
 The responses are deterministic stubs (no LLM). In a real deployment you'd
 replace the `handleSkill()` function with an actual LLM call.
@@ -334,4 +340,4 @@ The version pinned in this repo (`SKILLMAP_PACKAGE_VERSION` in
 - [`a2a-opencode/agents/multi-agent/`](../../a2a-opencode/agents/multi-agent/) — multi-agent config for a real OpenCode parent
 - [`a2a-mcp-skillmap` on npm](https://www.npmjs.com/package/a2a-mcp-skillmap) — the bridge package
 - [`a2a-mcp-skillmap` on GitHub](https://github.com/shashikanth-gs/a2a-mcp-skillmap) — source, full docs, config schema reference, response modes, session continuity, sync budget, OpenTelemetry
-- [A2A protocol spec](https://github.com/google-deepmind/a2a) — the underlying agent-to-agent protocol
+- [A2A protocol spec](https://github.com/a2aproject/A2A) — the underlying agent-to-agent protocol
