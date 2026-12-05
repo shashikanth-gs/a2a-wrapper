@@ -9,7 +9,7 @@
     "a2a-codex": "./dist/cli.js"
   },
   "scripts": {
-    "build": "tsc",
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc",
     "start": "node dist/cli.js",
     "dev": "tsx src/cli.ts",
     "stop": "pkill -f 'node dist/cli.js' || true",
