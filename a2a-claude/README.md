@@ -17,7 +17,7 @@ Claude is Anthropic's model family, and the Claude Agent SDK gives it a producti
 
 **Features:**
 - Native [A2A v1.0](https://a2a-protocol.org) protocol, backward compatible with v0.3.x clients — Agent Card, JSON-RPC, REST, streaming
-- Powered by `@anthropic-ai/claude-agent-sdk` (exact pin `0.3.330`) — `claude-sonnet-5`, `claude-opus-4-8`, and any SDK-compatible model. With no model configured the SDK picks its own default
+- Powered by `@anthropic-ai/claude-agent-sdk` (exact pin `0.3.337`) — `claude-sonnet-5`, `claude-opus-4-8`, and any SDK-compatible model. With no model configured the SDK picks its own default
 - Permission-mode guardrails — headless-safe modes only, with an explicit opt-in for unrestricted access
 - MCP tool support — stdio and Streamable HTTP transports
 - Structured JSON output (`claude.outputFormat`)
