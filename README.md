@@ -119,7 +119,12 @@ Each wrapper implements core's `ProviderExecutor` interface and a thin config/CL
 - Resume works only when you embed a wrapper and pass your own persistent `runStore`:
   `createA2AServer(config, { runStore })`. `a2a-antigravity` also needs `antigravity.saveDir`. Each wrapper's README shows
   the details.
-- In-flight tasks do not survive a restart either way, and the A2A task store (what `tasks/get` reads) is in memory.
+- The A2A task store (task status, history and artifacts: what `tasks/get` and `tasks/list` read) is in memory too, unless
+  you embed a wrapper and pass your own `taskStore` (core's `TaskStore` interface): `createA2AServer(config, { runStore,
+  taskStore })`. Task history then survives a restart. Pass both stores: with a persistent `taskStore` alone, a task that was
+  interrupted by the restart stays unfinished in the store, and a late answer to a secret question is not redacted. The CLI
+  cannot configure either. See the [core README](packages/core/README.md#task-store).
+- In-flight tasks do not survive a restart either way: with both stores, core marks them failed at start-up.
 - A built-in persistent store is tracked in [#69](https://github.com/shashikanth-gs/a2a-wrapper/issues/69).
 
 ## Calling Other A2A Agents (Sub-Agents)

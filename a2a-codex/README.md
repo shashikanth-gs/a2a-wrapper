@@ -332,7 +332,12 @@ A thread Codex no longer has (`codex exec resume` answers `no rollout found for 
 
   const handle = await createA2AServer(resolveConfig("agent.json"), { runStore: new MyPersistentRunStore() });
   ```
-- In-flight tasks do not survive a restart either way, and the A2A task store (what `tasks/get` reads) is in memory.
+- The A2A task store (what `tasks/get` and `tasks/list` read) is in memory unless you also pass your own `taskStore` (core's
+  `TaskStore` interface, see the [core README](../packages/core/README.md#task-store)): `createA2AServer(config, { runStore,
+  taskStore })`. Task status, history and artifacts then survive a restart. Pass both: with a `taskStore` alone, a task
+  interrupted by the restart stays unfinished and a late answer to a secret question is not redacted. The CLI cannot
+  configure either.
+- In-flight tasks do not survive a restart either way: the running turn is lost.
 - A built-in persistent store is tracked in [#69](https://github.com/shashikanth-gs/a2a-wrapper/issues/69).
 
 - `session.reuseByContext: false` (or `session.ttl <= 0`) gives every task its own thread and binds nothing.
@@ -461,7 +466,7 @@ const handle = await createA2AServer(config);
 process.on("SIGTERM", () => handle.shutdown());
 ```
 
-`createA2AServer(config, options?)` takes `{ runStore?, eventTransport? }` and returns `{ provider, registry, server, app, shutdown }`: `provider` is the `CodexProvider` (a `ProviderExecutor` of `@a2a-wrapper/core`), `registry` core's run runtime.
+`createA2AServer(config, options?)` takes `{ runStore?, taskStore?, eventTransport? }` and returns `{ provider, registry, server, app, shutdown }`: `provider` is the `CodexProvider` (a `ProviderExecutor` of `@a2a-wrapper/core`), `registry` core's run runtime.
 
 <!-- snippet-prelude: declare const handle: Awaited<ReturnType<typeof import("a2a-codex").createA2AServer>>; -->
 ```typescript
@@ -475,7 +480,7 @@ console.log(summary);
 `CodexProvider` implements `@a2a-wrapper/core`'s `ProviderExecutor`; a2a-codex no longer depends on `@a2a-js/sdk` (only core does).
 
 - **`CodexExecutor` and `SessionManager` are removed** (also from `a2a-codex/codex`), with no shim. Use `CodexProvider` (a `ProviderExecutor`: `run`, `abort`, `abortOrphan`, `release`, `probeSession`) behind core's run runtime. It is not an SDK `AgentExecutor`: there is no `execute(ctx, bus)` or `cancelTask`; cancel and queueing go through the A2A endpoints (or core's `RunRegistry`).
-- **`createA2AServer(config, options?)`** now takes `{ runStore?, eventTransport? }` and returns a `ProviderServerHandle` (`provider`, `registry`, `server`, `app`, `shutdown`; there is no `executor` any more). Use `handle.provider.buildContext()` where you used `executor.buildContext()`. Custom event transports are passed as `{ eventTransport }` (it used to be set on `executor.customTransport`).
+- **`createA2AServer(config, options?)`** now takes `{ runStore?, taskStore?, eventTransport? }` and returns a `ProviderServerHandle` (`provider`, `registry`, `server`, `app`, `shutdown`; there is no `executor` any more). Use `handle.provider.buildContext()` where you used `executor.buildContext()`. Custom event transports are passed as `{ eventTransport }` (it used to be set on `executor.customTransport`).
 - **Codex threads are resumed.** Before, a context kept its thread only in memory and `resumeThread` was never called (#100); now the thread id is bound to the `contextId` and resumed (with a durable `RunStore`, also across restarts: see "Conversations and restarts").
 - **No A2A SDK types in the public API.** `buildAgentCard` returns `@a2a-wrapper/core`'s own `AgentCard` type (plain data; the card served over HTTP is unchanged), and the server handle has `app`, `server`, `provider`, `registry`, `eventTransport` and `shutdown()`: `handle.executor` is no longer part of the type. Cancel, steering and replies go through the A2A endpoints or `handle.registry`; code that needs the SDK-typed objects uses `@a2a-wrapper/core/legacy`.
 - The deep import `a2a-codex/dist/codex/prompt-builder.js` (a re-export of `extractUserText`) is removed; import `extractUserText` from `@a2a-wrapper/core/legacy`.

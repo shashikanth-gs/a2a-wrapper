@@ -382,10 +382,15 @@ on a fresh session.
 
   const handle = await createA2AServer(resolveConfig('agent.json'), { runStore: new MyPersistentRunStore() });
   ```
-- In-flight tasks do not survive a restart either way, and the A2A task store (what `tasks/get` reads) is in memory.
+- The A2A task store (what `tasks/get` and `tasks/list` read) is in memory unless you also pass your own `taskStore` (core's
+  `TaskStore` interface, see the [core README](../packages/core/README.md#task-store)): `createA2AServer(config, { runStore,
+  taskStore })`. Task status, history and artifacts then survive a restart. Pass both: with a `taskStore` alone, a task
+  interrupted by the restart stays unfinished and a late answer to a secret question is not redacted. The CLI cannot
+  configure either.
+- In-flight tasks do not survive a restart either way: the running turn is lost.
 - A built-in persistent store is tracked in [#69](https://github.com/shashikanth-gs/a2a-wrapper/issues/69).
 
-With a durable store a restart is also handled on the server side: **a task that was running when the wrapper died is still being
+With a durable `runStore` a restart is also handled on the server side: **a task that was running when the wrapper died is still being
 worked on by the OpenCode server**, so at start-up core calls the provider's `abortOrphan` for it, which stops the session by id
 (`POST /session/:id/abort`, 2.x `interrupt`) and reports the abort confirmed only when the server says the session is idle (a
 cancel also cancels the inbox items core says that run held, and only those, on 2.x). A binding whose session the server no longer has is dropped when its context is
@@ -501,7 +506,7 @@ in the task's own session; calls made by sub-sessions OpenCode spawns itself are
   `ProviderExecutor`: `run`, `steer`, `abort`, `abortOrphan`, `release`, `probeSession`) behind core's run runtime. It is not an SDK
   `AgentExecutor`: there is no `execute(ctx, bus)` or `cancelTask`; cancel, steering and replies go through the A2A endpoints (or
   core's `RunRegistry`).
-- `createA2AServer(config, options?)` takes `{ runStore?, eventTransport? }` and returns `{ provider, registry, server,
+- `createA2AServer(config, options?)` takes `{ runStore?, taskStore?, eventTransport? }` and returns `{ provider, registry, server,
   app, shutdown }`: `provider` is the `OpenCodeProvider`, `registry` core's run runtime. There is no `executor` any more. Use
   `handle.provider.buildContext()` where you used `executor.buildContext()`. The old return value was
   `{ server, url }`-shaped in the README but `{ executor, ... }` in the code; the code's shape is what changed.

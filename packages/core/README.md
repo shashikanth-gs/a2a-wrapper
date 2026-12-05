@@ -292,6 +292,7 @@ await emitter.emit("thinking", { content: "The data shows a spike in CPU usage..
 | `CoreRequest`, `CoreTaskRun` | The turn a provider is given, and the handle it reports on (progress, artifacts, `ask`, `bind`, completion). |
 | `RunRegistry` | The run runtime: cancel, queue / steer / interrupt, interactions, context bindings. `createProviderServer` builds it. |
 | `RunStore`, `InMemoryRunStore` | Where run records and context bindings live. Only the in-memory store ships; a persistent one is [#69](https://github.com/shashikanth-gs/a2a-wrapper/issues/69). |
+| `TaskStore`, `InMemoryTaskStore` | Where A2A tasks live: see [Task store](#task-store). |
 | `RunRegistryOptions.authorize` | One choke point for cancel, answer, steer and resume. Default allows all; the endpoints have no authentication ([#68](https://github.com/shashikanth-gs/a2a-wrapper/issues/68)). |
 | `createProviderTestServer` | Serve a provider through the real request handler, without HTTP, for tests. |
 
@@ -303,9 +304,50 @@ The model is described in [the design doc](../../docs/design/core-data-model.md)
 |---|---|
 | `buildAgentCard(config)` | Constructs the agent card (core's `AgentCard`) from `AgentCardConfig` + `ServerConfig`. |
 | `createProviderServer<T>(config, provider, options?)` | Serves a `ProviderExecutor` on an Express app with the standard A2A routes. Returns a `ProviderServerHandle`. |
-| `ProviderServerOptions` | Protocol version, signing, custom routes, `eventTransport`, run runtime options (`registry`). |
+| `ProviderServerOptions` | Protocol version, signing, custom routes, `eventTransport`, `taskStore` (see [Task store](#task-store)), run runtime options (`registry`). |
 | `ProviderServerHandle` | `app`, `server`, `provider`, `registry`, `eventTransport`, `shutdown()`. |
 | `createA2AServer`, `ServerOptions`, `ServerHandle` (**legacy**) | The same server for an SDK-typed `A2AExecutor`. |
+
+### Task store
+
+A2A tasks (status, history, artifacts: what `tasks/get` and `tasks/list` read) are kept in memory by default and lost on
+restart. Pass the `taskStore` option of `createProviderServer` (every wrapper's `createA2AServer` takes it too) to keep them
+elsewhere. Core ships the interface and `InMemoryTaskStore`; there is no built-in persistent store and the CLI cannot
+configure one ([#69](https://github.com/shashikanth-gs/a2a-wrapper/issues/69)).
+
+<!-- snippet-prelude: import type { BaseAgentConfig, ProviderExecutor, RunStore } from "@a2a-wrapper/core"; type Store = import("@a2a-wrapper/core").TaskStore; declare const config: Required<BaseAgentConfig>; declare const provider: ProviderExecutor; declare const runStore: RunStore; declare const db: { upsertTask: Store["save"]; findTask: Store["load"]; queryTasks: Store["list"] }; -->
+```ts
+import { createProviderServer, type TaskStore } from "@a2a-wrapper/core";
+
+const taskStore: TaskStore = {
+  save: (record) => db.upsertTask(record), // insert or replace by (tenant, owner, id)
+  load: (key) => db.findTask(key), // undefined when there is none
+  list: (query) => db.queryTasks(query),
+};
+
+await createProviderServer(config, provider, { taskStore, registry: { store: runStore } });
+```
+
+What a store has to do:
+
+- A `TaskRecord` is plain JSON: `tenant`, `owner`, `id` (together the key), `contextId`, `state`, `updatedAt` and `data`,
+  an opaque object holding the whole task (binary file parts as base64). Return it as it was saved.
+- `list` filters by equality on `tenant`, `owner`, `contextId`, `state`, and by `updatedAt > updatedAfter`; orders by
+  `updatedAt` then `id`, both descending, comparing the strings byte by byte; applies the cursor, in SQL terms
+  `(updatedAt, id) < (before.updatedAt, before.id)`, then `limit`. `total` counts the matches ignoring cursor and limit.
+- Never return a record of another `tenant` or `owner`.
+- Reject when it cannot do its job: the request fails and the server keeps running. The error message can reach the client,
+  so keep secrets and connection strings out of it.
+
+Core handles the rest: serialization, page tokens, history length, artifact omission, secret redaction before saving, and
+handing the saves of one task to the store in order. That order holds within one process; the interface does not make a
+store safe to share between several server instances. Check an implementation with the suites in
+`src/__tests__/runtime/task-store-contract.ts` and `src/__tests__/a2a/task-store-adapter-contract.ts` (in the repository,
+not in the published package).
+
+Pass a persistent run store (`registry.store`) together with a persistent task store. The run records are what let core
+end an interrupted task at start-up and redact the answer to a secret question; without them an interrupted task stays
+unfinished in the store and a late secret answer is saved as sent. In-flight work does not survive a restart either way.
 
 ### Session
 

@@ -260,6 +260,7 @@ describe("Test 2d — a2a-opencode Runtime Preservation", () => {
     // and `trace-data.ts` (OpenCode on core's provider contract, no `@a2a-js/sdk`), and adds their tests, the golden parity test
     // with its fake OpenCode server (`__tests__/helpers/*`) and the interactions config test: the intended change this test
     // otherwise guards against.
+    // The injectable task store (#135) adds __tests__/task-store-option.test.ts: also deliberate.
     expect(relativePaths).toEqual([
       "__tests__/backend-factory.test.ts",
       "__tests__/client-v2-inbox.test.ts",
@@ -284,6 +285,7 @@ describe("Test 2d — a2a-opencode Runtime Preservation", () => {
       "__tests__/schema-up-to-date.test.ts",
       "__tests__/smoke.test.ts",
       "__tests__/sub-agents.test.ts",
+      "__tests__/task-store-option.test.ts",
       "__tests__/v2-detection.test.ts",
       "cli.ts",
       "config/defaults.ts",
@@ -327,6 +329,6 @@ describe("Test 2d — a2a-opencode Runtime Preservation", () => {
     }
 
     // Verify the number of files matches our expected count
-    expect(Object.keys(hashMap)).toHaveLength(49);
+    expect(Object.keys(hashMap)).toHaveLength(50);
   });
 });
