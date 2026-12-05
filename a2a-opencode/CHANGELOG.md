@@ -1,5 +1,183 @@
 # Changelog
 
+## 2.0.0
+
+### Major Changes
+
+- bb576d3: a2a-opencode is now built on `@a2a-wrapper/core`'s provider contract and no longer depends on `@a2a-js/sdk` (#111, epic #81). Core owns everything A2A (task lifecycle, cancel ordering, queueing, input-required, the persisted context binding); the wrapper only drives an OpenCode server, 1.x or 2.x, behind its existing backend abstraction. Observable A2A behaviour is unchanged (agent card, `message/send` and `message/stream` results, artifact names and chunks, `trace.*` artifacts and lifecycle events with the same usage, intermediate text flushed as status, multi-turn by `contextId`, MCP servers, permission and question auto-handling, config, CLI and env), proved by a golden test against the previous executor (22 recorded scenarios, streamed and blocking, replayed on a 1.x and on a 2.x fake server: 88 comparisons) and by runs against a real OpenCode 2.3.2 server.
+
+  ## Breaking
+
+  - `OpenCodeExecutor`, `SessionManager` and `PermissionHandler` are removed from the public API (`a2a-opencode` and `a2a-opencode/opencode`), with no shim, and so are the `publishStatus`, `publishFinalArtifact`, `publishStreamingChunk` and `publishLastChunkMarker` re-exports (they publish on an SDK event bus, which only core may touch). `OpenCodeProvider` replaces them: it implements `ProviderExecutor` of `@a2a-wrapper/core` (`run`, `steer`, `abort`, `abortOrphan`, `release`, `probeSession`, ...), not the SDK's `AgentExecutor`. Code that called `executor.execute(ctx, bus)` or `cancelTask` must go through the server (or core's `RunRegistry` / `CoreExecutor`).
+  - `createA2AServer(config)` now takes `(config, { runStore?, eventTransport? })` and returns `{ provider, registry, ... }` (a `ProviderServerHandle`) instead of a handle whose `executor` was an `OpenCodeExecutor`; there is no `handle.executor` (see below). `buildContext` is on `handle.provider`. Custom event transports are passed as `{ eventTransport }` (it used to be `executor.customTransport`).
+  - The package no longer declares `@a2a-js/sdk` (core still lists it as a peer dependency).
+  - `OpenCodeBackend.sessionPromptAsync` returns the 2.x inbox item the prompt was admitted as and accepts a delivery mode; the backend gained the optional `inboxList` / `inboxCancel`; the 2.x client passes more server events on (`session.execution.started`, the inbox events, `permission.replied`, and how an execution ended on the idle event); `usageRecordFromMessage` moved to `opencode/usage`.
+
+  Small, additive differences in what a client sees: the redundant `submitted` status after the initial task snapshot is gone; the completed status now carries `x-usage` (the per-task usage summary the `agent_finished` lifecycle event always had) and `urn:a2a-wrapper:usage:v1`; a failed status carries `code` (`backend`, `unavailable`, `auth`); `agent_started` follows the opening of the session; a canceled or interrupted task closes its lifecycle with one `agent_error`; a task that had a message steered in can carry `x-usage` on a non-final `working` status (read `x-usage` from the completed status). A pending permission request or question of an UNRELATED session is no longer answered by a task (the old start-up poll answered every pending request of the server); those of the sub-sessions OpenCode creates for the task are now routed through `interactions` (asked in `ask` mode, denied when their parent chain cannot be resolved).
+
+  ## New
+
+  - **Resume across turns and restarts**: the OpenCode session id is bound to the `contextId` (`run.bind`, as soon as the session exists, before the first output) and resumed on the next task; a session the server no longer has (`GET` answers not found) starts a fresh one, once. **A restart keeps conversations only with a durable run store** (`createA2AServer(config, { runStore })`); the default store is in memory, so nothing survives a restart until a durable store exists (#69). The system prompt goes into the first message of a session only, also across restarts.
+  - **Orphaned runs are stopped on the server**: a task that was running when the wrapper died is still being worked on by the OpenCode server. At start-up core now calls `abortOrphan`, which stops the session by id (1.x `abort`, 2.x `interrupt`) and reports `confirmed` only when the server says it is idle. `probeSession` asks the server (`GET` on the session) for core's optional start-up validation.
+  - **Steering on OpenCode 2.x** (native `delivery: "steer"` and the durable inbox): `steer` answers `inserted` when the server says it delivered the message into the running turn (`session.inbox.delivered`) within `timeouts.steerAck`, otherwise `queued` with the inbox id as the handle, settled later (folded into the turn, started as its own turn, or taken out of the inbox and handed back to core). `interrupt` stops the session's work (`interrupt` without resuming parked messages) and runs the message next; a cancel also empties what the wrapper held in the inbox. OpenCode 1.x has no native steering, so the provider offers no `steer` there and core falls back (queues the message as the next turn and says so).
+  - **Permissions and questions through the A2A client**: the new `interactions` config section (`mode`, `timeoutMs`, `onTimeout`, `autoAnswer`; `--interactions`, `INTERACTIONS_MODE`). The default (`auto`, no rules) keeps today's behaviour (`features.autoApprovePermissions` / `autoAnswerQuestions`: `always` replies and first-option answers). With `ask`, new sessions ask for edits, shell commands, MCP, fetch and sub-agents (reads stay allowed), permission requests and the `question` tool arrive as `input-required` with the options allow once / always allow / deny, and the task resumes on the reply.
+  - `timeouts.steerAck` and `session.maxAge` (optional hard maximum age of a session). **`session.ttl` keeps its meaning**: an idle expiry measured from the last use of a context (the other wrappers' `ttl` is a maximum age); `0` disables it; `session.cleanupInterval` still sweeps idle contexts, now by forgetting their binding (the OpenCode session stays on the server, as it always did).
+  - If the event stream gives up reconnecting, the polling fallback (`features.enablePollingFallback`) now takes over; before, the task waited for the prompt timeout.
+
+  ## Breaking: no A2A SDK types in the public API (#112)
+
+  - `buildAgentCard` returns `@a2a-wrapper/core`'s own `AgentCard` type (the served card is byte-for-byte unchanged).
+  - The server handle is core-typed (`app`, `server`, `provider`, `registry`, `eventTransport`, `shutdown()`); `handle.executor` is no longer part of the type. SDK-typed objects are in `@a2a-wrapper/core/legacy`.
+  - The build now removes `dist` first, so removed files can no longer be published.
+
+### Minor Changes
+
+- d5e560b: The A2A task store (task status, history, artifacts) can be replaced (#135): `createProviderServer` and every wrapper's `createA2AServer` take a `taskStore` option typed with core's own `TaskStore` interface, and core exports `InMemoryTaskStore`. Without the option nothing changes. No persistent store ships (#69) and the CLI cannot configure one. Pass a persistent `runStore` together with a persistent `taskStore`; work in flight still does not survive a restart, and one server process per store.
+
+  Behaviour changes in core: an unfinished task that this server is not running is ended `failed` before a message, `tasks/get` or resubscribe for it is served; a reply is not stored if it cannot be checked for secrets; and store errors reach clients only as `task store unavailable` or `run store unavailable` (the cause is logged).
+
+- 8b1fa0d: Two start-up traps in every wrapper, now handled once in core (`commonEnvOverrides`, `agentCardOverride`):
+
+  - **`HOSTNAME` is no longer taken as the bind address when it holds a machine or container name.** Docker sets `HOSTNAME` to the container id and many shells export the machine name, so a wrapper in a container tried to listen on that name instead of `server.hostname`. `HOSTNAME` is still honoured when its value is an IP address or `localhost` (so `HOSTNAME=127.0.0.1` keeps working). The new `BIND_HOST` variable sets the bind address without that ambiguity and wins over `HOSTNAME`. _Behaviour change: a `HOSTNAME` holding a DNS name you meant as the bind address is now ignored; use `BIND_HOST` or `--hostname`._
+  - **`AGENT_NAME` without `AGENT_DESCRIPTION` (or the reverse) no longer replaces the other with an empty string.** The same for `--agent-name` / `--agent-description` in a2a-claude, a2a-codex and a2a-antigravity. Each sets only its own field.
+  - A `PORT` that is not a number is ignored instead of becoming `NaN`.
+
+- f58692c: A turn that reaches `timeouts.prompt` now **fails** the task in a2a-copilot and a2a-opencode (code `timeout`, message "Prompt timed out after N ms."), and the backend turn is stopped (`session.abort()` in Copilot, the session abort on the OpenCode server). Before, the task ended `completed` with the text received so far and the backend kept working. _Behaviour change._ a2a-claude and a2a-antigravity already failed such a task.
+
+  - core: new `promptTimeoutFailure(timeoutMs)` and `PromptTimeoutError`, so every provider reports the timeout the same way. a2a-claude uses it (same message as before).
+  - a2a-opencode: the polling fallback fails the same way when it runs out of time; the dead `300000` fallback and the schema text for `timeouts.prompt` now say the real default, `600000`.
+  - Not changed: a timeout error raised by the Copilot SDK itself (a `session.error` whose message contains "timeout") still completes the task with a truncation note.
+
+- b8b0671: Support OpenCode 2.x alongside 1.x (#60). OpenCode 2 moved its whole server API under `/api/*`, requires HTTP Basic auth, and admits prompts to a durable inbox, so the 1.x client could not talk to it.
+
+  - New 2.x client built on `@opencode/client`, behind a common `OpenCodeBackend` interface. The executor, session manager, permission handler and MCP manager are unchanged in behaviour and work with either generation.
+  - `opencode.apiVersion` (`auto` | `1` | `2`, default `auto`) selects the protocol. `auto` probes `GET /api/info`; if the server is unreachable at startup, 1.x is assumed as before.
+  - New `--api-version <auto|1|2>` CLI flag. There is deliberately no password flag (it would leak into process listings and shell history); use `OPENCODE_SERVER_PASSWORD`.
+  - New `opencode.password` / `opencode.username` options and `OPENCODE_SERVER_PASSWORD` / `OPENCODE_API_VERSION` environment variables. A missing or wrong 2.x password now fails at startup with a clear message instead of at the first API call.
+  - Forcing `apiVersion: "1"` against a 2.x server also fails at startup with a clear version error.
+  - The event stream now waits (up to 5s) for the subscription to be live before a prompt is sent, and `disconnect()` aborts the underlying stream.
+  - Fix: a fatal startup error no longer aborts the process on Windows with a libuv `Assertion failed ... UV_HANDLE_CLOSING` message. The CLI now exits via `process.exitCode` (with a forced-exit fallback) and the version probes release their HTTP response bodies.
+  - `Promise.withResolvers` is polyfilled for Node 20, which `@opencode/client` needs for its event stream (Node 22+ has it natively).
+  - Absolute project directories are passed through in either POSIX or Windows style, so the wrapper and the OpenCode server may run on different operating systems.
+  - Fix: `a2a-opencode` now emits `agent_started` and exactly one `agent_finished` / `agent_error` per task through the configured event transport, as the other wrappers do. `agent_finished` carries `data.usage` (the shared `UsageTelemetryData` summary, one entry per LLM call, on both OpenCode 1.x and 2.x; `null` when no call was observed). Previously only `tool_call_*` events were emitted, although the README claimed lifecycle events. With the default A2A transport, clients now also see `trace.lifecycle` sideband artifacts. OpenCode's own `cost` figure is passed through and never estimated.
+  - README gains a tested-versions matrix (OpenCode 1.19.6 and 2.3.2) and notes on 2.x behaviour differences. The JSON schema, `.env.example`, example agent configs and `start.sh` headers, CLI `--help`, and `docs/security.md` are updated for the new options; `server.sh` warns when 2.x generated a random password.
+
+- f6efa31: feat(otel): opt-in Langfuse and Phoenix attribute sets (`otel.compat`)
+
+  - New `otel.compat: ["langfuse", "openinference"]` (env `A2A_OTEL_COMPAT`, default none). Adds `langfuse.observation.type` and the OpenInference `openinference.span.kind`, `agent.name`, `graph.node.*` (parent edge only when a parent agent is known) to the request span, and the tool equivalents to mirrored tool spans, so Langfuse and Phoenix draw their agent views.
+  - Standard attributes are never changed; with no compat selected the attribute set is identical to before.
+  - Content (`input.value`/`output.value`) and `llm.token_count.*` are intentionally not added.
+  - The JSON Schema of every wrapper gains `otel.compat`.
+
+- dda8404: feat(events): event attribution, `events.transport: "both"`, and `${VAR}` in event settings
+
+  - New `events.transport: "both"` sends each event to the A2A sideband and the HTTP collector with the same `eventId`; a failing collector never blocks the A2A copy.
+  - `events.httpUrl` and `events.httpHeaders` values support `${VAR}` substitution (unset variable: left as written, warned once, value never logged). New env overrides `A2A_EVENTS_TRANSPORT` and `A2A_EVENTS_HTTP_URL`.
+  - Every event now carries the orchestrator's `propagatedMetadata` (bounded to 64 keys / 8 KB, key charset `[A-Za-z0-9_.-]`, secret-looking keys redacted).
+  - A2A trace artifacts gain `eventId`, `parentAgentId`, `otelTraceId`, `otelSpanId` in metadata and `event_id`, `parent_agent_id`, `propagated_metadata` in data.
+  - The JSON Schema of every wrapper accepts `events.transport: "both"`.
+
+- 079ce38: feat(otel): join the caller's distributed trace (design: `docs/design/distributed-tracing.md`)
+
+  - `a2a.task.execute` now continues the W3C `traceparent` / `tracestate` sent by the caller (HTTP header for JSON-RPC and REST, message metadata as fallback), with strict validation.
+  - Behaviour change: the request span is now `SpanKind.SERVER`. When `@opentelemetry/instrumentation-http` is active the span nests under the HTTP SERVER span as `INTERNAL` instead (`otel.span.server: "auto"`), so there are no duplicate SERVER spans.
+  - New config: `otel.propagation.{inbound,trustedPeers,untrusted,carriers}`, `otel.span.{server,enrichServerSpan}`, `otel.exporter.headers`, `server.trustProxy`; env overrides `A2A_OTEL_INBOUND`, `A2A_OTEL_TRUSTED_PEERS`, `A2A_OTEL_UNTRUSTED`, `A2A_OTEL_CARRIERS`, `A2A_OTEL_SERVER_SPAN`, `A2A_OTEL_ENRICH_SERVER_SPAN`.
+  - Trust: `trustedPeers` limits who may supply trace context; the caller address is set by the server from the socket (a client `x-a2a-peer` header is overwritten). Untrusted callers get `restart` (new trace plus span link) or `ignore`.
+  - Request spans record `a2a.propagation.policy` and `a2a.propagation.source`.
+  - Event-transport events and A2A artifact data carry `otelTraceId` / `otelSpanId`.
+  - The JSON Schema of every wrapper gains the new `otel` and `server` fields.
+
+- a2bfdd2: feat(otel): Phoenix demo, package identity attrs, usage flags
+
+  - Replace Jaeger compose requirement with Arize Phoenix (`phoenix serve`, optional Docker)
+  - CLI bootstrap defaults to `http/protobuf` via `@opentelemetry/exporter-trace-otlp-proto` (Phoenix rejects JSON)
+  - Stamp `a2a.wrapper.core.version`, `a2a.wrapper.sdk`, `a2a.wrapper.sdk.version` on task spans
+  - Wire all wrapper servers with package name/version
+  - `otel.taskUsageRollup` (default true) + `otel.annotateUsageCalls` (default false; Claude/Codex per-call events)
+  - Smoke scripts: `examples/otel-stack/smoke-export.mjs`
+
+- 55b2f9d: feat(otel): opt-in OpenTelemetry GenAI span names (`otel.spanNaming`)
+
+  - New `otel.spanNaming: "legacy" | "semconv"` (env `A2A_OTEL_SPAN_NAMING`, default `legacy`). `semconv` names the request span `invoke_agent {agent}` and mirrored tool spans `execute_tool {tool}`; the default is unchanged.
+  - Only names change, attributes are identical in both modes, and `a2a.task.cancel` is never renamed.
+  - The JSON Schema of every wrapper gains `otel.spanNaming`.
+
+### Patch Changes
+
+- dc4be8a: chore(deps): upgrade `@a2a-js/sdk` to ^1.3.0
+
+  - Bumps the SDK range (dependency and peer range in core) from ^1.0.0 to ^1.3.0
+  - core: the SDK now routes v0.3 JSON-RPC requests by an exact `A2A-Version: 0.3` header; `createA2AServer` normalizes `0.3.x` values (e.g. `0.3.0`) to `0.3` so legacy clients keep working
+
+- 8a7e7d3: Default `model` is now `auto` everywhere: no wrapper pins a model name in code (#95).
+
+  - Core: new `AUTO_MODEL`, `isAutoModel` and `normalizeModel`. Unset, empty, `auto` and `default` (any case) all mean "let the provider choose".
+  - a2a-copilot: the default changes from `claude-sonnet-4.5` to `auto`, passed as the literal `auto`, which the Copilot runtime accepts (the old default is rejected by the runtime bundled with `@github/copilot-sdk` 1.0.34). Example configs no longer pin models. A custom BYOK provider still requires an explicit model.
+  - a2a-codex: `auto` (the new default) picks the first model Codex lists for the logged-in account (`codex debug models`, then the `models_cache.json` fallback, then Codex's own default), so a stale model pinned in `~/.codex/config.toml` is no longer inherited. Explicit names still win.
+  - a2a-claude, a2a-opencode, a2a-antigravity: `auto`/`default`/empty resolve to unset so the backend applies its own default.
+
+- b4fc20a: The config schema and `--help` no longer promise what is not done. Settings that are accepted but not applied say so in the schema (`session.titlePrefix` outside OpenCode, Codex `timeouts.prompt`, Claude MCP `startupTimeoutSec` / `toolTimeoutSec` / `enabledTools` / `disabledTools`), `agentCard.protocolVersion` carries no default, Antigravity `timeouts.*` and `responseSchema` are described, `a2a-claude --help` lists the `default` permission mode, `a2a-opencode --help` says what `--no-auto-approve` does, and the `a2a-copilot --help` examples use a current model name. No behaviour changes.
+- fce7234: Security fix: MCP server configs are no longer written to the log. `${VAR}` references in MCP `environment`, `headers`, `command` and `url` are substituted before registration, so the info-level lines "MCP server '<name>' config", "mcpAdd payload" and (OpenCode 1.x) "mcp.add request" contained the real tokens. The log now shows the server's type, its executable or host (URL credentials and query string removed), and the names of the environment variables and headers that are set. If your logs were shipped anywhere, rotate the secrets your MCP servers use.
+- 2d0b33c: MCP log redaction no longer treats ordinary config values (a flag such as `true`, a number, a word shorter than 8 characters) as secrets, which blanked those words out of every MCP log line.
+- b2527de: A `steer` whose turn ends while it waits for the server's delivery signal is answered `rejected` (`no-active-turn`) and taken out of the inbox, instead of `queued` with a handle nobody settles (the task stayed `working`). What the OpenCode server answers to `mcp.add`, `mcp.connect` and `mcp.status` is no longer logged raw: URL credentials and query strings, `Bearer`/`Basic` tokens and the configured secret values are redacted in every MCP log line.
+- 81e7f0a: Packages ship what their manifests list. Every published package now carries the MIT `LICENSE` file: the manifests listed it but the tarballs did not have it, so `prepack` copies the repository's one LICENSE in and `postpack` removes the copy. `a2a-copilot`, `a2a-claude`, `a2a-codex` and `a2a-opencode` ship `server.sh`, which the shipped `agents/*/start.sh` scripts execute. Core takes `SimpleSpanProcessor` from `@opentelemetry/sdk-node` itself and declares `@opentelemetry/sdk-trace-base` as an optional peer for the fallback, so OpenTelemetry start-up no longer depends on an undeclared package being hoisted.
+- 090ae9d: Upgrade `@opencode-ai/sdk` (1.x client) from `^1.15.13` to `^1.19.6` (#86). Type changes in the shipped v2 types are additive; no wrapper code changes. `@opencode/client` (2.x) is already at its latest, 2.3.2.
+- a2bfdd2: feat(otel): BYOK cookout + shared mock-ollama; wire CLI OTel bootstrap
+
+  - examples/mock-ollama/ — reusable fake Ollama (OpenAI + Anthropic) for any cookout
+  - examples/otel-stack/cookout-byok.mjs layers Phoenix/OTel on that stub
+  - Hand-rolled wrapper CLIs now call bootstrapOtelSdkFromConfig / shutdownOtelSdk
+  - CLI bootstrap uses SimpleSpanProcessor for reliable short-lived export
+
+- a2bfdd2: fix(otel): per-wrapper OTel schema — common at top, backend knobs only for that package
+
+  OpenCode no longer advertises `otel.backend.codex` (and peers). Shared flags stay
+  on `otel.*`; only `otel.backend.<this-wrapper>` appears in each agent schema.
+
+- a2bfdd2: feat(otel): Phase 2 usage mapping + shared execution observability
+
+  - Hook E: `applyUsageSummaryToActiveSpan` with anti-dupe policy — `a2a.task.usage.*` rollup always; `gen_ai.usage.*` only when backend OTel is off
+  - Hook B: `createExecutionObservability` adopted by all wrappers
+  - Hook C: `annotateSessionOnTaskSpan`; W3C `injectW3cTraceHeaders` for outbound calls
+  - Docs: usage double-count rules in `docs/observability.md`
+
+- Updated dependencies [dc4be8a]
+- Updated dependencies [4787965]
+- Updated dependencies [340a8ec]
+- Updated dependencies [23d46bf]
+- Updated dependencies [0d58392]
+- Updated dependencies [27defb6]
+- Updated dependencies [d5e560b]
+- Updated dependencies [ac774d3]
+- Updated dependencies [18622db]
+- Updated dependencies [bb576d3]
+- Updated dependencies [4a5869b]
+- Updated dependencies [2df2406]
+- Updated dependencies [ba063f9]
+- Updated dependencies [8a7e7d3]
+- Updated dependencies [90d6a1e]
+- Updated dependencies [b4fc20a]
+- Updated dependencies [8b1fa0d]
+- Updated dependencies [1242389]
+- Updated dependencies [81e7f0a]
+- Updated dependencies [f58692c]
+- Updated dependencies [a2a2847]
+- Updated dependencies [a2bfdd2]
+- Updated dependencies [f6efa31]
+- Updated dependencies [a2bfdd2]
+- Updated dependencies [dda8404]
+- Updated dependencies [079ce38]
+- Updated dependencies [a2bfdd2]
+- Updated dependencies [a2bfdd2]
+- Updated dependencies [a2bfdd2]
+- Updated dependencies [a2bfdd2]
+- Updated dependencies [a2bfdd2]
+- Updated dependencies [a2bfdd2]
+- Updated dependencies [55b2f9d]
+- Updated dependencies [8df577b]
+- Updated dependencies [98d2027]
+  - @a2a-wrapper/core@3.0.0
+
 ## 1.7.2
 
 ### Patch Changes

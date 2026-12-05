@@ -1,5 +1,191 @@
 # Changelog
 
+## 2.0.0
+
+### Major Changes
+
+- 4a5869b: a2a-copilot is now built on `@a2a-wrapper/core`'s provider contract and no longer depends on `@a2a-js/sdk` (#111, epic #81). Core owns everything A2A (task lifecycle, cancel ordering, queueing, input-required, the persisted context binding); the wrapper only drives the Copilot SDK. Observable A2A behaviour is unchanged (agent card, `message/send` and `message/stream` results, artifact names and chunks, `trace.*` artifacts, `x-usage`, usage telemetry, multi-turn by `contextId`, MCP servers, custom agents, sub-agents, config, CLI and env), proved by a golden test against the previous executor.
+
+  ## Breaking
+
+  - `CopilotExecutor` and `SessionManager` are removed from the public API (`a2a-copilot` and `a2a-copilot/copilot`), with no shim. `CopilotProvider` replaces them: it implements `ProviderExecutor` of `@a2a-wrapper/core` (`run`, `steer`, `abort`, `release`, `probeSession`, ...), not the SDK's `AgentExecutor`. Code that called `executor.execute(ctx, bus)` or `cancelTask` must go through the server (or core's `RunRegistry` / `CoreExecutor`).
+  - `createA2AServer(config)` now takes `(config, { runStore?, eventTransport? })` and returns `{ provider, registry, ... }` (a `ProviderServerHandle`) instead of a handle whose `executor` was a `CopilotExecutor`; there is no `handle.executor` (see below).
+  - The package no longer declares `@a2a-js/sdk` (core still lists it as a peer dependency).
+
+  Small, additive differences in what a client sees: the redundant `submitted` status after the initial task snapshot is gone; the completed status also carries `urn:a2a-wrapper:usage:v1`; a failed status carries `code`; `agent_started` is published after the Copilot session opens; a task that had a message steered in can carry `x-usage` on a non-final `working` status (read `x-usage` from the completed status).
+
+  ## New
+
+  - **Steering**: a message to a running task with delivery `steer` is sent with Copilot's native `mode: "immediate"` and answered `inserted` or `queued`; `interrupt` aborts the turn (keeping Copilot's queue) and runs the message next; `cancel` flushes the queue.
+  - **Resume across turns and restarts**: the Copilot session id is bound to the `contextId` (`run.bind`) and resumed with `resumeSession`; a session Copilot no longer has starts a fresh one. **A restart keeps conversations only with a durable run store** (`createA2AServer(config, { runStore })`); the default store is in memory, so nothing survives a restart until a durable store exists (#69).
+  - **Permissions and questions through the A2A client**: the new `interactions` config section (`mode`, `timeoutMs`, `onTimeout`, `autoAnswer`; `--interactions`, `INTERACTIONS_MODE`). The default (`auto`) keeps today's behaviour: nobody is asked and every permission is approved. With `ask`, permission requests (and `ask_user` questions) arrive as `input-required` and the task resumes on the reply.
+  - `timeouts.steerAck` and `session.idleTtl` (optional idle expiry, unset by default). `session.ttl` keeps its meaning: the maximum age of a context's session (a context is resumed only while its session is younger than `ttl`, however recently it was used).
+
+  ## Breaking: no A2A SDK types in the public API (#112)
+
+  - `buildAgentCard` returns `@a2a-wrapper/core`'s own `AgentCard` type (the served card is byte-for-byte unchanged).
+  - The server handle is core-typed (`app`, `server`, `provider`, `registry`, `eventTransport`, `shutdown()`); `handle.executor` is no longer part of the type. SDK-typed objects are in `@a2a-wrapper/core/legacy`.
+  - The build now removes `dist` first, so removed files can no longer be published.
+  - The `publishStatus`, `publishFinalArtifact`, `publishStreamingChunk` and `publishLastChunkMarker` re-exports are removed; import them from `@a2a-wrapper/core/legacy`.
+
+### Minor Changes
+
+- 0d58392: The pre-tool hook of a Copilot session (which approves a tool call itself when nobody could answer) now follows the interaction policy of the run runtime (`CoreRequest.interactionMode`) instead of the provider's own `interactions` config (#124). The two are the same in a normal deployment; the difference matters only for a program that builds the runtime with another policy. No other change.
+- d5e560b: The A2A task store (task status, history, artifacts) can be replaced (#135): `createProviderServer` and every wrapper's `createA2AServer` take a `taskStore` option typed with core's own `TaskStore` interface, and core exports `InMemoryTaskStore`. Without the option nothing changes. No persistent store ships (#69) and the CLI cannot configure one. Pass a persistent `runStore` together with a persistent `taskStore`; work in flight still does not survive a restart, and one server process per store.
+
+  Behaviour changes in core: an unfinished task that this server is not running is ended `failed` before a message, `tasks/get` or resubscribe for it is served; a reply is not stored if it cannot be checked for secrets; and store errors reach clients only as `task store unavailable` or `run store unavailable` (the cause is logged).
+
+- 8a7e7d3: Default `model` is now `auto` everywhere: no wrapper pins a model name in code (#95).
+
+  - Core: new `AUTO_MODEL`, `isAutoModel` and `normalizeModel`. Unset, empty, `auto` and `default` (any case) all mean "let the provider choose".
+  - a2a-copilot: the default changes from `claude-sonnet-4.5` to `auto`, passed as the literal `auto`, which the Copilot runtime accepts (the old default is rejected by the runtime bundled with `@github/copilot-sdk` 1.0.34). Example configs no longer pin models. A custom BYOK provider still requires an explicit model.
+  - a2a-codex: `auto` (the new default) picks the first model Codex lists for the logged-in account (`codex debug models`, then the `models_cache.json` fallback, then Codex's own default), so a stale model pinned in `~/.codex/config.toml` is no longer inherited. Explicit names still win.
+  - a2a-claude, a2a-opencode, a2a-antigravity: `auto`/`default`/empty resolve to unset so the backend applies its own default.
+
+- 8b1fa0d: Two start-up traps in every wrapper, now handled once in core (`commonEnvOverrides`, `agentCardOverride`):
+
+  - **`HOSTNAME` is no longer taken as the bind address when it holds a machine or container name.** Docker sets `HOSTNAME` to the container id and many shells export the machine name, so a wrapper in a container tried to listen on that name instead of `server.hostname`. `HOSTNAME` is still honoured when its value is an IP address or `localhost` (so `HOSTNAME=127.0.0.1` keeps working). The new `BIND_HOST` variable sets the bind address without that ambiguity and wins over `HOSTNAME`. _Behaviour change: a `HOSTNAME` holding a DNS name you meant as the bind address is now ignored; use `BIND_HOST` or `--hostname`._
+  - **`AGENT_NAME` without `AGENT_DESCRIPTION` (or the reverse) no longer replaces the other with an empty string.** The same for `--agent-name` / `--agent-description` in a2a-claude, a2a-codex and a2a-antigravity. Each sets only its own field.
+  - A `PORT` that is not a number is ignored instead of becoming `NaN`.
+
+- f58692c: A turn that reaches `timeouts.prompt` now **fails** the task in a2a-copilot and a2a-opencode (code `timeout`, message "Prompt timed out after N ms."), and the backend turn is stopped (`session.abort()` in Copilot, the session abort on the OpenCode server). Before, the task ended `completed` with the text received so far and the backend kept working. _Behaviour change._ a2a-claude and a2a-antigravity already failed such a task.
+
+  - core: new `promptTimeoutFailure(timeoutMs)` and `PromptTimeoutError`, so every provider reports the timeout the same way. a2a-claude uses it (same message as before).
+  - a2a-opencode: the polling fallback fails the same way when it runs out of time; the dead `300000` fallback and the schema text for `timeouts.prompt` now say the real default, `600000`.
+  - Not changed: a timeout error raised by the Copilot SDK itself (a `session.error` whose message contains "timeout") still completes the task with a truncation note.
+
+- f6efa31: feat(otel): opt-in Langfuse and Phoenix attribute sets (`otel.compat`)
+
+  - New `otel.compat: ["langfuse", "openinference"]` (env `A2A_OTEL_COMPAT`, default none). Adds `langfuse.observation.type` and the OpenInference `openinference.span.kind`, `agent.name`, `graph.node.*` (parent edge only when a parent agent is known) to the request span, and the tool equivalents to mirrored tool spans, so Langfuse and Phoenix draw their agent views.
+  - Standard attributes are never changed; with no compat selected the attribute set is identical to before.
+  - Content (`input.value`/`output.value`) and `llm.token_count.*` are intentionally not added.
+  - The JSON Schema of every wrapper gains `otel.compat`.
+
+- dda8404: feat(events): event attribution, `events.transport: "both"`, and `${VAR}` in event settings
+
+  - New `events.transport: "both"` sends each event to the A2A sideband and the HTTP collector with the same `eventId`; a failing collector never blocks the A2A copy.
+  - `events.httpUrl` and `events.httpHeaders` values support `${VAR}` substitution (unset variable: left as written, warned once, value never logged). New env overrides `A2A_EVENTS_TRANSPORT` and `A2A_EVENTS_HTTP_URL`.
+  - Every event now carries the orchestrator's `propagatedMetadata` (bounded to 64 keys / 8 KB, key charset `[A-Za-z0-9_.-]`, secret-looking keys redacted).
+  - A2A trace artifacts gain `eventId`, `parentAgentId`, `otelTraceId`, `otelSpanId` in metadata and `event_id`, `parent_agent_id`, `propagated_metadata` in data.
+  - The JSON Schema of every wrapper accepts `events.transport: "both"`.
+
+- 079ce38: feat(otel): join the caller's distributed trace (design: `docs/design/distributed-tracing.md`)
+
+  - `a2a.task.execute` now continues the W3C `traceparent` / `tracestate` sent by the caller (HTTP header for JSON-RPC and REST, message metadata as fallback), with strict validation.
+  - Behaviour change: the request span is now `SpanKind.SERVER`. When `@opentelemetry/instrumentation-http` is active the span nests under the HTTP SERVER span as `INTERNAL` instead (`otel.span.server: "auto"`), so there are no duplicate SERVER spans.
+  - New config: `otel.propagation.{inbound,trustedPeers,untrusted,carriers}`, `otel.span.{server,enrichServerSpan}`, `otel.exporter.headers`, `server.trustProxy`; env overrides `A2A_OTEL_INBOUND`, `A2A_OTEL_TRUSTED_PEERS`, `A2A_OTEL_UNTRUSTED`, `A2A_OTEL_CARRIERS`, `A2A_OTEL_SERVER_SPAN`, `A2A_OTEL_ENRICH_SERVER_SPAN`.
+  - Trust: `trustedPeers` limits who may supply trace context; the caller address is set by the server from the socket (a client `x-a2a-peer` header is overwritten). Untrusted callers get `restart` (new trace plus span link) or `ignore`.
+  - Request spans record `a2a.propagation.policy` and `a2a.propagation.source`.
+  - Event-transport events and A2A artifact data carry `otelTraceId` / `otelSpanId`.
+  - The JSON Schema of every wrapper gains the new `otel` and `server` fields.
+
+- a2bfdd2: feat(otel): Phase 3 backend passthrough (Hook F)
+
+  - Core helpers: Copilot telemetry/onGetTraceContext, Claude OTel env + TRACEPARENT, Codex otel overrides
+  - `withSpan` activates real OTel context so parent-link works
+  - Shared `otel.exporter` endpoint inheritance
+  - Wire Copilot / Claude / Codex; OpenCode/Antigravity documented
+
+- a2bfdd2: feat(otel): Phoenix demo, package identity attrs, usage flags
+
+  - Replace Jaeger compose requirement with Arize Phoenix (`phoenix serve`, optional Docker)
+  - CLI bootstrap defaults to `http/protobuf` via `@opentelemetry/exporter-trace-otlp-proto` (Phoenix rejects JSON)
+  - Stamp `a2a.wrapper.core.version`, `a2a.wrapper.sdk`, `a2a.wrapper.sdk.version` on task spans
+  - Wire all wrapper servers with package name/version
+  - `otel.taskUsageRollup` (default true) + `otel.annotateUsageCalls` (default false; Claude/Codex per-call events)
+  - Smoke scripts: `examples/otel-stack/smoke-export.mjs`
+
+- 55b2f9d: feat(otel): opt-in OpenTelemetry GenAI span names (`otel.spanNaming`)
+
+  - New `otel.spanNaming: "legacy" | "semconv"` (env `A2A_OTEL_SPAN_NAMING`, default `legacy`). `semconv` names the request span `invoke_agent {agent}` and mirrored tool spans `execute_tool {tool}`; the default is unchanged.
+  - Only names change, attributes are identical in both modes, and `a2a.task.cancel` is never renamed.
+  - The JSON Schema of every wrapper gains `otel.spanNaming`.
+
+### Patch Changes
+
+- dc4be8a: chore(deps): upgrade `@a2a-js/sdk` to ^1.3.0
+
+  - Bumps the SDK range (dependency and peer range in core) from ^1.0.0 to ^1.3.0
+  - core: the SDK now routes v0.3 JSON-RPC requests by an exact `A2A-Version: 0.3` header; `createA2AServer` normalizes `0.3.x` values (e.g. `0.3.0`) to `0.3` so legacy clients keep working
+
+- ba063f9: Fix: `cancelTask` now aborts the running Copilot backend turn (#66). Previously it only published `canceled` and the session kept running until its TTL, wasting tokens and letting the old turn interleave with the next message in the same context.
+
+  - Calls `session.abort()` (bounded to 5s); if the abort fails or times out the session is discarded so the next message starts clean.
+  - Cancelling an unknown, finished or already-completing task is a silent no-op; a cancel racing completion yields exactly one terminal state.
+  - Events from the aborted turn are dropped, never published after `canceled`, and a canceled run reports `agent_error` ("Task canceled") through the event transport.
+  - The non-streaming prompt timeout timer is now cleared when the prompt settles.
+
+- 838c207: Fix: usage and lifecycle events now reach the configured event transport (#56). Previously, with `events.transport: "http"` (or a custom transport), a collector received `tool_call_*` events but no lifecycle events and no usage, because Copilot published usage only on the A2A event bus (`trace.usage`, `metadata["x-usage"]`).
+
+  - New `agent_started` event once per task, and exactly one terminal `agent_finished` or `agent_error` event.
+  - `agent_finished` carries `data.usage`, the same `UsageTelemetryData` summary that is sent as `x-usage` (totals plus the per-call `calls` log). `cost` is the provider-reported sum and stays `null` when none is reported; it is never estimated.
+  - `agent_error` carries the failure message and `data.usage` (`null` when no LLM call had been made), so tokens spent before a failure are still accounted for.
+  - The terminal event is awaited so it reaches the collector before the task is reported finished, capped at 2 seconds so a slow or unreachable collector cannot stall tasks.
+  - With the default A2A transport, clients now also see `trace.lifecycle` sideband artifacts (`state: started` / `finished` / `error`) from Copilot, as they already do from Claude, Codex and Antigravity. `trace.usage` and `x-usage` are unchanged.
+  - README documents the events Copilot emits and the HTTP payload shape.
+
+- 8586c01: Chore: upgrade `@github/copilot-sdk` from `^1.0.0` (1.0.5) to `^1.0.34`. No wrapper code changes were needed: the default stdio connection to the bundled runtime, `RuntimeConnection.forUri`, `approveAll` and the `createSession` / `sendAndWait` / `abort` surface are source- and behaviour-compatible. The SDK now ships its bundled runtime via platform optional dependencies (`@github/copilot-sdk-<platform>`).
+- b4fc20a: The config schema and `--help` no longer promise what is not done. Settings that are accepted but not applied say so in the schema (`session.titlePrefix` outside OpenCode, Codex `timeouts.prompt`, Claude MCP `startupTimeoutSec` / `toolTimeoutSec` / `enabledTools` / `disabledTools`), `agentCard.protocolVersion` carries no default, Antigravity `timeouts.*` and `responseSchema` are described, `a2a-claude --help` lists the `default` permission mode, `a2a-opencode --help` says what `--no-auto-approve` does, and the `a2a-copilot --help` examples use a current model name. No behaviour changes.
+- f4f0931: A steered message that is refused because its turn ended can no longer run unseen. If Copilot has already started it, or starts it after the turn is gone, that run is aborted (the watch is on the session, not the turn), and what it still produces is kept out of the next message on the context. A steer whose delivery report arrives in the same moment as the idle that ends the turn is refused like any other steer that outlived its turn; it was answered `queued` and its answer was lost.
+- 47341f5: An error that merely contains the word "permission" (a file the agent may not read, a denied tool) is no longer reported as "GITHUB_TOKEN not set". Only the Copilot SDK's missing-permission-handler start-up error gets that hint; other errors keep their own text with code `backend`.
+- d5c25e4: Races around the end of a Copilot turn. The idle of a timed-out, aborted run no longer completes the next message on the context with an empty answer. When the prompt times out while Copilot holds a steered message, the queue is emptied before the abort and the held message does not start, so no partial answer is published for a failed task. A `steer` whose turn ends (or times out) while it waits for Copilot's delivery report is answered `rejected` (`no-active-turn`) instead of `queued` with a handle nobody settles, which left the task `working` for ever. With `copilot.streaming: false`, only the wrapper's own timer is a prompt timeout (an error that merely mentions "timeout" keeps its text and code `backend`), and that timer is now paused while a permission or question waits, as it already was in streaming mode.
+- 81e7f0a: Packages ship what their manifests list. Every published package now carries the MIT `LICENSE` file: the manifests listed it but the tarballs did not have it, so `prepack` copies the repository's one LICENSE in and `postpack` removes the copy. `a2a-copilot`, `a2a-claude`, `a2a-codex` and `a2a-opencode` ship `server.sh`, which the shipped `agents/*/start.sh` scripts execute. Core takes `SimpleSpanProcessor` from `@opentelemetry/sdk-node` itself and declares `@opentelemetry/sdk-trace-base` as an optional peer for the fallback, so OpenTelemetry start-up no longer depends on an undeclared package being hoisted.
+- a2bfdd2: feat(otel): BYOK cookout + shared mock-ollama; wire CLI OTel bootstrap
+
+  - examples/mock-ollama/ — reusable fake Ollama (OpenAI + Anthropic) for any cookout
+  - examples/otel-stack/cookout-byok.mjs layers Phoenix/OTel on that stub
+  - Hand-rolled wrapper CLIs now call bootstrapOtelSdkFromConfig / shutdownOtelSdk
+  - CLI bootstrap uses SimpleSpanProcessor for reliable short-lived export
+
+- a2bfdd2: fix(otel): per-wrapper OTel schema — common at top, backend knobs only for that package
+
+  OpenCode no longer advertises `otel.backend.codex` (and peers). Shared flags stay
+  on `otel.*`; only `otel.backend.<this-wrapper>` appears in each agent schema.
+
+- a2bfdd2: feat(otel): Phase 2 usage mapping + shared execution observability
+
+  - Hook E: `applyUsageSummaryToActiveSpan` with anti-dupe policy — `a2a.task.usage.*` rollup always; `gen_ai.usage.*` only when backend OTel is off
+  - Hook B: `createExecutionObservability` adopted by all wrappers
+  - Hook C: `annotateSessionOnTaskSpan`; W3C `injectW3cTraceHeaders` for outbound calls
+  - Docs: usage double-count rules in `docs/observability.md`
+
+- Updated dependencies [dc4be8a]
+- Updated dependencies [4787965]
+- Updated dependencies [340a8ec]
+- Updated dependencies [23d46bf]
+- Updated dependencies [0d58392]
+- Updated dependencies [27defb6]
+- Updated dependencies [d5e560b]
+- Updated dependencies [ac774d3]
+- Updated dependencies [18622db]
+- Updated dependencies [bb576d3]
+- Updated dependencies [4a5869b]
+- Updated dependencies [2df2406]
+- Updated dependencies [ba063f9]
+- Updated dependencies [8a7e7d3]
+- Updated dependencies [90d6a1e]
+- Updated dependencies [b4fc20a]
+- Updated dependencies [8b1fa0d]
+- Updated dependencies [1242389]
+- Updated dependencies [81e7f0a]
+- Updated dependencies [f58692c]
+- Updated dependencies [a2a2847]
+- Updated dependencies [a2bfdd2]
+- Updated dependencies [f6efa31]
+- Updated dependencies [a2bfdd2]
+- Updated dependencies [dda8404]
+- Updated dependencies [079ce38]
+- Updated dependencies [a2bfdd2]
+- Updated dependencies [a2bfdd2]
+- Updated dependencies [a2bfdd2]
+- Updated dependencies [a2bfdd2]
+- Updated dependencies [a2bfdd2]
+- Updated dependencies [a2bfdd2]
+- Updated dependencies [55b2f9d]
+- Updated dependencies [8df577b]
+- Updated dependencies [98d2027]
+  - @a2a-wrapper/core@3.0.0
+
 ## 1.8.2
 
 ### Patch Changes
