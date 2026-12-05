@@ -231,7 +231,7 @@
           "$ref": "#/definitions/AntigravityProviderConfig"
         },
         "pythonPath": {
-          "description": "Python executable used for the private bridge. Default: python3.",
+          "description": "Python executable used for the private bridge. Unset or `python3`: the environment made by `a2a-antigravity setup` when it exists, else `python3` from PATH.",
           "type": "string"
         },
         "responseSchema": {

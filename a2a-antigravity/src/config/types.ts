@@ -109,7 +109,7 @@ export interface AntigravityConfig {
   responseSchema?: Record<string, unknown> | string;
   /** Skill directory paths to pass to Antigravity. Supports `${ENV_VAR}`. */
   skillsPaths?: string[];
-  /** Python executable used for the private bridge. Default: python3. */
+  /** Python executable used for the private bridge. Unset or `python3`: the environment made by `a2a-antigravity setup` when it exists, else `python3` from PATH. */
   pythonPath?: string;
   /** Override path to the private bridge.py. Mostly for tests/dev. */
   bridgePath?: string;

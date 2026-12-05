@@ -193,9 +193,11 @@ then common Homebrew and `/usr/local` paths; or exactly the one given with `--py
 environment, upgrades `pip` in it, installs the bundled `requirements.txt` (`google-antigravity==0.1.24`) and checks that
 `google.antigravity` can be imported. It needs network access to PyPI.
 
-The managed environment is `$A2A_ANTIGRAVITY_HOME/venv` if `A2A_ANTIGRAVITY_HOME` is set, else `$A2A_ANTIGRAVITY_VENV`
-if that is set, else `%LOCALAPPDATA%\a2a-antigravity\venv` (Windows), `~/Library/Caches/a2a-antigravity/venv` (macOS)
-or `${XDG_CACHE_HOME:-~/.cache}/a2a-antigravity/venv` (Linux).
+The managed environment is, most specific first: `$A2A_ANTIGRAVITY_VENV` (the exact directory) if set, else
+`$A2A_ANTIGRAVITY_HOME/venv` if set, else the directory the last `setup --venv-dir` used, else
+`%LOCALAPPDATA%2a-antigravityenv` (Windows), `~/Library/Caches/a2a-antigravity/venv` (macOS)
+or `${XDG_CACHE_HOME:-~/.cache}/a2a-antigravity/venv` (Linux). Before 1.0.0 `A2A_ANTIGRAVITY_HOME` won over
+`A2A_ANTIGRAVITY_VENV` when both were set.
 
 Later server starts automatically use this managed environment when it exists and no Python was chosen explicitly:
 `ANTIGRAVITY_PYTHON` and `--python` are not set and `antigravity.pythonPath` is unset or `python3` (its default).
@@ -209,8 +211,9 @@ npx a2a-antigravity setup --venv-dir /path/to/venv
 npx a2a-antigravity setup --force
 ```
 
-A server start does not know about `--venv-dir`: start the server with `A2A_ANTIGRAVITY_VENV` set to the same directory
-(or point `ANTIGRAVITY_PYTHON` at its Python).
+`setup --venv-dir` records the directory in a `venv-location` file next to the default environment, so later server
+starts by the same user find it. A plain `setup` goes back to the default directory. On another machine or user account,
+set `A2A_ANTIGRAVITY_VENV` to the directory (or point `ANTIGRAVITY_PYTHON` at its Python).
 
 If you prefer to manage Python yourself, install the SDK in the Python
 environment used by `antigravity.pythonPath` or `ANTIGRAVITY_PYTHON`:
@@ -282,7 +285,7 @@ a2a-antigravity [options]
   --api-key <key>                Gemini API key                  (prefer GEMINI_API_KEY)
   --project <id>                 Vertex/ADC project
   --location <region>            Vertex/ADC location
-  --python <path>                Python executable for the bridge
+  --python <path>                Python executable for the bridge (default: the venv made by 'setup', else python3)
   --agent-name <name>            Agent display name
   --agent-description <desc>     Agent description
   --stream-artifacts             Stream artifact chunks
@@ -293,7 +296,7 @@ a2a-antigravity [options]
 
 Setup options:
   setup --python <path>          Python 3.10+ executable used to create the managed venv
-  setup --venv-dir <path>        Override managed venv directory
+  setup --venv-dir <path>        Create the managed venv here (remembered for later starts)
   setup --force                  Recreate the managed venv before installing requirements
 ```
 
@@ -473,8 +476,8 @@ server or of the Python process.
 | `ANTIGRAVITY_MODEL` / `GEMINI_MODEL` | No | Override model, e.g. `gemini-3.1-flash-lite` |
 | `ANTIGRAVITY_AUTH_MODE` | No | `sdkDefault`, `apiKey`, or `adc` |
 | `ANTIGRAVITY_PYTHON` | No | Explicit Python executable for the bridge |
-| `A2A_ANTIGRAVITY_HOME` | No | Base directory for managed Python environment (`<dir>/venv`); wins over `A2A_ANTIGRAVITY_VENV` |
-| `A2A_ANTIGRAVITY_VENV` | No | Exact managed Python virtualenv directory |
+| `A2A_ANTIGRAVITY_VENV` | No | Exact managed Python virtualenv directory; wins over `A2A_ANTIGRAVITY_HOME` |
+| `A2A_ANTIGRAVITY_HOME` | No | Base directory for managed Python environment (`<dir>/venv`) |
 | `PYTHON` | No | First Python candidate tried by `setup` (when `--python` is not given) |
 | `GOOGLE_CLOUD_PROJECT` / `GOOGLE_PROJECT` | Required for `adc` | Vertex project |
 | `GOOGLE_CLOUD_LOCATION` / `GOOGLE_LOCATION` | Required for `adc` | Vertex location |
