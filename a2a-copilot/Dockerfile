@@ -1,98 +1,55 @@
-# =============================================================================
-# a2a-wrapper-gh-copilot — GitHub Copilot A2A Wrapper
-# =============================================================================
+# a2a-copilot: GitHub Copilot A2A wrapper. Sign-in, volumes and options: docs/guides/docker.md
 #
-# Multi-stage build: TypeScript compile → lean runtime image.
+# Build from the repository root:
+#   docker build -f a2a-copilot/Dockerfile -t a2a-copilot .
+# Run:
+#   docker run -p 3000:3000 -e GITHUB_TOKEN -v /path/to/repo:/workspace a2a-copilot
 #
-# IMPORTANT: Build from the MONOREPO ROOT, not from this directory, so that
-# @a2a-wrapper/core is built from this checkout (the lockfile is at the root).
-#
-# Build:
-#   docker build -f a2a-copilot/Dockerfile -t a2a-gh-copilot:latest .
-#
-# Run (with an agent config):
-#   docker run -p 3000:3000 \
-#     -e GITHUB_TOKEN=<your-token> \
-#     a2a-gh-copilot:latest --config agents/example/config.json
-#
-# Override the agent config at runtime via the CMD or by mounting a volume:
-#   docker run -p 3000:3000 \
-#     -v /host/path/my-agent:/app/agents/my-agent \
-#     -e GITHUB_TOKEN=<your-token> \
-#     a2a-gh-copilot:latest --config agents/my-agent/config.json
-#
-# Environment variables (all optional except GITHUB_TOKEN in headless mode):
-#   GITHUB_TOKEN       GitHub PAT for headless auth (required when gh CLI is absent)
-#   COPILOT_MODEL      Override the default model (e.g. gpt-4.1)
-#   PORT               A2A server port (default: from config, fallback 3000)
-#   LOG_LEVEL          debug | info | warn | error (default: info)
-#   WORKSPACE_DIR      Override the agent workspace directory
-# =============================================================================
+# The five wrapper Dockerfiles share one layout. Keep them in step.
 
-# ---------------------------------------------------------------------------
-# Stage 1 — Builder: compile TypeScript to JavaScript
-# ---------------------------------------------------------------------------
-FROM node:20-slim AS builder
-
+FROM node:22-bookworm-slim AS builder
 WORKDIR /monorepo
-
-# Manifests first for dependency-layer caching.
 COPY package.json package-lock.json ./
 COPY packages/core/package.json ./packages/core/
 COPY a2a-copilot/package.json ./a2a-copilot/
-# npm ci runs the package's postinstall script.
+# npm ci runs this package's postinstall script.
 COPY a2a-copilot/scripts ./a2a-copilot/scripts
 RUN npm ci
-
 COPY packages/core/src ./packages/core/src
 COPY packages/core/tsconfig.json ./packages/core/
 COPY a2a-copilot/src ./a2a-copilot/src
 COPY a2a-copilot/tsconfig.json ./a2a-copilot/
+RUN npm run build -w @a2a-wrapper/core && npm run build -w a2a-copilot
+# Drop development tools, then replace the workspace link with core's built files
+# (COPY does not follow the link into the next stage).
+RUN npm prune --omit=dev \
+ && rm -rf node_modules/@a2a-wrapper/core \
+ && mkdir -p node_modules/@a2a-wrapper/core \
+ && cp -r packages/core/package.json packages/core/dist node_modules/@a2a-wrapper/core/
 
-RUN npm run build -w @a2a-wrapper/core
-RUN npm run build -w a2a-copilot
-
-# COPY does not follow the workspace symlink across stages: replace it with the
-# real directory (including the compiled dist/).
-RUN rm -rf node_modules/@a2a-wrapper/core && cp -r packages/core node_modules/@a2a-wrapper/core
-
-# ---------------------------------------------------------------------------
-# Stage 2 — Runtime: minimal production image
-# ---------------------------------------------------------------------------
-FROM node:20-slim
-
-# The bundled Copilot runtime needs system CA certificates for TLS.
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
-
-LABEL org.opencontainers.image.title="A2A GitHub Copilot Wrapper" \
-      org.opencontainers.image.description="A2A protocol wrapper for the GitHub Copilot SDK" \
-      org.opencontainers.image.version="1.0.0" \
+FROM node:22-bookworm-slim
+# git: the agent works on a repository. ca-certificates: TLS from native binaries.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates git \
+ && rm -rf /var/lib/apt/lists/* \
+ && git config --system --add safe.directory '*'
+LABEL org.opencontainers.image.title="a2a-copilot" \
+      org.opencontainers.image.source="https://github.com/shashikanth-gs/a2a-wrapper" \
       org.opencontainers.image.licenses="MIT"
-
 WORKDIR /app
-
-# Copy the compiled output and self-contained node_modules from the builder.
-COPY --from=builder /monorepo/a2a-copilot/dist ./dist
 COPY --from=builder /monorepo/node_modules ./node_modules
+COPY --from=builder /monorepo/a2a-copilot/dist ./dist
 COPY --from=builder /monorepo/a2a-copilot/package.json ./
-
-# Bundle the example agents so the image is runnable out of the box.
-COPY a2a-copilot/agents/ ./agents/
-
-COPY a2a-copilot/entrypoint.sh /app/entrypoint.sh
-RUN chmod +x /app/entrypoint.sh
-
-# Make local node_modules binaries (e.g. the Copilot CLI stub) available.
-ENV PATH="/app/node_modules/.bin:$PATH"
-
-# Run as a non-root user for security.
-# If you are running on OpenShift (arbitrary UIDs), remove this line and
-# ensure the /app directory is group-writable (chgrp 0 /app && chmod g=u /app).
+COPY a2a-copilot/agents ./agents
+COPY --chmod=755 docker/entrypoint.sh /app/entrypoint.sh
+# Owned by node so that a named volume mounted here starts out writable.
+RUN mkdir -p /workspace /home/node/.copilot && chown node:node /workspace /home/node/.copilot
+ENV PATH="/app/node_modules/.bin:$PATH" \
+    WORKSPACE_DIR=/workspace \
+    A2A_HEALTH_PORT=3000
+EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
+  CMD node -e "fetch('http://127.0.0.1:'+process.env.A2A_HEALTH_PORT+'/.well-known/agent-card.json').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 USER node
-
 ENTRYPOINT ["/app/entrypoint.sh"]
-
-# Default: start the minimal example agent.
-# Override by passing --config <path> as CMD arguments.
 CMD ["--config", "agents/example/config.json"]
