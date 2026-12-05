@@ -55,6 +55,11 @@ const log = logger.child("turn");
 export const DEFAULT_STEER_ACK_MS = 5_000;
 /** How long `abort` waits for the session to go idle after `session.abort()`. */
 export const ABORT_IDLE_WAIT_MS = 3_000;
+/**
+ * The wait handed to the SDK's `sendAndWait` in non-streaming mode: the longest a timer can run. The prompt limit is the
+ * wrapper's own timer (which is paused while a person decides), so the SDK must not time the turn out itself.
+ */
+export const SDK_WAIT_MS = 2_147_483_647;
 
 /**
  * Heuristic: detect when an assistant "response" is actually a tool call serialized as plain text. Models without proper
@@ -133,6 +138,10 @@ export class CopilotTurn {
   private readonly stopped = createDeferred<void>();
   private stopReason: AbortReason | undefined;
   private ended = false;
+  /** The turn is being ended by the prompt timeout: nothing new starts (no steer, no held message). */
+  private closing = false;
+  /** This turn asked Copilot to abort: an `aborted` idle is then ours. */
+  private abortRequested = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   /** Set (to the limit, in ms) when our own prompt timer fired. */
   private promptTimedOut: number | undefined;
@@ -141,6 +150,8 @@ export class CopilotTurn {
   private readonly echoWaiters = new Map<string, (delivery: string | undefined) => void>();
   /** Handles answered `queued` and not yet begun. */
   private readonly held = new Set<string>();
+  /** Handles this turn gave up on (the turn timed out or ended first): if Copilot starts one anyway it is aborted. */
+  private readonly dropped = new Set<string>();
   private readonly idleWaiters = new Set<() => void>();
   private readonly steerAckMs: number;
 
@@ -216,6 +227,7 @@ export class CopilotTurn {
     } finally {
       this.ended = true;
       this.clearTimer();
+      this.releaseEchoWaiters();
       for (const u of this.unsubs.splice(0)) if (typeof u === "function") u();
       this.opts.hooks.clearEmitter();
       for (const w of this.idleWaiters) w();
@@ -320,7 +332,15 @@ export class CopilotTurn {
       }
     });
 
-    this.subscribe("session.idle", () => this.done.resolve());
+    this.subscribe("session.idle", (event) => {
+      // An `aborted` idle this turn did not ask for ends an earlier run on this session (a timed-out turn is aborted, and
+      // its idle can arrive after the next prompt was sent). It says nothing about this turn.
+      if (event?.data?.aborted === true && !this.abortRequested) {
+        log.warn("Ignoring the idle of an earlier, aborted run", { taskId, sessionId: this.sessionId });
+        return;
+      }
+      this.done.resolve();
+    });
 
     this.startTimer();
     // Fire-and-forget send: completion is the session.idle listener (sendAndWait's 60s default is too short for tool-heavy turns).
@@ -350,25 +370,25 @@ export class CopilotTurn {
   /** Non-streaming mode: `sendAndWait` returns the complete answer. */
   private async runBlocking(prompt: string): Promise<void> {
     this.attachCommonListeners();
-    const timeoutMs = this.cfg.timeouts.prompt ?? 600_000;
-    let promptTimer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<never>((_, rej) => {
-      promptTimer = setTimeout(() => rej(new PromptTimeoutError(timeoutMs)), timeoutMs);
-    });
+    // The prompt limit is the wrapper's own timer, the same one streaming mode uses: it is paused while a person decides
+    // (see `ask`), and it is the only thing reported as a prompt timeout. An error from Copilot that merely mentions a
+    // timeout (an MCP server that did not connect, a tool) is that error.
+    this.startTimer();
     try {
-      const sent = this.session.sendAndWait({ prompt }, timeoutMs);
+      const sent = this.session.sendAndWait({ prompt }, SDK_WAIT_MS);
       sent.catch(() => {}); // an abort() makes it reject; that is the cancel, not a failure
-      const response = await Promise.race([sent, timeout, this.stopped.promise.then(() => "stopped" as const)]);
+      const response = await Promise.race([
+        sent,
+        this.done.promise.then(() => "timer" as const),
+        this.stopped.promise.then(() => "stopped" as const),
+      ]);
+      if (response === "timer") throw new PromptTimeoutError(this.promptTimedOut ?? this.cfg.timeouts.prompt ?? 600_000);
       if (response !== "stopped") this.seg.text = (response as { data?: { content?: string } } | undefined)?.data?.content ?? "";
     } catch (e) {
       // An abort() makes sendAndWait reject; that is the cancel, not a failure.
-      if (this.stopReason === undefined) {
-        // `sendAndWait` was given the same limit, so its own timeout error is the prompt timeout too.
-        if (e instanceof PromptTimeoutError || (e as Error).message.toLowerCase().includes("timeout")) throw new PromptTimeoutError(timeoutMs);
-        throw e;
-      }
+      if (this.stopReason === undefined) throw e;
     } finally {
-      clearTimeout(promptTimer);
+      this.clearTimer();
     }
     if (this.stopReason !== undefined) {
       await this.finishStopped();
@@ -499,25 +519,46 @@ export class CopilotTurn {
   private async failTimedOut(timeoutMs: number): Promise<void> {
     const failure = promptTimeoutFailure(timeoutMs);
     log.error("Prompt timed out", { taskId: this.request.taskId, sessionId: this.sessionId, timeoutMs, hadContent: !!this.seg.text });
-    try {
-      await this.session.abort();
-      await this.session.rpc?.queue?.clear?.();
-    } catch (e) {
-      log.warn("Aborting the timed-out turn failed", { taskId: this.request.taskId, error: (e as Error).message });
-    }
-    // A steered message Copilot still held will not run: the task is over.
+    // From here nothing new starts on this turn: a steer is refused and a held message does not begin.
+    this.closing = true;
+    this.abortRequested = true;
+    this.releaseEchoWaiters();
+    // A steered message Copilot still holds will not run: the task is over. Release it first, and empty Copilot's queue
+    // before the abort, because Copilot starts the next queued message as soon as the running one stops.
     for (const handle of [...this.held]) {
       this.held.delete(handle);
+      this.dropped.add(handle);
       try {
         this.seg.view.settleSteer(handle, "dropped");
       } catch {
         /* the run is gone */
       }
     }
+    await this.clearNativeQueue();
+    try {
+      await this.session.abort();
+    } catch (e) {
+      log.warn("Aborting the timed-out turn failed", { taskId: this.request.taskId, error: (e as Error).message });
+    }
+    await this.clearNativeQueue();
     await Promise.all(this.pendingFinishes).catch(() => {});
     // Tokens spent before the timeout still count toward accounting.
     await this.seg.obs.error(failure.message).catch(() => {});
     this.seg.view.fail(failure);
+  }
+
+  /** Best effort: empty Copilot's native queue of messages it has not started. */
+  private async clearNativeQueue(): Promise<void> {
+    try {
+      await this.session.rpc?.queue?.clear?.();
+    } catch (e) {
+      log.debug("Clearing the native queue failed", { error: (e as Error).message });
+    }
+  }
+
+  /** Wake every steer that waits for its delivery echo: the turn is over and no echo will be acted on. */
+  private releaseEchoWaiters(): void {
+    for (const waiter of [...this.echoWaiters.values()]) waiter(undefined);
   }
 
   private startTimer(): void {
@@ -543,14 +584,14 @@ export class CopilotTurn {
     try {
       return await this.seg.view.ask(request);
     } finally {
-      if (!this.ended && this.cfg.copilot.streaming) this.startTimer();
+      if (!this.ended && !this.closing) this.startTimer();
     }
   }
 
   // ─── Steering ─────────────────────────────────────────────────────────────
 
   async steer(message: CoreMessage): Promise<SteerOutcome> {
-    if (this.ended) return { state: "rejected", reason: "no-active-turn" };
+    if (this.ended || this.closing) return { state: "rejected", reason: "no-active-turn" };
     const text = corePartsText(message.parts);
     if (!text) return { state: "rejected", reason: "unsupported", detail: "only text can be steered into a Copilot turn" };
     const handle = `copilot-steer-${message.id}`;
@@ -577,6 +618,15 @@ export class CopilotTurn {
 
     if (delivery === "steering") return { state: "inserted" };
 
+    if (this.ended || this.closing) {
+      // The turn ended while the message waited for its echo. Nobody would settle a handle now (the task would stay
+      // `working` for ever), so the message is not held: it is taken back from Copilot's queue and core runs it as its own
+      // turn (or refuses it, when the task is over).
+      this.dropped.add(handle);
+      await this.clearNativeQueue();
+      return { state: "rejected", reason: "no-active-turn", detail: "the turn ended before Copilot delivered the message" };
+    }
+
     // `queued` / `idle`: the message runs as its own Copilot run. No echo yet: Copilot has it and has not consumed it.
     this.held.add(handle);
     if (delivery !== undefined) setTimeout(() => this.beginHeld(handle), 0); // core registers the handle when this call returns
@@ -589,6 +639,14 @@ export class CopilotTurn {
     const waiter = this.echoWaiters.get(clientTurnId);
     if (waiter) {
       waiter(typeof delivery === "string" ? delivery : undefined);
+      return;
+    }
+    if (this.dropped.delete(clientTurnId)) {
+      // A message this turn gave up on started anyway (Copilot took it before its queue was emptied): stop it, nobody
+      // is listening to that run.
+      log.warn("A dropped steered message started; aborting it", { handle: clientTurnId, sessionId: this.sessionId });
+      this.abortRequested = true;
+      void this.session.abort().catch((e: Error) => log.debug("Aborting a dropped message failed", { error: e.message }));
       return;
     }
     if (!this.held.has(clientTurnId)) return;
@@ -608,7 +666,7 @@ export class CopilotTurn {
 
   /** A held message starts: the segment so far is complete, the held message's own turn takes over the output. */
   private beginHeld(handle: string): void {
-    if (!this.held.delete(handle) || this.ended) return;
+    if (!this.held.delete(handle) || this.ended || this.closing) return;
     const prev = this.seg;
     let view: CoreTaskRun;
     try {
@@ -645,6 +703,7 @@ export class CopilotTurn {
       idleTimer.unref?.();
     });
     void idle.then(() => clearTimeout(idleTimer));
+    this.abortRequested = true;
     await this.session.abort();
     log.info("Session turn aborted", { taskId: this.request.taskId, sessionId: this.sessionId, reason });
     if (reason !== "interrupt") {

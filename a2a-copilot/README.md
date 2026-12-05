@@ -438,7 +438,7 @@ Settings that the example above does not show. All are optional.
 | `session.titlePrefix` | `A2A Session` | Accepted for compatibility; not used by this wrapper |
 | `features.streamArtifactChunks` | `false` | Same as `--stream-artifacts` |
 | `features.trackUsage` | `false` | See [LLM Usage and Cost Telemetry](#llm-usage-and-cost-telemetry) |
-| `timeouts.prompt` | `600000` | Time limit of one turn, in ms. A turn that reaches it is stopped (the Copilot turn is aborted) and the task **fails** with code `timeout`; text received so far is not returned as an answer. Before 2.0.0 such a task completed with the partial text. The clock is paused while a permission or question waits for an answer |
+| `timeouts.prompt` | `600000` | Time limit of one turn, in ms. A turn that reaches it is stopped (the Copilot turn is aborted) and the task **fails** with code `timeout`; text received so far is not returned as an answer. Before 2.0.0 such a task completed with the partial text. The clock is paused while a permission or question waits for an answer, with `copilot.streaming` on or off. Only this limit is reported as `timeout`: an error from Copilot that mentions a timeout (an MCP server that did not connect, for example) fails the task with code `backend` and its own text |
 | `timeouts.steerAck` | `5000` | See [Steering a running task](#steering-a-running-task) |
 | `customAgents` | `[]` | Custom agents handed to the Copilot session: `{ name, displayName?, description?, prompt? }` |
 | `events.enabled` / `events.transport` / `events.httpTimeout` | `true` / `a2a` / `10000` | See [Event Transport](#event-transport-observability) |
@@ -493,7 +493,7 @@ Send a second message to a task that is still running and choose what it means w
 | Delivery | What happens |
 |---|---|
 | `queue` (default) | The message waits and runs as the next turn of the same task, on the same session. |
-| `steer` | Sent with Copilot's native `mode: "immediate"`. The answer is `inserted` when Copilot reports it folded the message into the turn in flight, or `queued` (held by Copilot) when it did not consume it in time (`timeouts.steerAck`, default 5 s) or ran it as its own run; the task then continues with that message's own turn. |
+| `steer` | Sent with Copilot's native `mode: "immediate"`. The answer is `inserted` when Copilot reports it folded the message into the turn in flight, or `queued` (held by Copilot) when it did not consume it in time (`timeouts.steerAck`, default 5 s) or ran it as its own run; the task then continues with that message's own turn. If the turn ends (or reaches `timeouts.prompt`) while the message still waits for Copilot's report, the answer is `rejected` (`no-active-turn`): the message is taken back from Copilot's queue and was not delivered, so send it again. |
 | `interrupt` | `session.abort()`, then the message runs next. Copilot's own queue is kept. |
 
 The caller gets one `Message` carrying the result under `urn:a2a-wrapper:delivery-result:v1`. A cancel (`tasks/cancel`)
