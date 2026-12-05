@@ -1,30 +1,25 @@
-# Release status and upgrading
+# Upgrading
 
-## Where things stand
+Every package had a major release together. This page is for people coming from the versions before it.
 
-As of 5 December 2026, `main` holds a major release of every package that is **not yet published as stable**. The release pull request ([#45](https://github.com/shashikanth-gs/a2a-wrapper/pull/45)) is open. Until it is merged and approved, `npm install <package>` gives you the previous major.
-
-| Package | Stable on npm (`latest`) | Next major (on npm as `canary`) |
+| Package | From | To |
 |---|---|---|
-| `@a2a-wrapper/core` | 2.1.1 | 3.0.0 |
-| `a2a-copilot` | 1.8.2 | 2.0.0 |
-| `a2a-claude` | 0.4.1 | 1.0.0 |
-| `a2a-opencode` | 1.7.2 | 2.0.0 |
-| `a2a-codex` | 1.7.2 | 2.0.0 |
-| `a2a-antigravity` | 0.2.2 | 1.0.0 |
+| `@a2a-wrapper/core` | 2.1.x | 3.0.0 |
+| `a2a-copilot` | 1.8.x | 2.0.0 |
+| `a2a-opencode` | 1.7.x | 2.0.0 |
+| `a2a-codex` | 1.7.x | 2.0.0 |
+| `a2a-claude` | 0.4.x | 1.0.0 |
+| `a2a-antigravity` | 0.2.x | 1.0.0 |
 
-The "next major" numbers are what the pending changesets produce; they become final when the release is published. The npm badges on the [front page](../../README.md#pick-a-provider) always show the live values.
+Only `@a2a-wrapper/core` goes from 2.x to 3.x. `a2a-copilot`, `a2a-opencode` and `a2a-codex` go from 1.x to 2.0, `a2a-claude` from 0.4 to 1.0 and `a2a-antigravity` from 0.2 to 1.0. All five wrappers at these versions depend on core 3.x. The npm badges on the [front page](../../README.md#pick-a-provider) show the current patch versions.
 
 ```bash
-npm install a2a-claude            # stable
-npm install a2a-claude@canary     # a snapshot of main, version 1.0.0-canary-<timestamp>
+npm install a2a-claude@latest
 ```
 
-A canary is published after a merge to `main` passes CI while changesets are pending. It is a snapshot for trying things out: it gets no fixes of its own and is not covered by the [security policy](../../SECURITY.md).
+Each package's `CHANGELOG.md` has the complete list of changes. This page is the summary by what you have to do.
 
-**The documentation in this repository describes `main`.** Where a page or section needs the next major, it says so.
-
-## What is only in the next major
+## What is new
 
 - Messages to a running task: `queue`, `steer`, `interrupt` ([guide](running-tasks.md))
 - Permission prompts and questions through the A2A client: the `interactions` section (Copilot, Claude, OpenCode)
@@ -32,12 +27,12 @@ A canary is published after a merge to `main` passes CI while changesets are pen
 - OpenTelemetry: the whole `otel` section and every `A2A_OTEL_*` variable ([guide](observability.md))
 - `events.transport: "both"`, `${VAR}` in `events.*`, `A2A_EVENTS_*`
 - `model: "auto"` as the default everywhere
-- a2a-opencode: OpenCode 2.x servers, lifecycle events and usage
-- a2a-claude: structured output (`claude.outputFormat`), `x-usage` on the task, an API error failing the task
-- a2a-codex: thread resume, `x-usage`, working `subAgents`, MCP tool approval modes
-- a2a-copilot: cancel that stops the Copilot turn, lifecycle events on the HTTP transport
-- a2a-antigravity: resume by conversation id, SDK 0.1.24, working `subAgents`
-- `@a2a-wrapper/core`: the provider contract (`ProviderExecutor`, `createProviderServer`, `RunRegistry`) and the `@a2a-wrapper/core/legacy` entry point
+- a2a-opencode 2.0: OpenCode 2.x servers, lifecycle events and usage
+- a2a-claude 1.0: structured output (`claude.outputFormat`), `x-usage` on the task, an API error failing the task
+- a2a-codex 2.0: thread resume, `x-usage`, working `subAgents`, MCP tool approval modes
+- a2a-copilot 2.0: cancel that stops the Copilot turn, lifecycle events on the HTTP transport
+- a2a-antigravity 1.0: resume by conversation id, SDK 0.1.24, working `subAgents`
+- `@a2a-wrapper/core` 3.0: the provider contract (`ProviderExecutor`, `createProviderServer`, `RunRegistry`) and the `@a2a-wrapper/core/legacy` entry point
 
 ## Who has to change what
 
@@ -50,7 +45,7 @@ A canary is published after a merge to `main` passes CI while changesets are pen
 
 ### Config and CLI
 
-Config files, CLI flags and environment variables of the stable release keep working. What changes:
+Config files, CLI flags and environment variables of the previous versions keep working. What changes:
 
 | Change | Affects | What to do |
 |---|---|---|
@@ -79,7 +74,7 @@ Config files, CLI flags and environment variables of the stable release keep wor
 | **a2a-copilot:** `tasks/cancel` now stops the Copilot turn | Nothing |
 | A v1.0 JSON-RPC client is selected by `A2A-Version: 1.0`; `0.3`, `0.3.0` and no header get v0.3 | Send the header from v1.0 clients |
 
-A note on the Claude cost change, because it is easy to misread: the stable release (0.4.1) publishes no `x-usage` on the task at all, only the usage in the `agent_finished` sideband event. So for someone upgrading from stable, per-turn cost in `x-usage` is new, not changed. The running-total behaviour existed in earlier canaries.
+A note on the Claude cost change, because it is easy to misread: a2a-claude 0.4.1 published no `x-usage` on the task at all, only the usage in the `agent_finished` sideband event. So for someone upgrading from 0.4.x, per-turn cost in `x-usage` is new, not changed. The running-total behaviour existed only in canary builds of 1.0.0.
 
 ### Embedding a wrapper
 
@@ -117,8 +112,4 @@ Everything in `/legacy` behaves as before and is deprecated. Changing the import
 
 ## How these notes were checked
 
-Each row was compared with the source on `main` and with the stable sources at the release commit (`bdcf538`): exports, signatures, defaults and the code paths named. Three client-visible items were taken from the changesets and the wrappers' recorded-scenario tests without tracing the code: the removed `submitted` status, the Antigravity SDK's own tool renames, and the changed `createdAt` on a rebind in core.
-
-## For the maintainer: when the release is published
-
-Update the version table and the first paragraph on this page, the [Release status](../../README.md#release-status) section and the daggers on the front page and in [Choose a provider](../getting-started/choose-a-provider.md), and the "not in stable" notes in each wrapper README.
+Each row was compared with the source of this release and with the sources of the previous release (commit `bdcf538`): exports, signatures, defaults and the code paths named. Three client-visible items were taken from the changesets and the wrappers' recorded-scenario tests without tracing the code: the removed `submitted` status, the Antigravity SDK's own tool renames, and the changed `createdAt` on a rebind in core.

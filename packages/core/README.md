@@ -4,11 +4,10 @@
 [![CI](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml/badge.svg)](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/LICENSE)
 [![Node.js >=20](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](https://nodejs.org)
-[![canary](https://img.shields.io/npm/v/@a2a-wrapper/core/canary.svg?label=canary&color=orange)](https://www.npmjs.com/package/@a2a-wrapper/core/v/canary)
 
-> Part of **[a2a-wrapper](https://github.com/shashikanth-gs/a2a-wrapper#readme)**, which exposes GitHub Copilot, Claude, OpenCode, Codex and Antigravity as A2A servers. [Architecture](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/concepts/architecture.md) · [Configuration reference](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/reference/configuration.md) · [Release status and upgrading](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/upgrading.md) · [All docs](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/README.md)
+> Part of **[a2a-wrapper](https://github.com/shashikanth-gs/a2a-wrapper#readme)**, which exposes GitHub Copilot, Claude, OpenCode, Codex and Antigravity as A2A servers. [Architecture](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/concepts/architecture.md) · [Configuration reference](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/reference/configuration.md) · [Upgrading](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/upgrading.md) · [All docs](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/README.md)
 >
-> **This README describes @a2a-wrapper/core 3.0.** If `npm view @a2a-wrapper/core version` still shows 2.x, that release is not published as stable yet: install it with `npm install @a2a-wrapper/core@canary`, and read [Release status and upgrading](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/upgrading.md) for what changed. Sections that need 3.0 say so.
+> Upgrading from 2.x? See [Upgrading](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/upgrading.md).
 
 Shared infrastructure core for [A2A protocol](https://a2a-protocol.org) wrapper projects. Provides logging, configuration loading, event publishing, agent card building, the A2A server, the run runtime and the provider contract, so each wrapper only needs to implement `ProviderExecutor` for its backend. All A2A protocol/spec-version-specific logic lives here and nowhere else in this monorepo — see [Protocol Versions](#protocol-versions).
 
@@ -66,7 +65,7 @@ Optional peers, only for [OpenTelemetry](#opentelemetry): `@opentelemetry/api` (
 | Stable | `npm install @a2a-wrapper/core` | Manually reviewed and approved — see [Release Process](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/CONTRIBUTING.md#release-process) |
 | Canary | `npm install @a2a-wrapper/core@canary` | Every merge to `main` that passes CI, while unreleased changesets are pending |
 
-Canary builds publish automatically after each merge, tagged like `@a2a-wrapper/core@3.0.0-canary-20260812081117` (the next version the pending changesets produce, plus a timestamp). They're unreviewed and have no changelog entry — useful for trying a fix ahead of a stable release, not for production. `npm install @a2a-wrapper/core` always resolves to the latest stable release regardless of how many canaries have shipped since.
+Canary builds publish automatically after each merge, versioned as the next release the pending changesets produce, plus a timestamp. They're unreviewed and have no changelog entry — useful for trying a fix ahead of a stable release, not for production. `npm install @a2a-wrapper/core` always resolves to the latest stable release regardless of how many canaries have shipped since.
 
 ## Quick Start
 

@@ -4,11 +4,10 @@
 [![CI](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml/badge.svg)](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/LICENSE)
 [![Node.js >=20](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](https://nodejs.org)
-[![canary](https://img.shields.io/npm/v/a2a-opencode/canary.svg?label=canary&color=orange)](https://www.npmjs.com/package/a2a-opencode/v/canary)
 
 > Part of **[a2a-wrapper](https://github.com/shashikanth-gs/a2a-wrapper#readme)**: the same A2A server for GitHub Copilot, Claude, OpenCode, Codex and Antigravity. [Quickstart](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/getting-started/quickstart.md) · [Choose a provider](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/getting-started/choose-a-provider.md) · [Configuration reference](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/reference/configuration.md) · [Security](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/security.md) · [All docs](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/README.md)
 >
-> **This README describes a2a-opencode 2.0.** If `npm view a2a-opencode version` still shows 1.x, that release is not published as stable yet: install it with `npm install a2a-opencode@canary`, and read [Release status and upgrading](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/upgrading.md) for what changed. Sections that need 2.0 say so.
+> Upgrading from 1.x? See [Upgrading](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/upgrading.md).
 
 [OpenCode](https://opencode.ai) is a production-grade agent runtime that supports Anthropic, OpenAI, GitHub Copilot, and more. It already handles multi-step planning, MCP tool execution, and streaming across any provider you configure.
 
@@ -29,10 +28,6 @@
 - A Dockerfile for the wrapper process (OpenCode itself is not in the image; the image is not built or tested in CI)
 - TypeScript source with full type declarations
 - Postman collection in the repository for API exploration
-
-> **Which version this README describes.** This is the README of the `main` branch: the pending **2.0.0** major release, published
-> to npm only under the `canary` dist-tag (`npm install a2a-opencode@canary`). The latest stable release is **1.7.2**. See
-> [Release Channels](#release-channels) for what 1.7.2 does not have.
 
 <details>
 <summary><strong>Table of Contents</strong></summary>
@@ -136,7 +131,7 @@ Or run without installing:
 npx a2a-opencode --config ./config.json
 ```
 
-> **Prerequisites:** Node.js 20 or later, and [OpenCode](https://opencode.ai) 1.x or 2.x installed and running (`opencode serve`). The wrapper does not start OpenCode: it connects to a running server, on `http://localhost:4096` by default (only the repository's `start.sh` / `server.sh` scripts start one for you, see [Bundled Agent Examples](#bundled-agent-examples)). OpenCode 2.x also needs its server password — see [OpenCode 1.x and 2.x](#opencode-1x-and-2x). OpenCode 2.x support is in the `canary` build only; stable 1.7.2 speaks the 1.x protocol.
+> **Prerequisites:** Node.js 20 or later, and [OpenCode](https://opencode.ai) 1.x or 2.x installed and running (`opencode serve`). The wrapper does not start OpenCode: it connects to a running server, on `http://localhost:4096` by default (only the repository's `start.sh` / `server.sh` scripts start one for you, see [Bundled Agent Examples](#bundled-agent-examples)). OpenCode 2.x also needs its server password — see [OpenCode 1.x and 2.x](#opencode-1x-and-2x). OpenCode 2.x support is new in a2a-opencode 2.0.0; 1.7.x speaks the 1.x protocol only.
 >
 > If OpenCode is not reachable when the wrapper starts, the wrapper still starts (it logs a warning and assumes 1.x) and each task fails with "Cannot reach OpenCode server" until the server is up.
 >
@@ -156,7 +151,7 @@ npx a2a-opencode --config ./config.json
 
 > Other versions may work, but the above combination is what has been tested end-to-end. The automated test suite runs against fake 1.x and 2.x servers; a live-server contract test exists but only runs when `OPENCODE_TEST_URL` is set. The Docker image is not built or tested in CI.
 >
-> Stable 1.7.2 pins `@opencode-ai/sdk` `^1.15.13` and has no 2.x client.
+> a2a-opencode 1.7.2 pinned `@opencode-ai/sdk` `^1.15.13` and had no 2.x client.
 
 ### OpenCode 1.x and 2.x
 
@@ -256,7 +251,7 @@ pnpm add a2a-opencode
 
 Canary builds publish automatically after each merge that has pending changesets, versioned as the next release plus a timestamp (for example `a2a-opencode@2.0.0-canary-20261205081117`). They're unreviewed and have no changelog entry — useful for trying a fix ahead of a stable release, not for production. `npm install a2a-opencode` always resolves to the latest stable release regardless of how many canaries have shipped since.
 
-**Stable 1.7.2 vs. this README (canary, pending 2.0.0).** These parts of this README describe behaviour that is **not** in stable 1.7.2:
+**New in 2.0.0** (not in 1.7.x):
 
 - OpenCode 2.x support: `opencode.apiVersion`, `--api-version`, `OPENCODE_API_VERSION`, `opencode.password` / `opencode.username`, `OPENCODE_SERVER_PASSWORD` ([OpenCode 1.x and 2.x](#opencode-1x-and-2x)). 1.7.2 speaks the 1.x protocol only.
 - [Steering a running task](#steering-a-running-task) (`queue` / `steer` / `interrupt`, `timeouts.steerAck`).

@@ -8,7 +8,6 @@ You need Node 20 or later. Shell commands are written for bash or zsh; on Window
 - [2. Talk to it](#2-talk-to-it)
 - [3. Give it a config file](#3-give-it-a-config-file)
 - [No account at all](#no-account-at-all)
-- [Stable or canary](#stable-or-canary)
 - [Running from a clone](#running-from-a-clone)
 - [If something goes wrong](#if-something-goes-wrong)
 
@@ -26,7 +25,7 @@ gh auth login          # an account with Copilot access; or: export GITHUB_TOKEN
 npx a2a-copilot --hostname 127.0.0.1 --model auto
 ```
 
-Listens on port 3000. `--model auto` lets Copilot choose a model your plan includes. (In the stable 1.x release the word `auto` is handed to Copilot as a model name instead of being interpreted by the wrapper; if Copilot rejects it, pass a model your plan includes, for example `--model gpt-4.1`.) No Copilot access? `a2a-copilot` can use [your own model endpoint](../../a2a-copilot/README.md#bring-your-own-model-byok) instead.
+Listens on port 3000. `--model auto` lets Copilot choose a model your plan includes. No Copilot access? `a2a-copilot` can use [your own model endpoint](../../a2a-copilot/README.md#bring-your-own-model-byok) instead.
 
 ### Claude
 
@@ -46,7 +45,7 @@ opencode serve --port 4096                 # terminal 1
 npx a2a-opencode --hostname 127.0.0.1      # terminal 2
 ```
 
-Listens on port 3000. An OpenCode 2.x server needs a password (`export OPENCODE_SERVER_PASSWORD=...` in both terminals) and `a2a-opencode@canary`: the stable release talks to OpenCode 1.x only.
+Listens on port 3000. An OpenCode 2.x server needs a password (`export OPENCODE_SERVER_PASSWORD=...` in both terminals). OpenCode 1.x servers need neither.
 
 ### OpenAI Codex
 
@@ -172,16 +171,6 @@ bash examples/a2a-subagents-scenario/start-all.sh
 
 The fake LLM always answers `pong-from-mock-ollama`. It shows that the wrapper, the backend SDK and the A2A plumbing work on your machine; it says nothing about answer quality.
 
-## Stable or canary
-
-`npx a2a-copilot` installs the stable release. `main`, and most of these docs, are one major version ahead. To run what the docs describe:
-
-```bash
-npx a2a-copilot@canary --hostname 127.0.0.1
-```
-
-What differs is listed in [Release status and upgrading](../guides/upgrading.md). Everything on this page except the OpenCode 2.x note works on both.
-
 ## Running from a clone
 
 ```bash
@@ -198,7 +187,7 @@ npm run dev -w a2a-copilot -- --config agents/example/config.json
 
 | Symptom | Likely cause |
 |---|---|
-| `Model "..." is not available` (Copilot) | Your plan does not include that model. Use `--model auto`, or on stable 1.x a model name your plan includes. |
+| `Model "..." is not available` (Copilot) | Your plan does not include that model. Use `--model auto`. |
 | The server starts but every task fails | Usually credentials. A missing key is only a warning at start-up; the backend rejects the first request. Read the wrapper's log. |
 | `codex.workingDirectory does not exist`, or Codex refuses to run | `--workspace` must exist and be a Git repository. |
 | Tasks fail with `Cannot reach OpenCode server` | `opencode serve` is not running at `--opencode-url` (default `http://localhost:4096`). |
@@ -208,7 +197,7 @@ npm run dev -w a2a-copilot -- --config agents/example/config.json
 
 ## What on this page was actually run
 
-Checked on Windows 11 with Node, against the stable `a2a-copilot` from npm and against a build of `main`:
+Checked on Windows 11 with Node, against `a2a-copilot` 1.8.2 from npm and against a build of the 2.0.0 source:
 
 - `npx a2a-copilot --hostname 127.0.0.1 --port <n> --model <m>` with no config file, and with the config file from step 3, then `/health`, the agent card, and the `message/send` request above. The model behind it was the fake LLM from `examples/mock-ollama`, through Copilot's BYOK settings, not GitHub's service.
 - On the build of `main`: the same over v1.0 JSON-RPC, REST and `message/stream`, a second message on the same `contextId` (it reused the backend session), and the PowerShell request.

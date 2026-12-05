@@ -37,8 +37,6 @@ Coding agents are good at working in a repository, but each one is a CLI or an S
 - **Tools and delegation.** MCP servers from the config file, and other A2A agents as tools ([sub-agents](docs/guides/sub-agents.md)).
 - **Usage.** Token counts on every finished task, and cost where the backend reports one.
 
-A few of these reach some providers only with the next major release; [Release status](#release-status) lists which.
-
 ### A2A in three sentences
 
 [A2A](https://a2a-protocol.org) (Agent2Agent) is an open protocol for one agent calling another over HTTP. An agent publishes an *agent card*; a client sends it a *message* and gets back a *task* that it can stream, poll or cancel. MCP connects an agent to its tools, A2A connects agents to each other. More in [What is A2A](docs/getting-started/what-is-a2a.md).
@@ -110,7 +108,7 @@ The step by step version, for every provider, is in the [Quickstart](docs/gettin
 
 ## Pick a provider
 
-All five do the same on the outside: streaming, multi-turn conversations by `contextId`, cancel, token usage per task, MCP servers, and other A2A agents as tools. They differ in what the backend can do. († marks what the stable release does not have yet.)
+All five do the same on the outside: streaming, multi-turn conversations by `contextId`, cancel, token usage per task, MCP servers, and other A2A agents as tools. They differ in what the backend can do.
 
 | | [a2a-copilot](a2a-copilot/) | [a2a-claude](a2a-claude/) | [a2a-opencode](a2a-opencode/) | [a2a-codex](a2a-codex/) | [a2a-antigravity](a2a-antigravity/) |
 |---|---|---|---|---|---|
@@ -118,15 +116,13 @@ All five do the same on the outside: streaming, multi-turn conversations by `con
 | **Models** | Copilot's, or your own endpoint | Claude | Any provider OpenCode has | Your Codex models | Gemini |
 | **You need** | Copilot access or a BYOK endpoint | `ANTHROPIC_API_KEY` | `opencode serve` | `codex login` | `GEMINI_API_KEY`, Python 3.10+ |
 | **Port** | 3000 | 3030 | 3000 | 3020 | 3040 |
-| Steer a running task † | Yes | Yes | On OpenCode 2.x | No, queued | No, queued |
-| Can ask the client for permission † | Yes | Yes | Yes | **No** | **No** |
+| Steer a running task | Yes | Yes | On OpenCode 2.x | No, queued | No, queued |
+| Can ask the client for permission | Yes | Yes | Yes | **No** | **No** |
 | If nobody is asked | Approves all | `permissionMode` decides | Allows all | Sandbox decides | Policy rules decide |
-| Cost per task | If reported | Yes † | If reported † | No | No |
-| JSON-schema output | No | Yes † | No | No | Unverified |
+| Cost per task | If reported | Yes | If reported | No | No |
+| JSON-schema output | No | Yes | No | No | Unverified |
 | Dockerfile (untested) | Yes | Yes | Yes | Yes | No |
-| Stable on npm | [![npm](https://img.shields.io/npm/v/a2a-copilot.svg?label=)](https://www.npmjs.com/package/a2a-copilot) | [![npm](https://img.shields.io/npm/v/a2a-claude.svg?label=)](https://www.npmjs.com/package/a2a-claude) | [![npm](https://img.shields.io/npm/v/a2a-opencode.svg?label=)](https://www.npmjs.com/package/a2a-opencode) | [![npm](https://img.shields.io/npm/v/a2a-codex.svg?label=)](https://www.npmjs.com/package/a2a-codex) | [![npm](https://img.shields.io/npm/v/a2a-antigravity.svg?label=)](https://www.npmjs.com/package/a2a-antigravity) |
-
-† **Not in the stable release yet.** These arrive with the next major of every package (`@a2a-wrapper/core` 3.0), which is on npm only under the `canary` tag: `npm install a2a-claude@canary`. See [Release status](#release-status).
+| Latest on npm | [![npm](https://img.shields.io/npm/v/a2a-copilot.svg?label=)](https://www.npmjs.com/package/a2a-copilot) | [![npm](https://img.shields.io/npm/v/a2a-claude.svg?label=)](https://www.npmjs.com/package/a2a-claude) | [![npm](https://img.shields.io/npm/v/a2a-opencode.svg?label=)](https://www.npmjs.com/package/a2a-opencode) | [![npm](https://img.shields.io/npm/v/a2a-codex.svg?label=)](https://www.npmjs.com/package/a2a-codex) | [![npm](https://img.shields.io/npm/v/a2a-antigravity.svg?label=)](https://www.npmjs.com/package/a2a-antigravity) |
 
 Two gaps to know before you choose: **Codex and Antigravity cannot ask anyone for permission.** With Codex the sandbox mode is the guardrail, with Antigravity the policy rules are. Details, limits and what was tested for each provider are in [Choose a provider](docs/getting-started/choose-a-provider.md).
 
@@ -162,27 +158,11 @@ The server speaks A2A v1.0 and v0.3 on the same port and picks one per request f
 
 <img src="docs/assets/crew-demo.gif" alt="Recording of the crew example in mock mode: a planner delegates a feature to an implementer agent, then to a tester agent" width="760">
 
-## Release status
+## What is tested
 
-`main` is ahead of what `npm install` gives you. A major release of every package is prepared ([release PR #45](https://github.com/shashikanth-gs/a2a-wrapper/pull/45)) and not yet published as stable.
+CI runs the unit and golden tests on Linux with Node 20 and 22. Live runs against real backends have so far been on Windows. Real backends on macOS and Linux, and the Docker images, are untested. If you try them, an [issue](https://github.com/shashikanth-gs/a2a-wrapper/issues) with the result helps either way.
 
-| | Stable (`npm install <pkg>`) | Next major (`npm install <pkg>@canary`) |
-|---|---|---|
-| Versions | core 2.1, copilot 1.8, claude 0.4, opencode 1.7, codex 1.7, antigravity 0.2 | core 3.0, copilot 2.0, claude 1.0, opencode 2.0, codex 2.0, antigravity 1.0 |
-| A2A v1.0 and v0.3, streaming, multi-turn, MCP, BYOK | Yes | Yes |
-| Cancel stops the backend turn | Claude, OpenCode, Antigravity | All five |
-| Other A2A agents as tools (`subAgents`) | Copilot, Claude, OpenCode | All five |
-| Token usage on the task (`x-usage`) | Copilot, Antigravity | All five |
-| Steer, interrupt and queue messages to a running task | No | Yes |
-| Permission prompts through the A2A client (`interactions`) | No | Yes (Copilot, Claude, OpenCode) |
-| Session resume by `contextId` across restarts (when you embed a wrapper with your own store) | No | Yes |
-| OpenTelemetry traces | No | Yes |
-| OpenCode 2.x servers | No | Yes |
-| `auto` as the default model | No. Copilot defaults to a pinned model name, and `--model auto` is handed to Copilot as a model name. If Copilot rejects it, name a model your plan includes | Yes |
-
-The docs in this repository describe `main`. Each section that is not in the stable release says so. If you embed a wrapper or `@a2a-wrapper/core` as a library, read [Release status and upgrading](docs/guides/upgrading.md) first: the next major changes the programmatic API.
-
-**What has and has not been tested.** CI runs the unit and golden tests on Linux with Node 20 and 22. Live runs against real backends have so far been on Windows. Real backends on macOS and Linux, and the Docker images, are untested. If you try them, an [issue](https://github.com/shashikanth-gs/a2a-wrapper/issues) with the result helps either way.
+Upgrading from an earlier major version? The breaking changes, per package, are in [Upgrading](docs/guides/upgrading.md).
 
 ## Documentation
 
@@ -197,7 +177,7 @@ The docs in this repository describe `main`. Each section that is not in the sta
 | Expose an agent safely | [Security Guide](docs/guides/security.md) |
 | Collect traces | [Observability](docs/guides/observability.md) |
 | Look up a config key, flag or endpoint | [Configuration reference](docs/reference/configuration.md), then the wrapper's own README |
-| Upgrade from the stable release | [Release status and upgrading](docs/guides/upgrading.md) |
+| Upgrade from an earlier major | [Upgrading](docs/guides/upgrading.md) |
 | Build on the shared library | [`@a2a-wrapper/core`](packages/core/) |
 | Add a wrapper or change the code | [CONTRIBUTING](CONTRIBUTING.md) (including [adding a wrapper](CONTRIBUTING.md#adding-a-new-wrapper)), [design notes](docs/design/) |
 

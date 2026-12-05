@@ -4,11 +4,10 @@
 [![CI](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml/badge.svg)](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/LICENSE)
 [![Node.js >=20](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](https://nodejs.org)
-[![canary](https://img.shields.io/npm/v/a2a-claude/canary.svg?label=canary&color=orange)](https://www.npmjs.com/package/a2a-claude/v/canary)
 
 > Part of **[a2a-wrapper](https://github.com/shashikanth-gs/a2a-wrapper#readme)**: the same A2A server for GitHub Copilot, Claude, OpenCode, Codex and Antigravity. [Quickstart](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/getting-started/quickstart.md) · [Choose a provider](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/getting-started/choose-a-provider.md) · [Configuration reference](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/reference/configuration.md) · [Security](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/security.md) · [All docs](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/README.md)
 >
-> **This README describes a2a-claude 1.0.** If `npm view a2a-claude version` still shows 0.x, that release is not published as stable yet: install it with `npm install a2a-claude@canary`, and read [Release status and upgrading](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/upgrading.md) for what changed. Sections that need 1.0 say so.
+> Upgrading from 0.4.x? See [Upgrading](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/upgrading.md).
 
 Claude is Anthropic's model family, and the Claude Agent SDK gives it a production-grade agent loop. It handles repository navigation, multi-step planning, shell commands, file editing, and permission management — all the plumbing you'd spend months building from scratch.
 
@@ -18,7 +17,7 @@ Claude is Anthropic's model family, and the Claude Agent SDK gives it a producti
 
 **Features:**
 - Native [A2A v1.0](https://a2a-protocol.org) protocol, backward compatible with v0.3.x clients — Agent Card, JSON-RPC, REST, streaming
-- Powered by `@anthropic-ai/claude-agent-sdk` (exact pin `0.3.330`; stable `0.4.1` pins `0.3.245`) — `claude-sonnet-5`, `claude-opus-4-8`, and any SDK-compatible model. With no model configured the SDK picks its own default
+- Powered by `@anthropic-ai/claude-agent-sdk` (exact pin `0.3.330`) — `claude-sonnet-5`, `claude-opus-4-8`, and any SDK-compatible model. With no model configured the SDK picks its own default
 - Permission-mode guardrails — headless-safe modes only, with an explicit opt-in for unrestricted access
 - MCP tool support — stdio and Streamable HTTP transports
 - Structured JSON output (`claude.outputFormat`)
@@ -32,10 +31,6 @@ Claude is Anthropic's model family, and the Claude Agent SDK gives it a producti
 - JSON config file with layered overrides (JSON → env vars → CLI flags)
 - A `Dockerfile` is included (built from the monorepo root; the image is not built or tested in CI)
 - TypeScript source with full type declarations
-
-> This README describes `main`, which is ahead of the last stable release (`0.4.1`) by a pending **major** release
-> (`1.0.0`, currently published only under the npm `canary` tag). See [Release Channels](#release-channels) for what is
-> not in `0.4.1`.
 
 ## Quick Start
 
@@ -129,10 +124,9 @@ of `AGENT_NAME` / `AGENT_DESCRIPTION` (or of the two flags) replaces the other w
 | Stable | `npm install a2a-claude` | Manually reviewed and approved — see [Release Process](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/CONTRIBUTING.md#release-process) |
 | Canary | `npm install a2a-claude@canary` | Every merge to `main` that passes CI |
 
-Canary builds publish automatically after each merge, tagged like `a2a-claude@0.4.0-canary-20260812081117`. They're unreviewed and have no changelog entry — useful for trying a fix ahead of a stable release, not for production. `npm install a2a-claude` always resolves to the latest stable release regardless of how many canaries have shipped since.
+Canary builds publish automatically after each merge, versioned as the next release plus a timestamp. They're unreviewed and have no changelog entry — useful for trying a fix ahead of a stable release, not for production. `npm install a2a-claude` always resolves to the latest stable release regardless of how many canaries have shipped since.
 
-**What is not in stable `0.4.1`.** The following sections describe the pending `1.0.0` major, available today only as
-`a2a-claude@canary`:
+**New in 1.0.0** (not in 0.4.x):
 
 - [Structured output](#structured-output) (`claude.outputFormat`)
 - [Conversations and restarts](#conversations-and-restarts) (`runStore` / `taskStore` options; `0.4.1` keeps the `contextId` to session mapping in memory and has no such option)
@@ -143,7 +137,7 @@ Canary builds publish automatically after each merge, tagged like `a2a-claude@0.
 - [Programmatic use and migration](#programmatic-use-and-migration-breaking-release): `0.4.1` exports `ClaudeExecutor` and `SessionManager` and its `createA2AServer(config)` takes no options
 
 Everything else in this README (the `claude` block except `outputFormat`, thinking and effort, permission modes other than
-`default`, marketplace plugins, rate limits, background tasks, MCP servers, sub-agents, sideband events) is in `0.4.1` too.
+`default`, marketplace plugins, rate limits, background tasks, MCP servers, sub-agents, sideband events) was already in `0.4.1`.
 
 ## Authentication
 
@@ -245,7 +239,7 @@ Two more things worth knowing:
   object); the schema itself is not validated by the wrapper. If the model cannot
   produce matching output, the SDK ends the turn with
   `error_max_structured_output_retries` and the task fails ("Structured output
-  retries exhausted."). Not in stable `0.4.1`.
+  retries exhausted."). New in 1.0.0.
 
 ### Full config reference
 
@@ -354,7 +348,7 @@ by the schema. A top-level `"$comment"` key, as the bundled example configs carr
   `propagateTraceContext`) turns on the Claude subprocess's own telemetry by setting `CLAUDE_CODE_ENABLE_TELEMETRY`,
   `OTEL_EXPORTER_OTLP_*`, `OTEL_SERVICE_NAME` and `TRACEPARENT` in its environment. Known issue (found by reading the code, not reproduced): with `enableTelemetry` on
   and no `claude.marketplaces` configured, those variables are the subprocess's whole environment (the SDK's `env` option
-  replaces the inherited one), so `ANTHROPIC_API_KEY`, `PATH` and `HOME` do not reach it. Not in stable `0.4.1`.
+  replaces the inherited one), so `ANTHROPIC_API_KEY`, `PATH` and `HOME` do not reach it.
 
 ### Prompt timeout
 
@@ -377,7 +371,7 @@ than after a period of inactivity. When a session expires, the next turn on that
 `contextId` starts a brand-new Claude session with no memory of the conversation
 so far (core deletes the context binding when it next resumes the context).
 
-`session.idleTtl` (unset by default; not in stable `0.4.1`) is an optional,
+`session.idleTtl` (unset by default; new in 1.0.0) is an optional,
 separate **idle** expiry: a context that was not used for that many milliseconds
 starts a new session on its next message. `session.reuseByContext: false` gives
 every turn its own session and binds nothing. `session.titlePrefix` is accepted
@@ -399,7 +393,7 @@ The SDK's `permissionMode` controls whether tool calls are auto-approved. Headle
 
 | Mode | Behaviour | Headless-safe |
 |---|---|---|
-| `default` | Interactive approval per tool call | **Rejected**, unless `interactions.mode` is `ask` (then each prompt goes to the A2A client) or `interactions.autoAnswer` rules are set (then the rules answer and anything unmatched is denied). Not accepted at all in stable `0.4.1` |
+| `default` | Interactive approval per tool call | **Rejected**, unless `interactions.mode` is `ask` (then each prompt goes to the A2A client) or `interactions.autoAnswer` rules are set (then the rules answer and anything unmatched is denied). Not accepted at all before 1.0.0 |
 | `auto` | Heuristic/classifier-based approval | **Rejected** — not supported for headless A2A |
 | `acceptEdits` | Auto-approve file edits; other guardrails still apply | Yes (default) |
 | `dontAsk` | Never prompt; broadest auto-approval short of bypass | Yes |
@@ -623,8 +617,8 @@ What the binding also keeps: core stores the last cumulative usage reading of th
 `x-usage` on the completed status is the usage of the task. Tokens come from the SDK result's `usage` (the turn, main loop
 only). **Cost is the cost of the turn**: the SDK's `total_cost_usd` is a running total of the whole Claude session (it keeps
 growing across turns and resumes), so the wrapper reports the difference between two readings of the same session instead
-of the total. Stable `0.4.1` has no `x-usage` at all (usage is only in the `agent_finished` sideband event there). Canary
-builds before this change put the running total in `x-usage` on every task, so a long conversation's later tasks
+of the total. `0.4.1` had no `x-usage` at all (usage was only in the `agent_finished` sideband event). Canary
+builds of 1.0.0 before this change put the running total in `x-usage` on every task, so a long conversation's later tasks
 looked more and more expensive, and a held-open task counted the total once per round. A first turn of a session is
 unchanged. Core's own usage key (`urn:a2a-wrapper:usage:v1`) next to it carries the per-model breakdown of the turn
 (sub-agents and compaction included), from the same difference of the SDK's cumulative `modelUsage`.
@@ -675,7 +669,7 @@ Send a second message to a task that is still running and choose what it means w
 The caller gets one `Message` carrying the result under `urn:a2a-wrapper:delivery-result:v1`. A cancel (`tasks/cancel`)
 aborts the query at once (the Claude subprocess is ended through the SDK's `AbortController`, and `interrupt()` is also called);
 the session stays on disk and the next message on the context resumes it. All three deliveries are native to this backend:
-none falls back to another. Delivery modes are not in stable `0.4.1`.
+none falls back to another. Delivery modes are new in 1.0.0.
 
 Known limitations:
 

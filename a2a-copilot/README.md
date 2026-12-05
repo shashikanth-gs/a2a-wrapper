@@ -4,11 +4,10 @@
 [![CI](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml/badge.svg)](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/LICENSE)
 [![Node.js >=20](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](https://nodejs.org)
-[![canary](https://img.shields.io/npm/v/a2a-copilot/canary.svg?label=canary&color=orange)](https://www.npmjs.com/package/a2a-copilot/v/canary)
 
 > Part of **[a2a-wrapper](https://github.com/shashikanth-gs/a2a-wrapper#readme)**: the same A2A server for GitHub Copilot, Claude, OpenCode, Codex and Antigravity. [Quickstart](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/getting-started/quickstart.md) · [Choose a provider](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/getting-started/choose-a-provider.md) · [Configuration reference](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/reference/configuration.md) · [Security](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/security.md) · [All docs](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/README.md)
 >
-> **This README describes a2a-copilot 2.0.** If `npm view a2a-copilot version` still shows 1.x, that release is not published as stable yet: install it with `npm install a2a-copilot@canary`, and read [Release status and upgrading](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/upgrading.md) for what changed. Sections that need 2.0 say so.
+> Upgrading from 1.x? See [Upgrading](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/upgrading.md).
 
 GitHub Copilot is a production-grade agent. It already handles multi-step planning, MCP tool execution, context management, and streaming — everything you'd spend months rebuilding from scratch.
 
@@ -230,9 +229,9 @@ Requirements:
 | Stable | `npm install a2a-copilot` | Manually reviewed and approved — see [Release Process](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/CONTRIBUTING.md#release-process) |
 | Canary | `npm install a2a-copilot@canary` | Every merge to `main` that passes CI |
 
-Canary builds publish automatically after each merge, tagged like `a2a-copilot@1.8.1-canary-20260812081117`. They're unreviewed and have no changelog entry — useful for trying a fix ahead of a stable release, not for production. `npm install a2a-copilot` always resolves to the latest stable release regardless of how many canaries have shipped since.
+Canary builds publish automatically after each merge, versioned as the next release plus a timestamp. They're unreviewed and have no changelog entry — useful for trying a fix ahead of a stable release, not for production. `npm install a2a-copilot` always resolves to the latest stable release regardless of how many canaries have shipped since.
 
-**Which release this README describes.** The latest stable release is `a2a-copilot@1.8.2`. This README describes `main`, which is published only under the `canary` tag and is a pending **major** release (see [Breaking changes](#breaking-changes-major-release-and-migration)). The following is **not in 1.8.2**:
+**New in 2.0.0** (not in 1.8.x; see [Breaking changes](#breaking-changes-major-release-and-migration)):
 
 - `CopilotProvider`, the `createA2AServer(config, options)` signature and the `{ provider, registry, ... }` handle (1.8.2 has `CopilotExecutor`, `SessionManager` and `createA2AServer(config)` returning `{ executor, ... }`).
 - [Steering a running task](#steering-a-running-task) (`queue` / `steer` / `interrupt`) and `timeouts.steerAck`.

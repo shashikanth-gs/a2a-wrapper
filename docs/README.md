@@ -1,6 +1,6 @@
 # a2a-wrapper documentation
 
-These pages describe the `main` branch. `main` is ahead of the stable npm release: sections that need the next major say so, and [Release status and upgrading](guides/upgrading.md) has the full list.
+These pages describe the current release of every package (`@a2a-wrapper/core` 3.x, `a2a-copilot`, `a2a-opencode` and `a2a-codex` 2.x, `a2a-claude` and `a2a-antigravity` 1.x). Coming from an earlier major? See [Upgrading](guides/upgrading.md).
 
 ## Getting started
 
@@ -23,7 +23,7 @@ For someone running a wrapper who wants to do one specific thing.
 | [Restarts and persistence](guides/restarts-and-persistence.md) | What is kept in memory, what a restart loses, how to plug in your own store |
 | [Security](guides/security.md) | What a wrapper does and does not protect you from |
 | [Observability](guides/observability.md) | OpenTelemetry traces and the A2A sideband events |
-| [Release status and upgrading](guides/upgrading.md) | Stable versus the next major, and migration notes for the breaking changes |
+| [Upgrading](guides/upgrading.md) | Migration notes for the breaking changes, per package |
 
 ## Reference
 

@@ -66,7 +66,7 @@ Without a `subAgents` section nothing is started and nothing changes.
 - **`npx` must work where the MCP server is started.** The first run downloads the bridge.
 - **With a2a-opencode, the OpenCode server starts the bridge**, not the wrapper. The wrapper and OpenCode therefore need to see the same file system for the bridge config.
 - **With a2a-codex, the bridge's tools are pre-approved** automatically, because Codex has nobody to ask.
-- **In the stable release, `subAgents` fails at start-up for a2a-codex and a2a-antigravity** (the reserved key is rejected). That is fixed in the next major.
+- **Before a2a-codex 2.0 and a2a-antigravity 1.0, `subAgents` failed at start-up** (the reserved key was rejected).
 - **Tokens are written to the bridge config file** on disk (mode `0600`). Keep the workspace private.
 - The remote agent sees requests from the bridge, not from your original caller. Its own authentication and permissions apply.
 

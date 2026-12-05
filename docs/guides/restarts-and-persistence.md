@@ -2,7 +2,7 @@
 
 Short version: **started from the CLI, a wrapper keeps everything in memory.** After a restart, tasks are gone and the next message on a `contextId` starts a new backend session. Keeping state across restarts is possible when you embed a wrapper in your own program and give it your own stores. No persistent store ships yet ([#69](https://github.com/shashikanth-gs/a2a-wrapper/issues/69)).
 
-> The two stores described here (`runStore`, `taskStore`) are part of the next major. The stable release has neither option; there, state is always in memory.
+> The two stores described here (`runStore`, `taskStore`) arrived with `@a2a-wrapper/core` 3.0 and the wrapper majors built on it. Earlier versions have neither option.
 
 ## What is stored where
 

@@ -2,7 +2,7 @@
 
 The design rule of this repository is one sentence: **only `@a2a-wrapper/core` knows the A2A protocol; a wrapper only knows its backend.** This page shows what follows from it. The reasoning and the alternatives considered are in the design notes: [Core-owned A2A boundary](../design/core-owned-a2a-boundary.md) and [Core data model](../design/core-data-model.md).
 
-> This page describes `main` (core 3.0). In the stable release (core 2.x) each wrapper still contains its own A2A executor. The outside behaviour is the same; the layering below is new.
+> This layering is new in core 3.0. Before it (core 2.x) each wrapper contained its own A2A executor. See [Upgrading](../guides/upgrading.md).
 
 ## Packages
 

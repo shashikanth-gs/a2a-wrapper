@@ -144,6 +144,6 @@ Standard A2A covers everything on this page. For a few things the protocol leave
 | Key | Where | Meaning |
 |---|---|---|
 | `x-usage` | Task and final status metadata | Token counts, model, duration, cost if known |
-| `urn:a2a-wrapper:usage:v1` | Same place (next major) | The same in a versioned shape, with a per-model breakdown where available |
-| `urn:a2a-wrapper:delivery:v1` | Message metadata (next major) | How a message to a running task is delivered: `queue`, `steer`, `interrupt` |
+| `urn:a2a-wrapper:usage:v1` | Same place | The same in a versioned shape, with a per-model breakdown where available |
+| `urn:a2a-wrapper:delivery:v1` | Message metadata | How a message to a running task is delivered: `queue`, `steer`, `interrupt` |
 | `urn:x-a2a:trace:v1` | Artifact extension | Marks `trace.*` sideband artifacts |

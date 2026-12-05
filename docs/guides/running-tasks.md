@@ -2,7 +2,7 @@
 
 A coding task can run for minutes. This page is about what a client can do in the meantime: send another message, redirect the agent, stop it, or answer when it asks for permission.
 
-> Everything here except `tasks/cancel` is part of the next major and is **not in the stable npm release**. Install with `@canary` to use it. See [Release status and upgrading](upgrading.md).
+> Everything here except `tasks/cancel` arrived with `@a2a-wrapper/core` 3.0 and the wrapper majors built on it (a2a-copilot, a2a-opencode and a2a-codex 2.0; a2a-claude and a2a-antigravity 1.0). See [Upgrading](upgrading.md).
 
 ## Send a message to a task that is still running
 
@@ -62,7 +62,7 @@ Things that surprise people:
 
 `tasks/cancel` (v1.0: `CancelTask`) ends the task. The task is reported `canceled` first, exactly once, and the backend turn is then stopped in the background, so the reply does not wait for the backend. Queued messages and pending questions for that task are dropped. The conversation is kept: the next message on the same `contextId` continues the session.
 
-In the stable release, a2a-copilot's cancel marks the task without stopping the Copilot turn, and a2a-codex's cancel can miss the running task. Both are fixed in the next major.
+Before a2a-copilot 2.0 a cancel marked the task without stopping the Copilot turn, and before a2a-codex 2.0 a cancel could miss the running task.
 
 ## Permission prompts and questions
 
