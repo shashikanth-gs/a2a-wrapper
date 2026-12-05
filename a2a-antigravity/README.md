@@ -33,7 +33,7 @@ code.
 - Tested with `gemini-3.1-flash-lite`
 - Antigravity policy support, including `run_command` enablement for trusted workspaces
 - MCP server config passthrough for Antigravity-supported stdio and Streamable HTTP transports
-- Multi-turn context continuity — each A2A `contextId` is bound to an Antigravity conversation, resumable after a restart (see [Sessions and resume](#sessions-and-resume))
+- Multi-turn context continuity — each A2A `contextId` is bound to an Antigravity conversation; resume after a restart needs your own persistent `runStore` and `saveDir` (see [Sessions and resume](#sessions-and-resume))
 - Sideband trace artifacts for lifecycle, tool-call start, usage, errors, and structured output
 - JSON config file with layered overrides (JSON → env vars → CLI flags)
 - TypeScript source with full type declarations
@@ -281,7 +281,7 @@ await handle.shutdown();
 ```
 
 `createA2AServer(config, { runStore?, eventTransport? })` returns core's provider
-server handle (`provider`, `registry`, `executor`, `shutdown`, ...).
+server handle (`app`, `server`, `provider`, `registry`, `eventTransport`, `shutdown()`).
 `AntigravityProvider` implements core's `ProviderExecutor`, so it can also be
 served with core's own factory.
 
@@ -300,15 +300,26 @@ a bound context stays open for its next message.
 - `session.cleanupInterval` (default 5 minutes): how often idle contexts are
   swept and their sessions closed.
 
-Resuming a conversation after a restart (or after the Python process died) needs
-**both**:
+### What survives a restart
 
-1. `antigravity.saveDir`: where the SDK keeps conversations. Without it each
-   session uses a temporary directory and the conversation is lost with the
-   process.
-2. A persistent `runStore` passed to `createA2AServer` (programmatic API): the
-   default keeps the context bindings in memory, so the CLI forgets them on
-   restart.
+- Core ships only an in-memory `RunStore` (the record of which Antigravity conversation belongs to which `contextId`). The `a2a-antigravity` CLI
+  offers no persistent one, so **when run from the CLI nothing resumes after a restart**: the next message on a `contextId`
+  starts a new Antigravity conversation.
+- Resume works only when you embed the wrapper and pass your own persistent `runStore` (an implementation of core's
+  `RunStore` interface), and only while the context's binding has not expired (see the `session` settings):
+
+  ```typescript
+  import { createA2AServer, resolveConfig } from "a2a-antigravity";
+
+  const handle = await createA2AServer(resolveConfig("agent.json"), { runStore: new MyPersistentRunStore() });
+  ```
+
+  Also set `antigravity.saveDir`, where the SDK keeps its conversations. Without it each session uses a temporary directory
+  and the conversation is lost with the process (this includes a restart of the Python process alone).
+- One exception: with a fixed `antigravity.conversationId` **and** `saveDir`, every message resumes that one conversation,
+  also from the CLI, because no `contextId` mapping is involved (see below).
+- In-flight tasks do not survive a restart either way, and the A2A task store (what `tasks/get` reads) is in memory.
+- A built-in persistent store is tracked in [#69](https://github.com/shashikanth-gs/a2a-wrapper/issues/69).
 
 When a bound conversation cannot be resumed because it does not exist, the turn
 runs on a new conversation. A resume that fails for another reason (for example a
@@ -316,7 +327,8 @@ corrupt or locked conversation file) fails the task, and keeps failing for that
 context until its binding expires (`session.ttl`).
 
 With `antigravity.conversationId` all contexts share that one fixed conversation
-(it must exist in `saveDir`). No context is bound, `reuseByContext`, `ttl` and
+(it must exist in `saveDir`; without `saveDir` every message starts without history, and the wrapper
+logs a warning at start-up). No context is bound, `reuseByContext`, `ttl` and
 `idleTtl` do not apply, and every message opens its own SDK session on it.
 
 After a server restart a task found still active is reported as stopped: the
@@ -349,12 +361,17 @@ The HTTP/A2A surface, config file, CLI and environment variables are compatible.
 | Before | After |
 |---|---|
 | `AntigravityExecutor`, `SessionManager` exports | removed; use `AntigravityProvider` |
-| `createA2AServer(config)` returns a handle with `executor: AntigravityExecutor` | `createA2AServer(config, { runStore?, eventTransport? })` returns `{ provider, registry, executor, shutdown }`; `executor` is core's |
+| `createA2AServer(config)` returns a handle with `executor: AntigravityExecutor` | `createA2AServer(config, { runStore?, eventTransport? })` returns `{ app, server, provider, registry, shutdown }` (no `executor`) |
 | `executor.customTransport` | `createA2AServer(config, { eventTransport })` |
 | `executor.execute` / `cancelTask` | serve through the server or core's `RunRegistry` |
 | `BridgeClient.openSession(sessionId, contextId)` | `openSession(sessionId, { conversationId? })` |
 | bridge protocol version 1 (custom `antigravity.bridgePath`) | version 2 |
 | `@a2a-js/sdk` a dependency of this package | not any more |
+
+**No A2A SDK types in the public API.** `buildAgentCard` returns `@a2a-wrapper/core`'s own `AgentCard` type (plain data; the card
+served over HTTP is unchanged), and the server handle has `app`, `server`, `provider`, `registry`, `eventTransport` and
+`shutdown()`: `handle.executor` is no longer part of the type. Cancel, steering and replies go through the A2A endpoints or
+`handle.registry`; code that needs the SDK-typed objects uses `@a2a-wrapper/core/legacy`.
 
 Client-visible differences:
 

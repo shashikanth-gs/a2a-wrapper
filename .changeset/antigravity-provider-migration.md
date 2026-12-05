@@ -7,7 +7,7 @@ a2a-antigravity is now built on `@a2a-wrapper/core`'s provider contract and no l
 ## Breaking
 
 - `AntigravityExecutor` and `SessionManager` are removed from the public API, with no shim. `AntigravityProvider` replaces them: it implements `ProviderExecutor` of `@a2a-wrapper/core`.
-- `createA2AServer(config)` now takes `(config, { runStore?, eventTransport? })` and returns `{ provider, registry, ... }` (a `ProviderServerHandle`); `handle.executor` is core's executor.
+- `createA2AServer(config)` now takes `(config, { runStore?, eventTransport? })` and returns `{ provider, registry, ... }` (a `ProviderServerHandle`); there is no `handle.executor` (see below).
 - The private bridge protocol is version 2. A custom `antigravity.bridgePath` must speak it. `BridgeClient.openSession` takes `(sessionId, { conversationId? })`.
 
 Client-visible differences: the redundant `submitted` status is gone; a completed status also carries `urn:a2a-wrapper:usage:v1`; a failed status carries `code` (`auth`, `backend`, `invalid_request`, `rate_limit`, `timeout`, `unavailable`); the response artifact id is `response-<taskId>-<turn>`; `agent_finished` follows the artifacts of the events before it; a bridge that dies or a prompt timeout closes the lifecycle with `agent_error`; a turn the backend cancels on its own fails the task instead of reporting `canceled`.
@@ -29,3 +29,10 @@ With `antigravity.conversationId` configured (one conversation shared by all con
 - `session.idleTtl` (optional). `session.ttl` keeps its meaning: the maximum age of a context's conversation.
 
 Verified live with `gemini-3.1-flash-lite`: send, streaming, multi-turn, resume after restart, cancel, queue and interrupt, an MCP tool call, and per-turn usage. Not verified: structured output, thought events, built-in tools such as `run_command`, Vertex/ADC.
+
+## Breaking: no A2A SDK types in the public API (#112)
+
+- `buildAgentCard` returns `@a2a-wrapper/core`'s own `AgentCard` type (the served card is byte-for-byte unchanged).
+- The server handle is core-typed (`app`, `server`, `provider`, `registry`, `eventTransport`, `shutdown()`); `handle.executor` is no longer part of the type. SDK-typed objects are in `@a2a-wrapper/core/legacy`.
+- The build now removes `dist` first, so removed files can no longer be published.
+- A warning is logged at start-up when `antigravity.conversationId` is set without `saveDir` (every message would start without history).

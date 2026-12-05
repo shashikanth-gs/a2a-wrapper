@@ -56,79 +56,77 @@ Canary builds publish automatically after each merge, tagged like `@a2a-wrapper/
 
 ## Quick Start
 
-A minimal wrapper project using `createCli`:
+A wrapper implements `ProviderExecutor` and lets core serve it. Core owns the A2A protocol and its SDK; the wrapper sees only core's types.
 
 ```typescript
 import {
-  createCli,
+  createProviderServer,
+  resolveConfig,
   type BaseAgentConfig,
-  type A2AExecutor,
+  type CoreRequest,
+  type CoreTaskRun,
+  type ProviderExecutor,
 } from "@a2a-wrapper/core";
 
-// 1. Define your backend-specific config
-interface MyBackendConfig {
-  apiUrl: string;
-}
-type MyConfig = BaseAgentConfig<MyBackendConfig>;
+type MyConfig = BaseAgentConfig<{ apiUrl: string }>;
 
-// 2. Implement the executor interface
-class MyExecutor implements A2AExecutor {
-  constructor(private config: Required<MyConfig>) {}
-  async initialize() { /* connect to backend */ }
-  async shutdown() { /* cleanup */ }
-  async execute(context: any, event: any) { /* handle A2A tasks */ }
+class MyProvider implements ProviderExecutor {
+  info() { return { id: "mine", displayName: "Mine", inputModes: ["text/plain"], outputModes: ["text/plain"] }; }
+  async initialize() { /* connect to the backend */ }
+  async run(request: CoreRequest, run: CoreTaskRun) { /* do the work, report it on `run` */ }
+  async shutdown() { /* clean up */ }
 }
 
-// 3. Wire it up with createCli
-createCli<MyConfig>({
-  packageName: "my-a2a-wrapper",
-  version: "1.0.0",
-  defaults: { /* full default config */ } as Required<MyConfig>,
-  usage: "Usage: my-a2a-wrapper [options]",
-  executorFactory: (config) => new MyExecutor(config),
-  parseBackendArgs: (values) => ({
-    backend: { apiUrl: values["api-url"] as string },
-  }),
-  loadEnvOverrides: () => ({
-    backend: { apiUrl: process.env.MY_API_URL },
-  }),
-  extraArgDefs: {
-    "api-url": { type: "string" },
-  },
-});
+const config = resolveConfig<MyConfig>(myDefaults, "agent.json");
+const handle = await createProviderServer<MyConfig>(config, new MyProvider());
+// handle: { app, server, provider, registry, shutdown() }
 ```
 
-Run it:
+## Breaking changes: no SDK types in the public API
 
-```bash
-node dist/cli.js --port 3000 --log-level debug --api-url http://localhost:8080
-```
+The main entry point (`@a2a-wrapper/core`) names no type of `@a2a-js/sdk`. Everything that did moved, with unchanged behaviour, to **`@a2a-wrapper/core/legacy`**, which is **deprecated**.
+
+| Before (from `@a2a-wrapper/core`) | After |
+|---|---|
+| SDK types `AgentCard`, `Message`, `Part`, `TaskState`, `TaskStatusUpdateEvent`, `TaskArtifactUpdateEvent`, `ExecutionEventBus`, `RequestContext` | `/legacy`. The main entry point has its own `AgentCard` type (plain data); use `CoreMessage`, `CorePart` and `CoreTaskState` for the rest |
+| `createA2AServer`, `ServerOptions`, `ServerHandle`, `A2AExecutor`, `createCli`, `CliOptions` | `/legacy`, or implement `ProviderExecutor` and use `createProviderServer` |
+| `ProviderServerHandle.executor` | no longer typed; the handle has `app`, `server`, `provider`, `registry`, `eventTransport`, `shutdown()` |
+| `ProviderServerOptions.registerRoutes(app, executor)` | `registerRoutes(app)`; reach the provider through your own reference |
+| `publish*` helpers, `extractUserText`, `A2ATransport`, `resolveTransport` | `/legacy` (`corePartsText` and `RunObservability` replace them for providers) |
+| `TaskRunRegistry`, `CANCELED`, `DEFAULT_ABORT_TIMEOUT_MS`, `TaskRun`, `CancelHooks` | `/legacy` (`RunRegistry` replaces them) |
+| `CoreExecutor`, `RunEventBusManager`, `OrphanGuardTaskStore`, `contextForOwner`, `endTaskInStore`, `createBusPublisher`, `createStorePublisher`, `createStorePublisherFactory` | `/legacy` |
+| `instrumentExecutor`, `createExecutionObservability`, `extractA2ATraceContext`, `collectInboundCarrier`, `peerOf`, `decideInbound` and their types | `/legacy` |
+| the A2A <-> core adapter functions (`toA2A*`, `fromA2A*`, `toStatusUpdate`, `fromStatusUpdate`, `toArtifactUpdate`, `toInteractionStatusUpdate`, `toDeliveryAckMessage`, `callerFromContext`, `coreRequestFromContext`, `agentExtensionDeclarations`) | `/legacy` |
+| `createTestServer` | `/legacy` |
+| `createProviderTestServer` | unchanged, but the server has no `handler`, and `taskStore` is opaque. `/legacy` has the SDK-typed one |
+
+`AgentCardSigningOptions` is now core's own type (`privateKey: object`, `JwsHeader`). `buildAgentCard` returns core's `AgentCard`; the card served over HTTP is unchanged.
 
 ## Protocol Versions
 
-`createA2AServer()` speaks **A2A v1.0 natively** and is **fully backward compatible with v0.3.x clients out of the box** — there is nothing to configure. This is built on `@a2a-js/sdk@^1.0.0`'s own `compat/v0_3` translation layer, not a hand-rolled shim.
+The server (`createProviderServer`) speaks **A2A v1.0 natively** and is **fully backward compatible with v0.3.x clients out of the box** — there is nothing to configure. This is built on `@a2a-js/sdk@^1.0.0`'s own `compat/v0_3` translation layer, not a hand-rolled shim.
 
 **How negotiation works**, per request:
 - `buildAgentCard()` produces the native v1.0 `AgentCard` shape — `supportedInterfaces[]` (not the old `url`/`additionalInterfaces`/`protocolVersion` fields), with both `0.3` and `0.3.0` legacy aliases per transport binding. This preserves compatibility with the SDK's canonical `0.3` value and this project's historically advertised `0.3.0` value.
 - `GET /.well-known/agent-card.json` reads the caller's `A2A-Version` request header: `1.0` returns the native v1.0 card; `0.3`, `0.3.0`, or no header at all returns a fully v0.3-shaped legacy card (`url`, `additionalInterfaces`, `protocolVersion: "0.3.0"`), so old clients keep working unmodified.
 - `POST /a2a/jsonrpc` and the HTTP+JSON routes below `/a2a/rest` accept their native v1.0 shapes and transparently translate v0.3 requests and responses. JSON-RPC uses legacy methods such as `message/send` and `message/stream`; HTTP+JSON uses legacy routes such as `/a2a/rest/v1/message:send`. No separately configured v0.3 server is required.
 
-**Signed Agent Cards** (A2A v1.0, JWS per RFC 7515) are supported as an opt-in extra — pass `ServerOptions.agentCardSigning` (or set `AgentCardConfig.signing` in your resolved config, reading the private key from an env-var-held JWK) and `AgentCard.signatures` gets populated automatically. Unsigned cards (the default) simply omit `signatures`.
+**Signed Agent Cards** (A2A v1.0, JWS per RFC 7515) are supported as an opt-in extra — pass `agentCardSigning` in the server options (or set `AgentCardConfig.signing` in your resolved config, reading the private key from an env-var-held JWK) and `AgentCard.signatures` gets populated automatically. Unsigned cards (the default) simply omit `signatures`.
 
 ```typescript
-import { createA2AServer } from "@a2a-wrapper/core";
+import { createProviderServer } from "@a2a-wrapper/core";
 
 // protocolVersion here is only the informational A2A-Version response
 // header value — it does not gate which wire format is actually served;
 // that's negotiated per-request as described above.
-const handle = await createA2AServer(config, executorFactory, {
+const handle = await createProviderServer(config, provider, {
   protocolVersion: "1.0", // default
 });
 ```
 
 ## API Reference
 
-All public symbols are exported from the package root (`@a2a-wrapper/core`). Imports from internal module paths are not supported.
+Public symbols are exported from the package root (`@a2a-wrapper/core`). The deprecated SDK-typed ones are in `@a2a-wrapper/core/legacy` (needs the `@a2a-js/sdk` peer); tables below mark them **legacy**. Imports from internal module paths are not supported.
 
 ### Utils
 
@@ -161,6 +159,8 @@ All public symbols are exported from the package root (`@a2a-wrapper/core`). Imp
 
 ### Events
 
+The `publish*` helpers are **legacy**.
+
 | Export | Description |
 |---|---|
 | `publishTask(bus, taskId, contextId)` | Registers a bare `Task` with the A2A result manager before any status events. Call once at the start of `execute()` when no prior task record exists. |
@@ -177,10 +177,10 @@ Pluggable transport layer for sideband observability events (MCP tool calls, age
 
 | Export | Description |
 |---|---|
-| `A2ATransport` | Default transport — publishes trace artifacts on the A2A `ExecutionEventBus`. Zero dependencies. |
+| `A2ATransport` (**legacy**) | Default transport — publishes trace artifacts on the A2A `ExecutionEventBus`. Zero dependencies. |
 | `HttpTransport` | POST events as JSON to a configurable HTTP endpoint. Supports custom headers for auth. |
 | `AgentEventEmitter` | Per-execution emitter that stamps events with agent identity, trace context, UUID, and timestamp. |
-| `resolveTransport(cfg, bus, taskId, contextId, custom?)` | Resolve the correct transport for a single task execution. |
+| `resolveTransport(cfg, bus, taskId, contextId, custom?)` (**legacy**) | Resolve the correct transport for a single task execution. |
 | `createTransport(cfg)` | Create a built-in transport from JSON config. |
 | `wrapTransport(transport)` | Normalize a function or object into an `EventTransport`. |
 | `EventTransport` | Interface — implement `send(event)` for custom transports. |
@@ -220,12 +220,12 @@ Every event carries `eventId`, `agentId`, `parentAgentId`, `otelTraceId` / `otel
 
 #### Custom transport (programmatic API)
 
-For Kafka, Redis, databases, or any custom sink — pass a transport function to `createA2AServer()`:
+For Kafka, Redis, databases, or any custom sink — pass a transport function to `createProviderServer()` (and to your provider):
 
 ```typescript
-import { createA2AServer } from "@a2a-wrapper/core";
+import { createProviderServer } from "@a2a-wrapper/core";
 
-const handle = await createA2AServer(config, executorFactory, {
+const handle = await createProviderServer(config, provider, {
   eventTransport: async (event) => {
     await kafkaProducer.send({
       topic: "agent-traces",
@@ -254,10 +254,11 @@ class MyTransport implements EventTransport {
 }
 ```
 
-#### Using the emitter inside an executor
+#### Using the emitter inside an executor (legacy)
 
 ```typescript
-import { resolveTransport, AgentEventEmitter } from "@a2a-wrapper/core";
+import { AgentEventEmitter } from "@a2a-wrapper/core";
+import { resolveTransport } from "@a2a-wrapper/core/legacy";
 
 // Inside your executor's execute() method:
 const transport = resolveTransport(config.events, bus, taskId, contextId);
@@ -278,10 +279,11 @@ await emitter.emit("thinking", { content: "The data shows a spike in CPU usage..
 
 | Export | Description |
 |---|---|
-| `buildAgentCard(config)` | Constructs an A2A `AgentCard` from `AgentCardConfig` + `ServerConfig`. |
-| `createA2AServer<T>(config, executorFactory, options?)` | Creates an Express app with standard A2A routes and starts listening. Returns a `ServerHandle`. |
-| `ServerOptions` | Options for protocol version, custom route hooks, and custom `eventTransport`. |
-| `ServerHandle` | Returned by `createA2AServer` — contains `app`, `server`, `executor`, `eventTransport`, `shutdown()`. |
+| `buildAgentCard(config)` | Constructs the agent card (core's `AgentCard`) from `AgentCardConfig` + `ServerConfig`. |
+| `createProviderServer<T>(config, provider, options?)` | Serves a `ProviderExecutor` on an Express app with the standard A2A routes. Returns a `ProviderServerHandle`. |
+| `ProviderServerOptions` | Protocol version, signing, custom routes, `eventTransport`, run runtime options (`registry`). |
+| `ProviderServerHandle` | `app`, `server`, `provider`, `registry`, `eventTransport`, `shutdown()`. |
+| `createA2AServer`, `ServerOptions`, `ServerHandle` (**legacy**) | The same server for an SDK-typed `A2AExecutor`. |
 
 ### Session
 
@@ -290,7 +292,7 @@ await emitter.emit("thinking", { content: "The data shows a spike in CPU usage..
 | `BaseSessionManager<TSession>` | Abstract class managing contextId → session mapping with TTL cleanup and task tracking. Subclass and implement `getOrCreate(contextId)`. |
 | `SessionEntry<TSession>` | Interface for session entries with `session` and `lastUsed` fields. |
 
-### Executor
+### Executor (legacy)
 
 | Export | Description |
 |---|---|
@@ -300,8 +302,8 @@ await emitter.emit("thinking", { content: "The data shows a spike in CPU usage..
 
 | Export | Description |
 |---|---|
-| `createCli<T>(options)` | Main entry point for wrapper CLIs. Handles arg parsing, config resolution, server creation, and graceful shutdown. |
-| `CliOptions<T>` | Configuration for `createCli` — package name, version, defaults, usage, executor factory, arg definitions. |
+| `createCli<T>(options)` (**legacy**) | Main entry point for wrapper CLIs. Handles arg parsing, config resolution, server creation, and graceful shutdown. |
+| `CliOptions<T>` (**legacy**) | Configuration for `createCli` — package name, version, defaults, usage, executor factory, arg definitions. |
 | `parseCommonArgs<T>(argv, extraArgDefs?)` | Parses common CLI flags (`--port`, `--hostname`, `--log-level`, etc.) into typed config overrides. |
 | `CommonArgsResult<T>` | Result of `parseCommonArgs` — config path and partial overrides. |
 

@@ -146,7 +146,7 @@ Express Server  (a2a-copilot)
   │
   │  @a2a-wrapper/core  (owns the A2A protocol and the A2A SDK)
   │  ├─ run runtime      — task lifecycle, cancel, queue / steer / interrupt, input-required
-  │  └─ context binding  — contextId → Copilot session id (persisted, survives a restart)
+  │  └─ context binding  — contextId → Copilot session id (in memory unless you pass a persistent runStore)
   ▼
 CopilotProvider  (core's provider contract; knows only Copilot)
   │  ├─ sessions         — create / resume Copilot sessions, permission + question handlers
@@ -242,9 +242,15 @@ await handle.shutdown();
 - **`CopilotExecutor` and `SessionManager` are removed**, with no shim. Use `CopilotProvider` (a `ProviderExecutor`: `run`,
   `steer`, `abort`, `release`, `probeSession`) behind core's run runtime. It is not an SDK `AgentExecutor`: there is no
   `execute(ctx, bus)` or `cancelTask`; cancel, steering and replies go through the A2A endpoints (or core's `RunRegistry`).
-- **`createA2AServer(config, options?)`** takes `{ runStore?, eventTransport? }` and returns `{ provider, registry, executor,
-  server, app, shutdown }`: `provider` is the `CopilotProvider`, `registry` core's run runtime, `executor` core's executor
-  (it used to be the `CopilotExecutor`). Use `handle.provider.buildContext()` where you used `executor.buildContext()`.
+- **`createA2AServer(config, options?)`** takes `{ runStore?, eventTransport? }` and returns `{ provider, registry,
+  server, app, shutdown }`: `provider` is the `CopilotProvider`, `registry` core's run runtime. There is no `executor` any more;
+  use `handle.provider.buildContext()` where you used `executor.buildContext()`.
+- **No A2A SDK types in the public API.** `buildAgentCard` returns `@a2a-wrapper/core`'s own `AgentCard` type (plain data; the card
+  served over HTTP is unchanged), and the server handle has `app`, `server`, `provider`, `registry`, `eventTransport` and
+  `shutdown()`: `handle.executor` is no longer part of the type. Cancel, steering and replies go through the A2A endpoints or
+  `handle.registry`; code that needs the SDK-typed objects uses `@a2a-wrapper/core/legacy`.
+- The `publishStatus`, `publishFinalArtifact`, `publishStreamingChunk` and `publishLastChunkMarker` re-exports (`a2a-copilot` and
+  `a2a-copilot/copilot`) are removed: import them from `@a2a-wrapper/core/legacy` if you publish on an SDK event bus yourself.
 - Custom event transports: pass `{ eventTransport }` (it used to be set on `executor.customTransport`).
 
 ## Configuration
@@ -336,17 +342,21 @@ Messages that carry the same `contextId` continue the same Copilot session. The 
 the model remembers earlier turns. A session the Copilot runtime no longer has is not an error: core forgets the binding
 and runs the same turn on a fresh session.
 
-> **Resume after a restart needs a durable `RunStore`.** The default store is in memory, so with the defaults **nothing
-> survives a restart**: the `contextId` to session binding is gone and the next message starts a new Copilot session (the
-> old one stays on disk, unused). Core ships only the in-memory store today; a durable one is tracked in #69. To keep
-> conversations across restarts supply your own `RunStore` (see core's `RunStore` interface and its contract test suite):
->
-> ```typescript
-> import { createA2AServer, resolveConfig } from 'a2a-copilot';
-> const handle = await createA2AServer(resolveConfig('agent.json'), { runStore: new MyDurableRunStore() });
-> ```
->
-> Tasks themselves are in memory either way (an in-flight task does not survive a restart; its Copilot session does).
+### What survives a restart
+
+- Core ships only an in-memory `RunStore` (the record of which Copilot session belongs to which `contextId`). The `a2a-copilot` CLI
+  offers no persistent one, so **when run from the CLI nothing resumes after a restart**: the next message on a `contextId`
+  starts a new Copilot session.
+- Resume works only when you embed the wrapper and pass your own persistent `runStore` (an implementation of core's
+  `RunStore` interface), and only while the context's binding has not expired (see the `session` settings):
+
+  ```typescript
+  import { createA2AServer, resolveConfig } from 'a2a-copilot';
+
+  const handle = await createA2AServer(resolveConfig('agent.json'), { runStore: new MyPersistentRunStore() });
+  ```
+- In-flight tasks do not survive a restart either way, and the A2A task store (what `tasks/get` reads) is in memory.
+- A built-in persistent store is tracked in [#69](https://github.com/shashikanth-gs/a2a-wrapper/issues/69).
 
 - `session.reuseByContext: false` (or `session.ttl <= 0`) gives every turn its own session and binds nothing.
 - `session.ttl` (default 1 hour) is the **maximum age** of a context's session, as it always was: a context is resumed only

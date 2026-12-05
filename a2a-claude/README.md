@@ -16,7 +16,7 @@ Claude is Anthropic's model family, and the Claude Agent SDK gives it a producti
 - Powered by `@anthropic-ai/claude-agent-sdk` (pinned `0.3.245`) — `claude-sonnet-5`, `claude-opus-4-8`, and any SDK-compatible model
 - Permission-mode guardrails — headless-safe modes only, with an explicit opt-in for unrestricted access
 - MCP tool support — stdio and Streamable HTTP transports
-- Multi-turn context continuity — each A2A `contextId` is bound to a persistent Claude session (resumed via the SDK's `resume` option, also after a restart with a durable store)
+- Multi-turn context continuity — each A2A `contextId` is bound to a persistent Claude session (resumed via the SDK's `resume` option; after a restart only with your own persistent `runStore`, see [What survives a restart](#what-survives-a-restart))
 - Cancellation (AbortController plus `query.interrupt()`), and steering of a running task (`steer`, `queue`, `interrupt`)
 - Permission requests and `AskUserQuestion` can go to the A2A client (`interactions.mode: "ask"`)
 - Multi-agent delegation via A2A sub-agents
@@ -460,17 +460,21 @@ Messages that carry the same `contextId` continue the same Claude session. The C
 `resume` option on the next task, so the model remembers earlier turns. A session the CLI no longer has (it answers
 "No conversation found") is not an error: core forgets the binding and runs the same turn on a fresh session.
 
-> **Resume after a restart needs a durable `RunStore`.** The default store is in memory, so with the defaults **nothing
-> survives a restart**: the `contextId` to session binding is gone and the next message starts a new Claude session (the
-> old transcript stays on disk, unused). Core ships only the in-memory store today; a durable one is tracked in #69. To keep
-> conversations across restarts supply your own `RunStore` (see core's `RunStore` interface and its contract test suite):
->
-> ```typescript
-> import { createA2AServer, resolveConfig } from 'a2a-claude';
-> const handle = await createA2AServer(resolveConfig('agent.json'), { runStore: new MyDurableRunStore() });
-> ```
->
-> Tasks themselves are in memory either way (an in-flight task does not survive a restart; its Claude session does).
+### What survives a restart
+
+- Core ships only an in-memory `RunStore` (the record of which Claude session belongs to which `contextId`). The `a2a-claude` CLI
+  offers no persistent one, so **when run from the CLI nothing resumes after a restart**: the next message on a `contextId`
+  starts a new Claude session.
+- Resume works only when you embed the wrapper and pass your own persistent `runStore` (an implementation of core's
+  `RunStore` interface), and only while the context's binding has not expired (see the `session` settings):
+
+  ```typescript
+  import { createA2AServer, resolveConfig } from 'a2a-claude';
+
+  const handle = await createA2AServer(resolveConfig('agent.json'), { runStore: new MyPersistentRunStore() });
+  ```
+- In-flight tasks do not survive a restart either way, and the A2A task store (what `tasks/get` reads) is in memory.
+- A built-in persistent store is tracked in [#69](https://github.com/shashikanth-gs/a2a-wrapper/issues/69).
 
 What the binding also keeps: core stores the last cumulative usage reading of the session with it
 (`ContextBinding.usageBaseline`), so `x-usage` cost stays the cost of the turn after a restart (see
@@ -602,9 +606,13 @@ await handle.shutdown();
   shim. Use `ClaudeProvider` (a `ProviderExecutor`: `run`, `steer`, `abort`, `probeSession`) behind core's run runtime. It is
   not an SDK `AgentExecutor`: there is no `execute(ctx, bus)` or `cancelTask`; cancel, steering and replies go through the
   A2A endpoints (or core's `RunRegistry`). `prompt-builder`'s `promptStream` is gone with it.
-- `createA2AServer(config, options?)` takes `{ runStore?, eventTransport? }` and returns `{ provider, registry, executor,
-  server, app, shutdown }`: `provider` is the `ClaudeProvider`, `registry` core's run runtime, `executor` core's executor (it
-  used to be the `ClaudeExecutor`). Use `handle.provider.buildContext()` where you used `executor.buildContext()`.
+- `createA2AServer(config, options?)` takes `{ runStore?, eventTransport? }` and returns `{ provider, registry,
+  server, app, shutdown }`: `provider` is the `ClaudeProvider`, `registry` core's run runtime. There is no `executor` any more; use
+  `handle.provider.buildContext()` where you used `executor.buildContext()`.
+- **No A2A SDK types in the public API.** `buildAgentCard` returns `@a2a-wrapper/core`'s own `AgentCard` type (plain data; the card
+  served over HTTP is unchanged), and the server handle has `app`, `server`, `provider`, `registry`, `eventTransport` and
+  `shutdown()`: `handle.executor` is no longer part of the type. Cancel, steering and replies go through the A2A endpoints or
+  `handle.registry`; code that needs the SDK-typed objects uses `@a2a-wrapper/core/legacy`.
 - Custom event transports: pass `{ eventTransport }` (it used to be set on `executor.customTransport`).
 - `ClaudeClientLike` (injected for tests) gained an optional `sessionExists`; `SDKUserMessageLike` gained `uuid` and `priority`.
 - What a client sees is unchanged except: the redundant `submitted` status after the initial task snapshot is gone; the

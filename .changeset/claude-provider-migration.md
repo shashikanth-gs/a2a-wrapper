@@ -7,7 +7,7 @@ a2a-claude is now built on `@a2a-wrapper/core`'s provider contract and no longer
 ## Breaking
 
 - `ClaudeExecutor`, `SessionManager` and `promptStream` are removed from the public API (`a2a-claude` and `a2a-claude/claude`), with no shim. `ClaudeProvider` replaces them: it implements `ProviderExecutor` of `@a2a-wrapper/core` (`run`, `steer`, `abort`, `probeSession`, ...), not the SDK's `AgentExecutor`. Code that called `executor.execute(ctx, bus)` or `cancelTask` must go through the server (or core's `RunRegistry` / `CoreExecutor`).
-- `createA2AServer(config)` now takes `(config, { runStore?, eventTransport? })` and returns `{ provider, registry, ... }` (a `ProviderServerHandle`) instead of a handle whose `executor` was a `ClaudeExecutor`; `handle.executor` is core's executor. `buildContext` is on `handle.provider`.
+- `createA2AServer(config)` now takes `(config, { runStore?, eventTransport? })` and returns `{ provider, registry, ... }` (a `ProviderServerHandle`) instead of a handle whose `executor` was a `ClaudeExecutor`; there is no `handle.executor` (see below). `buildContext` is on `handle.provider`.
 - The package no longer declares `@a2a-js/sdk` (core still lists it as a peer dependency).
 - `x-usage` cost is now the cost of the turn. The SDK's `total_cost_usd` is a running total of the Claude session, and earlier releases reported it as the cost of every task (and once per round of a held-open task). The first task of a session is unchanged; later ones now report the difference.
 
@@ -19,3 +19,9 @@ Small, additive differences in what a client sees: the redundant `submitted` sta
 - **Resume across turns and restarts**: the Claude session id is bound to the `contextId` (`run.bind`, as soon as the CLI reports it, before the first output) and resumed with the SDK's `resume` option; a session the CLI no longer has starts a fresh one. **A restart keeps conversations only with a durable run store** (`createA2AServer(config, { runStore })`); the default store is in memory, so nothing survives a restart until a durable store exists (#69).
 - **Permissions and questions through the A2A client**: the new `interactions` config section (`mode`, `timeoutMs`, `onTimeout`, `autoAnswer`; `--interactions`, `INTERACTIONS_MODE`). The default (`auto`, no rules) installs nothing and keeps today's behaviour (`claude.permissionMode` decides). With `ask`, permission requests and `AskUserQuestion` arrive as `input-required`, the task resumes on the reply, and `claude.permissionMode: "default"` is accepted.
 - `timeouts.steerAck` and `session.idleTtl` (optional idle expiry, unset by default). `session.ttl` keeps its meaning: the maximum age of a context's session, measured from its creation and never extended by use (`0` disables it); `session.cleanupInterval` still sweeps contexts idle for longer than `ttl`.
+
+## Breaking: no A2A SDK types in the public API (#112)
+
+- `buildAgentCard` returns `@a2a-wrapper/core`'s own `AgentCard` type (the served card is byte-for-byte unchanged).
+- The server handle is core-typed (`app`, `server`, `provider`, `registry`, `eventTransport`, `shutdown()`); `handle.executor` is no longer part of the type. SDK-typed objects are in `@a2a-wrapper/core/legacy`.
+- The build now removes `dist` first, so removed files can no longer be published.

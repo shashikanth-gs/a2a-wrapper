@@ -314,7 +314,7 @@ export interface ServerHandle extends BaseServerHandle {
  *
  * @example
  * ```typescript
- * import { createA2AServer } from "@a2a-wrapper/core";
+ * import { createA2AServer } from "@a2a-wrapper/core/legacy";
  * import { MyExecutor } from "./my-executor.js";
  *
  * const handle = await createA2AServer(

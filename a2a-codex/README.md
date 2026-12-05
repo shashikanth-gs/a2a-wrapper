@@ -317,14 +317,21 @@ Messages that carry the same `contextId` continue the same Codex **thread**. The
 
 A thread Codex no longer has (`codex exec resume` answers `no rollout found for thread id ...`, or the rollout file is gone) is not an error: core forgets the binding and runs the same turn once more on a fresh thread. This is reported only while the thread is being opened, before the turn publishes anything.
 
-> **Resume after a restart needs a durable `RunStore`.** The default store is in memory, so with the defaults **nothing survives a restart**: the `contextId` to thread binding is gone and the next message starts a new Codex thread (the old one stays on disk under `$CODEX_HOME/sessions`, unused). Core ships only the in-memory store today; a durable one is tracked in #69. To keep conversations across restarts supply your own `RunStore` (see core's `RunStore` interface and its contract test suite):
->
-> ```typescript
-> import { createA2AServer, resolveConfig } from "a2a-codex";
-> const handle = await createA2AServer(resolveConfig("agent.json"), { runStore: new MyDurableRunStore() });
-> ```
->
-> Tasks themselves are in memory either way (an in-flight task does not survive a restart; its thread, a file on disk, does).
+### What survives a restart
+
+- Core ships only an in-memory `RunStore` (the record of which Codex thread belongs to which `contextId`). The `a2a-codex` CLI
+  offers no persistent one, so **when run from the CLI nothing resumes after a restart**: the next message on a `contextId`
+  starts a new Codex thread.
+- Resume works only when you embed the wrapper and pass your own persistent `runStore` (an implementation of core's
+  `RunStore` interface), and only while the context's binding has not expired (see the `session` settings):
+
+  ```typescript
+  import { createA2AServer, resolveConfig } from "a2a-codex";
+
+  const handle = await createA2AServer(resolveConfig("agent.json"), { runStore: new MyPersistentRunStore() });
+  ```
+- In-flight tasks do not survive a restart either way, and the A2A task store (what `tasks/get` reads) is in memory.
+- A built-in persistent store is tracked in [#69](https://github.com/shashikanth-gs/a2a-wrapper/issues/69).
 
 - `session.reuseByContext: false` (or `session.ttl <= 0`) gives every task its own thread and binds nothing.
 - `session.ttl` (default 1 hour) is the **maximum age** of a context's thread, as it always was: a context resumes its thread only while the thread is younger than `ttl`, however recently it was used; after that the next message starts a new thread.
@@ -452,7 +459,7 @@ const handle = await createA2AServer(config);
 process.on("SIGTERM", () => handle.shutdown());
 ```
 
-`createA2AServer(config, options?)` takes `{ runStore?, eventTransport? }` and returns `{ provider, registry, executor, server, app, shutdown }`: `provider` is the `CodexProvider` (a `ProviderExecutor` of `@a2a-wrapper/core`), `registry` core's run runtime.
+`createA2AServer(config, options?)` takes `{ runStore?, eventTransport? }` and returns `{ provider, registry, server, app, shutdown }`: `provider` is the `CodexProvider` (a `ProviderExecutor` of `@a2a-wrapper/core`), `registry` core's run runtime.
 
 ```typescript
 // Build a context summary of the repository
@@ -465,8 +472,10 @@ console.log(summary);
 `CodexProvider` implements `@a2a-wrapper/core`'s `ProviderExecutor`; a2a-codex no longer depends on `@a2a-js/sdk` (only core does).
 
 - **`CodexExecutor` and `SessionManager` are removed** (also from `a2a-codex/codex`), with no shim. Use `CodexProvider` (a `ProviderExecutor`: `run`, `abort`, `abortOrphan`, `release`, `probeSession`) behind core's run runtime. It is not an SDK `AgentExecutor`: there is no `execute(ctx, bus)` or `cancelTask`; cancel and queueing go through the A2A endpoints (or core's `RunRegistry`).
-- **`createA2AServer(config, options?)`** now takes `{ runStore?, eventTransport? }` and returns a `ProviderServerHandle` (`provider`, `registry`, `executor`, `server`, `app`, `shutdown`): `executor` is core's executor (it used to be the `CodexExecutor`). Use `handle.provider.buildContext()` where you used `executor.buildContext()`. Custom event transports are passed as `{ eventTransport }` (it used to be set on `executor.customTransport`).
+- **`createA2AServer(config, options?)`** now takes `{ runStore?, eventTransport? }` and returns a `ProviderServerHandle` (`provider`, `registry`, `server`, `app`, `shutdown`; there is no `executor` any more). Use `handle.provider.buildContext()` where you used `executor.buildContext()`. Custom event transports are passed as `{ eventTransport }` (it used to be set on `executor.customTransport`).
 - **Codex threads are resumed.** Before, a context kept its thread only in memory and `resumeThread` was never called (#100); now the thread id is bound to the `contextId` and resumed (with a durable `RunStore`, also across restarts: see "Conversations and restarts").
+- **No A2A SDK types in the public API.** `buildAgentCard` returns `@a2a-wrapper/core`'s own `AgentCard` type (plain data; the card served over HTTP is unchanged), and the server handle has `app`, `server`, `provider`, `registry`, `eventTransport` and `shutdown()`: `handle.executor` is no longer part of the type. Cancel, steering and replies go through the A2A endpoints or `handle.registry`; code that needs the SDK-typed objects uses `@a2a-wrapper/core/legacy`.
+- The deep import `a2a-codex/dist/codex/prompt-builder.js` (a re-export of `extractUserText`) is removed; import `extractUserText` from `@a2a-wrapper/core/legacy`.
 - `session.ttl` keeps its meaning (maximum age of a context's thread); `session.idleTtl` is new and optional.
 - **`x-usage` is what the task spent.** Codex reports `turn.completed.usage` as a running total of the whole thread; the old executor published that total as every task's usage (so it grew with each turn of a conversation). Core now diffs the readings per thread, and keeps the previous reading with the context binding (also across restarts with a durable store). A resumed thread whose previous reading was lost reports no tokens for that one task, then is exact.
 
