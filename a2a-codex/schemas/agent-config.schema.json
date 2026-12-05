@@ -190,10 +190,9 @@
         },
         "approvalPolicy": {
           "default": "never",
-          "description": "Tool approval policy for shell commands and MCP tool calls.\n- \"never\"      — auto-approve all (recommended for headless A2A operation)\n- \"on-failure\" — approve only on command failure\n- \"untrusted\"  — approve tools from untrusted sources\n- \"on-request\" — blocked; interactive approvals are incompatible with headless A2A",
+          "description": "Tool approval policy for shell commands and MCP tool calls.\n- \"never\"      — auto-approve all (recommended for headless A2A operation)\n- \"on-failure\" — approve only on command failure\n- \"untrusted\"  — approve tools from untrusted sources\n\nCodex's \"on-request\" is not offered: it needs a person to answer, and the server refuses to start with it.",
           "enum": [
             "never",
-            "on-request",
             "on-failure",
             "untrusted"
           ],
@@ -214,7 +213,7 @@
         },
         "contextFile": {
           "default": "context.md",
-          "description": "Filename for the pre-built domain context file within workingDirectory.",
+          "description": "Filename for the pre-built domain context file within workingDirectory. `POST /context/build` writes it and `GET /context` reads it. Must name a file inside the workspace.",
           "type": "string"
         },
         "contextPrompt": {
@@ -222,7 +221,7 @@
           "type": "string"
         },
         "developerInstructions": {
-          "description": "Instructions prepended to every Codex prompt as developer context. Use to enforce coding standards, tool usage rules, and safety constraints.",
+          "description": "Developer instructions for Codex, passed as its `developer_instructions` config override. Use to enforce coding standards, tool usage rules, and safety constraints. A blank value is ignored. `codex.configOverrides.developer_instructions`, when set, wins.",
           "type": "string"
         },
         "model": {
@@ -384,20 +383,9 @@
         },
         {
           "$ref": "#/definitions/McpHttpServerConfig"
-        },
-        {
-          "additionalProperties": {},
-          "properties": {
-            "type": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "type"
-          ],
-          "type": "object"
         }
-      ]
+      ],
+      "description": "An MCP server entry. Codex takes `stdio` and (streamable) `http` servers; any other `type`, such as `sse`, is refused at startup."
     },
     "McpStdioServerConfig": {
       "additionalProperties": false,

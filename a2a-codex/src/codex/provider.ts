@@ -14,8 +14,8 @@
 
 import { createRequire } from "node:module";
 import { existsSync, statSync } from "node:fs";
-import { readFile as fsReadFile } from "node:fs/promises";
-import { join, resolve as resolvePath } from "node:path";
+import { mkdir, readFile as fsReadFile, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, resolve as resolvePath } from "node:path";
 import {
   RunObservability,
   SESSION_NOT_FOUND,
@@ -287,10 +287,8 @@ export class CodexProvider implements ProviderExecutor {
   // ─── Context build (HTTP routes) ──────────────────────────────────────────
 
   async getContextContent(): Promise<string | null> {
-    const codex = this.config.codex;
-    if (!codex.workingDirectory) return null;
-    const contextFile = codex.contextFile ?? "context.md";
-    const contextPath = join(codex.workingDirectory, contextFile);
+    const contextPath = this.contextPath();
+    if (!contextPath) return null;
     try {
       return await fsReadFile(contextPath, "utf-8");
     } catch {
@@ -317,7 +315,28 @@ export class CodexProvider implements ProviderExecutor {
     });
 
     const result = await thread.run(contextPrompt);
-    return result.finalResponse ?? "";
+    const response = result.finalResponse ?? "";
+    // Codex ran read-only, so it cannot write the file: the wrapper does, or `GET /context` would never have it.
+    if (!response.trim()) throw new Error("Codex returned no description; the context file was not written.");
+    const contextPath = this.contextPath();
+    if (!contextPath) throw new Error("codex.workingDirectory is required to write the context file.");
+    await mkdir(dirname(contextPath), { recursive: true });
+    await writeFile(contextPath, response.endsWith("\n") ? response : `${response}\n`, "utf-8");
+    log.info("Context file written", { path: contextPath, len: response.length });
+    return response;
+  }
+
+  /** The context file's path, or null without a workspace. `codex.contextFile` must stay inside the workspace. */
+  private contextPath(): string | null {
+    const codex = this.config.codex;
+    if (!codex.workingDirectory) return null;
+    const root = resolvePath(codex.workingDirectory);
+    const target = resolvePath(root, codex.contextFile ?? "context.md");
+    const rel = relative(root, target);
+    if (!rel || rel.startsWith("..") || isAbsolute(rel)) {
+      throw new Error(`codex.contextFile must name a file inside the workspace, got "${codex.contextFile}".`);
+    }
+    return target;
   }
 
   // ─── Helpers ──────────────────────────────────────────────────────────────
@@ -339,7 +358,8 @@ export class CodexProvider implements ProviderExecutor {
       throw new Error(`codex.workingDirectory is not a directory: "${resolved}".`);
     }
 
-    if (codex.approvalPolicy === "on-request") {
+    // Not in the config type (and so not in the JSON schema): a hand-written config can still carry it.
+    if ((codex.approvalPolicy as string | undefined) === "on-request") {
       throw new Error(
         'approvalPolicy "on-request" requires interactive human input, which is incompatible ' +
           'with headless A2A execution. Use "never" (default) for automated operation.',

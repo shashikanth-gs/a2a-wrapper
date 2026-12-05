@@ -222,7 +222,7 @@ All settings live in a single JSON config file. Priority order: **built-in defau
 Notes on the keys above, and keys not shown:
 
 - `codex.model`: unset, empty, `auto` and `default` all mean `auto` (the default). An unset `${CODEX_MODEL}` is treated as unset.
-- `codex.developerInstructions` is accepted but **not applied**: nothing passes it to Codex. Put instructions in `AGENTS.md` (see below).
+- `codex.developerInstructions` is passed to Codex as its `developer_instructions` config override (the Codex CLI in the pinned SDK has that key; the effect on a real model was not verified live). A blank value is ignored, and `codex.configOverrides.developer_instructions` wins when both are set. `AGENTS.md` (see below) remains the place for project instructions.
 - `timeouts.prompt` is accepted but not applied (see Known Limitations). `session.titlePrefix` is accepted and unused.
 - `session.idleTtl` has no default (the value above is only an example). `session.ttl` defaults to 1 hour, `session.cleanupInterval` to 5 minutes.
 - `codex.networkAccessEnabled` is Codex's `sandbox_workspace_write.network_access`, so it applies to the `workspace-write` sandbox. The wrapper logs a warning when it is `true`.
@@ -361,7 +361,7 @@ A2A sideband events are emitted through `AgentEventEmitter` for the Codex `Threa
 | `mcp_tool_call` → other servers | `tool_call_start` + `tool_call_end` | `toolKind: "mcp"`, with `server` and `tool` |
 | `todo_list` item | `decision` | Codex's internal planning list |
 | `web_search` item | `tool_call_start` | The query; only when `webSearchMode` is not `disabled` |
-| `turn.completed` | `agent_finished` | Its `usage` is Codex's own reading, a running total of the whole thread. The task then completes, and the completed status carries what the task spent as `x-usage` (and `urn:a2a-wrapper:usage:v1`) |
+| `turn.completed` | `agent_finished` | Its `usage` is Codex's own reading, a running total of the whole thread; `taskUsage` is what this task spent (the same figures as `x-usage`). The task then completes, and the completed status carries what the task spent as `x-usage` (and `urn:a2a-wrapper:usage:v1`) |
 | `turn.failed` | `agent_error` | Sanitized error message. The task **fails** with that message and a `code` (`auth`, `rate_limit`, `unavailable` or `backend`) |
 | `error` (event or item) | `agent_error` | Sanitized error message |
 
@@ -428,11 +428,11 @@ Call `CancelTask` (v1 JSON-RPC) or `tasks/cancel` (v0.3 JSON-RPC) to cancel an i
 | Endpoint | Method | Description |
 |---|---|---|
 | `/context` | `GET` | Read the pre-built `context.md` from the workspace |
-| `/context/build` | `POST` | Run a read-only Codex thread that explores and describes the repository, and return its answer |
+| `/context/build` | `POST` | Run a read-only Codex thread that explores and describes the repository, write its answer to the context file, and return it |
 
 POST body (optional): `{ "prompt": "Describe the API layer in detail." }`
 
-`GET /context` returns the file `codex.contextFile` (default `context.md`) from the workspace as Markdown, or `404` when it does not exist. `POST /context/build` answers `{ status, message, response, context }`: `response` is the description Codex wrote and `context` the current content of the file (or `null`). The build does **not** write the file (the thread is read-only and the wrapper does not save the answer); save `response` yourself if you want `GET /context` to serve it. The build thread uses Codex's own default model, not `codex.model`.
+`GET /context` returns the file `codex.contextFile` (default `context.md`) from the workspace as Markdown, or `404` when it does not exist. `POST /context/build` answers `{ status, message, response, context }`: `response` is the description Codex wrote and `context` the current content of the file (or `null`). The Codex thread is read-only, so the wrapper writes the answer to the file itself (overwriting an earlier one); `GET /context` then serves it. If Codex returns no text the call fails with `500` and nothing is written. `codex.contextFile` must name a file inside the workspace. The build thread uses Codex's own default model, not `codex.model`.
 
 ## CLI Reference
 
@@ -604,11 +604,9 @@ kill $SERVER_PID
 - **One thread per A2A context.** Each A2A `contextId` maps to exactly one Codex thread (resumed by id, also after a restart when the run store is durable). Turns within a context are serialized by core's lane. Concurrent turns on the same context are queued, not parallelized.
 - **No steering, no approvals.** The exec SDK cannot talk to a running turn and cannot ask a person: `steer` is answered by core with an honest `queued` (`steer-unsupported`) and `interrupt` aborts the turn; there is no `interactions` section and no `input-required`. Both would need Codex's experimental app-server protocol, which this wrapper does not use.
 - **`timeouts.prompt` is not applied** (it never was for Codex): a turn runs until Codex ends it or the task is canceled.
-- **`codex.developerInstructions` is not applied** (it never was): use `AGENTS.md`.
 - **Text only.** Only the text parts of a message are sent to Codex; file and data parts are ignored. The answer is one text artifact; there is no structured (JSON schema) output.
 - **No cost in usage.** `x-usage` has token counts only.
 - **No authentication** on the HTTP endpoints, and the task and run stores are in memory unless you embed the wrapper and pass your own.
-- **`/context/build` does not write `context.md`**; it only returns the description.
 - In `streamArtifactChunks` mode the stored task holds the response text twice (the chunks, then the last-chunk marker with the full text, both appended). This is the behaviour of earlier releases and is kept.
 - **Docker: shell sandboxing requires elevated privileges.** Codex wraps every shell command in `bwrap` (Bubblewrap), which creates Linux user namespaces. Standard Docker containers block unprivileged namespace creation, so shell tool calls fail inside a container unless you run with `--privileged` or `--security-opt=seccomp:unconfined`. For local development, running with `server.sh` directly (no Docker) is recommended.
 - **ChatGPT subscription: OAuth tokens expire.** When using ChatGPT Plus/Pro authentication (via `codex login`), the tokens in `~/.codex/auth.json` are short-lived. When they expire the agent returns auth errors; re-run `codex login` on the host to refresh. For long-running or unattended deployments, `OPENAI_API_KEY` is more reliable.

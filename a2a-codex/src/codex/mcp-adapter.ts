@@ -30,14 +30,16 @@ export function validateMcpServers(mcp: Record<string, McpServerConfig>): void {
         `Rename your MCP server entry to a different key.`,
       );
     }
-    if (!SUPPORTED_TYPES.has(server.type)) {
+    // The config type only has stdio and http; a hand-written config can carry anything.
+    const type = (server as { type?: unknown }).type as string;
+    if (!SUPPORTED_TYPES.has(type)) {
       const hint =
-        server.type === "sse"
+        type === "sse"
           ? "Legacy SSE-only transport is not supported by the Codex SDK. " +
             "Use a Streamable HTTP (type: \"http\") server instead."
-          : `Unknown transport type "${server.type}". Supported: stdio, http.`;
+          : `Unknown transport type "${type}". Supported: stdio, http.`;
       throw new Error(
-        `MCP server "${key}" uses unsupported transport type "${server.type}". ${hint}`,
+        `MCP server "${key}" uses unsupported transport type "${type}". ${hint}`,
       );
     }
   }
@@ -94,7 +96,7 @@ export function buildMcpConfig(
   const result: Record<string, unknown> = {};
 
   for (const [key, server] of Object.entries(mcp)) {
-    const srv = server as Record<string, unknown>;
+    const srv = server as unknown as Record<string, unknown>;
     if (srv.enabled === false) continue;
 
     if (server.type === "stdio") {

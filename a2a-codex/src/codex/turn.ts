@@ -211,6 +211,7 @@ export class CodexTurn {
           const reading = codexUsageReading(event.usage as Record<string, unknown>, threadId ?? "thread", !this.opts.resumeRef, this.cfg.codex.model);
           const call = codexUsageCall(await run.reportUsage(reading), this.cfg.codex.model);
           obs.recordCall(call);
+          mapper.setTaskUsage(obs.usageIfAny());
           // Optional: otel.annotateUsageCalls adds a span event per call (noisy; off by default).
           applyUsageCallToActiveSpan(call);
         }
