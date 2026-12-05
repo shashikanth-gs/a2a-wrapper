@@ -661,7 +661,7 @@ Copy a directory to create your own agent: `cp -r agents/example agents/my-agent
 
 MCP configuration is baked at SDK construction time — all servers must be declared in `config.json` before the agent starts. Only `stdio` and Streamable `http` transports are supported (SSE-only servers are rejected at startup).
 
-With the default `permissionMode` and nobody to ask, an MCP tool call is denied unless it is allowed. `claude.allowedTools` allows it: `mcp__<server>` covers every tool of that server, `mcp__<server>__<tool>` one tool.
+With the default `permissionMode` and nobody to ask, an MCP tool call is denied unless it is allowed. `claude.allowedTools` allows it: `mcp__<server>` covers every tool of that server, `mcp__<server>__<tool>` one tool. The example below allows every tool of each server, writes included; for read-only use, list the individual read tools instead.
 
 ```json
 {

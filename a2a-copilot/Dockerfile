@@ -54,7 +54,7 @@ RUN npm run build -w a2a-copilot
 
 # COPY does not follow the workspace symlink across stages: replace it with the
 # real directory (including the compiled dist/).
-RUN rm -rf node_modules/@a2a-wrapper/core &&     cp -r packages/core node_modules/@a2a-wrapper/core
+RUN rm -rf node_modules/@a2a-wrapper/core && cp -r packages/core node_modules/@a2a-wrapper/core
 
 # ---------------------------------------------------------------------------
 # Stage 2 — Runtime: minimal production image
@@ -62,7 +62,8 @@ RUN rm -rf node_modules/@a2a-wrapper/core &&     cp -r packages/core node_module
 FROM node:20-slim
 
 # The bundled Copilot runtime needs system CA certificates for TLS.
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \n    && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 
 LABEL org.opencontainers.image.title="A2A GitHub Copilot Wrapper" \
       org.opencontainers.image.description="A2A protocol wrapper for the GitHub Copilot SDK" \
