@@ -438,7 +438,7 @@ Settings that the example above does not show. All are optional.
 | `session.titlePrefix` | `A2A Session` | Accepted for compatibility; not used by this wrapper |
 | `features.streamArtifactChunks` | `false` | Same as `--stream-artifacts` |
 | `features.trackUsage` | `false` | See [LLM Usage and Cost Telemetry](#llm-usage-and-cost-telemetry) |
-| `timeouts.prompt` | `600000` | Time limit of one turn, in ms. A turn that reaches it is **not failed**: the task completes with the text received so far plus a truncation note, or with a message that no response was produced. The clock is paused while a permission or question waits for an answer |
+| `timeouts.prompt` | `600000` | Time limit of one turn, in ms. A turn that reaches it is stopped (the Copilot turn is aborted) and the task **fails** with code `timeout`; text received so far is not returned as an answer. Before 2.0.0 such a task completed with the partial text. The clock is paused while a permission or question waits for an answer |
 | `timeouts.steerAck` | `5000` | See [Steering a running task](#steering-a-running-task) |
 | `customAgents` | `[]` | Custom agents handed to the Copilot session: `{ name, displayName?, description?, prompt? }` |
 | `events.enabled` / `events.transport` / `events.httpTimeout` | `true` / `a2a` / `10000` | See [Event Transport](#event-transport-observability) |
@@ -1195,7 +1195,6 @@ If you see `ERR_MODULE_NOT_FOUND` referencing `vscode-jsonrpc/node`, run `npm in
 - Text in, text out: file and data parts of a message are not passed to Copilot, and there is no structured-output option.
 - No built-in persistent store: from the CLI, conversations and tasks are forgotten on restart (see [What survives a restart](#what-survives-a-restart)).
 - By default every permission request is approved (see [Permissions and questions](#permissions-and-questions-interactions)). Give the agent a workspace it may change.
-- `timeouts.prompt` ends a turn as `completed` with partial text, not as `failed`.
 - `cost` is whatever Copilot reports per call; it is never computed from token prices.
 - The Docker image is untested (see [Docker](#docker)).
 

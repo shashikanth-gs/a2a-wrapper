@@ -24,6 +24,8 @@
 
 import {
   corePartsText,
+  PromptTimeoutError,
+  promptTimeoutFailure,
   RunObservability,
   annotateSessionOnTaskSpan,
   createResponseStream,
@@ -128,6 +130,8 @@ export class CopilotTurn {
   private stopReason: AbortReason | undefined;
   private ended = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** Set (to the limit, in ms) when our own prompt timer fired. */
+  private promptTimedOut: number | undefined;
   private pendingFinishes: Promise<void>[] = [];
   /** Steers waiting for the `user.message` that says how Copilot delivered them. */
   private readonly echoWaiters = new Map<string, (delivery: string | undefined) => void>();
@@ -335,6 +339,7 @@ export class CopilotTurn {
       await this.finishStopped();
       return;
     }
+    if (this.promptTimedOut !== undefined) throw new PromptTimeoutError(this.promptTimedOut);
     await this.finishAll();
   }
 
@@ -344,7 +349,7 @@ export class CopilotTurn {
     const timeoutMs = this.cfg.timeouts.prompt ?? 600_000;
     let promptTimer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_, rej) => {
-      promptTimer = setTimeout(() => rej(new Error(`Prompt timeout after ${timeoutMs}ms`)), timeoutMs);
+      promptTimer = setTimeout(() => rej(new PromptTimeoutError(timeoutMs)), timeoutMs);
     });
     try {
       const sent = this.session.sendAndWait({ prompt }, timeoutMs);
@@ -354,8 +359,9 @@ export class CopilotTurn {
     } catch (e) {
       // An abort() makes sendAndWait reject; that is the cancel, not a failure.
       if (this.stopReason === undefined) {
-        if (!(e as Error).message.includes("timeout")) throw e;
-        log.warn("Prompt timed out", { taskId: this.request.taskId, timeoutMs });
+        // `sendAndWait` was given the same limit, so its own timeout error is the prompt timeout too.
+        if (e instanceof PromptTimeoutError || (e as Error).message.toLowerCase().includes("timeout")) throw new PromptTimeoutError(timeoutMs);
+        throw e;
       }
     } finally {
       clearTimeout(promptTimer);
@@ -471,6 +477,10 @@ export class CopilotTurn {
       await this.seg.obs.error(this.stopReason === "interrupt" ? "Turn interrupted" : "Task canceled").catch(() => {});
       return;
     }
+    if (error instanceof PromptTimeoutError) {
+      await this.failTimedOut(error.timeoutMs);
+      return;
+    }
     const { message, code } = describeFailure(error, this.cfg.copilot.cliUrl);
     log.error("Execution failed", { taskId: this.request.taskId, error: (error as Error)?.message ?? String(error) });
     // Tokens spent before the failure still count toward accounting.
@@ -478,13 +488,41 @@ export class CopilotTurn {
     this.seg.view.fail({ message, code });
   }
 
+  /**
+   * `timeouts.prompt` elapsed: stop the Copilot turn, then fail the task (code `timeout`). The session stays usable for the next
+   * message on the context. A failing abort is logged and does not change the outcome.
+   */
+  private async failTimedOut(timeoutMs: number): Promise<void> {
+    const failure = promptTimeoutFailure(timeoutMs);
+    log.error("Prompt timed out", { taskId: this.request.taskId, sessionId: this.sessionId, timeoutMs, hadContent: !!this.seg.text });
+    try {
+      await this.session.abort();
+      await this.session.rpc?.queue?.clear?.();
+    } catch (e) {
+      log.warn("Aborting the timed-out turn failed", { taskId: this.request.taskId, error: (e as Error).message });
+    }
+    // A steered message Copilot still held will not run: the task is over.
+    for (const handle of [...this.held]) {
+      this.held.delete(handle);
+      try {
+        this.seg.view.settleSteer(handle, "dropped");
+      } catch {
+        /* the run is gone */
+      }
+    }
+    await Promise.all(this.pendingFinishes).catch(() => {});
+    // Tokens spent before the timeout still count toward accounting.
+    await this.seg.obs.error(failure.message).catch(() => {});
+    this.seg.view.fail(failure);
+  }
+
   private startTimer(): void {
     this.clearTimer();
     const timeoutMs = this.cfg.timeouts.prompt ?? 600_000;
     this.timer = setTimeout(() => {
-      log.warn("Prompt timeout — resolving with partial content", { taskId: this.request.taskId, timeoutMs, hasContent: !!this.seg.text });
-      this.seg.timedOut = true;
-      this.done.resolve(); // resolve gracefully: return partial content
+      log.warn("Prompt timeout", { taskId: this.request.taskId, timeoutMs, hasContent: !!this.seg.text });
+      this.promptTimedOut = timeoutMs;
+      this.done.resolve(); // wake the turn; it fails the task
     }, timeoutMs);
   }
 

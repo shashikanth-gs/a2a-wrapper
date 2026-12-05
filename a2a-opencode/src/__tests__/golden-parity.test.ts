@@ -14,6 +14,8 @@
  *     metadata on the status at all.
  *  3. A failed status also carries `code` metadata (`backend`, `unavailable`).
  *  4. The measured duration of a tool call in its trace (`durationMs`) is wall-clock time: compared as a number, not as a value.
+ *  5. A prompt timeout fails the task (code `timeout`) and stops the session. The old executor completed it with the partial
+ *     text. The two `prompt-timeout-*` scenarios are therefore not compared here; `prompt-timeout.test.ts` asserts them.
  */
 
 import { readFileSync } from "node:fs";
@@ -82,7 +84,7 @@ function receivedStream(events: any[], lifecycle: boolean): any[] {
 
 for (const kind of ["v1", "v2"] as const) {
   describe(`provider output equals the executor it replaced (golden, ${kind} server)`, () => {
-    for (const s of SCENARIOS) {
+    for (const s of SCENARIOS.filter((x) => !x.name.startsWith("prompt-timeout-"))) { // difference 5
       it(`${s.name}: streamed events`, async () => {
         const { server, backend } = serve(s, kind);
         const got = await server.stream({ text: "hello", contextId: "ctx-g" });

@@ -414,7 +414,7 @@ Every key is optional at runtime (the JSON schema requires `agentCard`). Default
 | `features.autoApprovePermissions` / `.autoAnswerQuestions` | `true` / `true` | See [Permissions and questions](#permissions-and-questions-interactions) |
 | `features.streamArtifactChunks` | `false` | `true` streams the answer as artifact chunks |
 | `features.enablePollingFallback` | `true` | Poll the session when the event stream is lost for good |
-| `timeouts.prompt` | `600000` (10 min) | Longest wait for one turn. When it runs out the task **completes** with the text received so far; it does not fail, and the OpenCode session is not stopped |
+| `timeouts.prompt` | `600000` (10 min) | Longest wait for one turn. When it runs out the session's work is stopped on the OpenCode server and the task **fails** with code `timeout`; text received so far is not returned as an answer. Before 2.0.0 such a task completed with the partial text and the session kept running |
 | `timeouts.pollingInterval` | `2000` | Interval of the polling fallback |
 | `timeouts.healthCheck` | `30000` | Interval of the OpenCode health check; `0` disables it |
 | `timeouts.steerAck` | `5000` | See [Steering a running task](#steering-a-running-task) |

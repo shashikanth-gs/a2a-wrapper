@@ -36,6 +36,7 @@ import {
   usageDelta,
   usageToMetadata,
   SESSION_NOT_FOUND,
+  promptTimeoutFailure,
   type AbortOutcome,
   type AbortReason,
   type CoreMessage,
@@ -536,7 +537,7 @@ export class ClaudeTurn {
   }
 
   private failTimeout(): void {
-    const msg = `Prompt timed out after ${this.promptTimeout}ms.`;
+    const msg = promptTimeoutFailure(this.promptTimeout).message;
     log.error("Task execution timed out", { taskId: this.request.taskId });
     this.failTurn(msg, "timeout");
   }

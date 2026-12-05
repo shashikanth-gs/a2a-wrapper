@@ -1025,7 +1025,7 @@
           "type": "number"
         },
         "prompt": {
-          "description": "Timeout for a single prompt in ms (default: 300_000 = 5 min)",
+          "description": "Time limit of one turn in ms (default: 600_000 = 10 min). When it elapses the session's work is stopped and the task fails with code `timeout`.",
           "type": "number"
         },
         "steerAck": {

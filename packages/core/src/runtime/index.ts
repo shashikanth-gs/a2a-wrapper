@@ -32,6 +32,7 @@ export {
   type AutoAnswerRule,
   type InteractionPolicy,
 } from "./interaction-policy.js";
+export { PromptTimeoutError, promptTimeoutFailure } from "./prompt-timeout.js";
 export { InMemoryRunStore, type RunStore } from "./run-store.js";
 export { InMemoryTaskStore, type TaskStore, type TaskRecord, type TaskKey, type TaskQuery, type TaskPage } from "./task-store.js";
 export {

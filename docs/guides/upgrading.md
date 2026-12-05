@@ -72,6 +72,7 @@ Config files, CLI flags and environment variables of the previous versions keep 
 | **a2a-opencode:** permission requests of sessions that do not belong to the task are no longer auto-answered | Nothing, unless you relied on it |
 | **a2a-antigravity:** `canceled` is reported once (it was twice); a turn the backend cancels by itself fails the task | Nothing |
 | **a2a-copilot:** `tasks/cancel` now stops the Copilot turn | Nothing |
+| **a2a-copilot, a2a-opencode:** a turn that reaches `timeouts.prompt` fails the task with code `timeout` and stops the backend turn. Before, the task completed with the text received so far | Handle `failed`; raise `timeouts.prompt` if your turns are long |
 | A v1.0 JSON-RPC client is selected by `A2A-Version: 1.0`; `0.3`, `0.3.0` and no header get v0.3 | Send the header from v1.0 clients |
 
 A note on the Claude cost change, because it is easy to misread: a2a-claude 0.4.1 published no `x-usage` on the task at all, only the usage in the `agent_finished` sideband event. So for someone upgrading from 0.4.x, per-turn cost in `x-usage` is new, not changed. The running-total behaviour existed only in canary builds of 1.0.0.

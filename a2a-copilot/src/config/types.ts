@@ -235,7 +235,7 @@ export interface FeatureFlags {
 
 /** Timeout settings. */
 export interface TimeoutConfig {
-  /** Timeout for a single prompt in ms (default: 600_000 = 10 min) */
+  /** Time limit of one turn in ms (default: 600_000 = 10 min). When it elapses the backend turn is aborted and the task fails with code `timeout`. */
   prompt?: number;
   /**
    * How long a `steer` waits for Copilot to report how it delivered the message, in ms (default: 5_000). The report

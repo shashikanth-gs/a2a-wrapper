@@ -607,7 +607,7 @@ export class OpenCodeProvider implements ProviderExecutor {
     await client.sessionPromptAsync(session.id, promptBody, dir);
 
     // Wait for completion
-    const timeoutMs = this.config.timeouts.prompt ?? 300_000;
+    const timeoutMs = this.config.timeouts.prompt ?? 600_000;
     if (streamingFailed && this.config.features.enablePollingFallback) {
       const start = Date.now();
       while (Date.now() - start < timeoutMs) {

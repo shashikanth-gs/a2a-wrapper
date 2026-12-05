@@ -25,6 +25,8 @@
 
 import {
   corePartsText,
+  PromptTimeoutError,
+  promptTimeoutFailure,
   RunObservability,
   annotateSessionOnTaskSpan,
   createResponseStream,
@@ -285,6 +287,7 @@ export class OpenCodeTurn {
         await this.finishStopped();
         return;
       }
+      if (this.seg.timedOut) throw new PromptTimeoutError(this.promptTimeoutMs());
       if (outcome === "lost" && this.cfg.features.enablePollingFallback) {
         log.warn("Event stream lost — falling back to polling", { sessionId: this.sessionId });
         this.seg.text = await this.pollForCompletion();
@@ -518,6 +521,10 @@ export class OpenCodeTurn {
       await this.seg.obs.error(this.stopReason === "interrupt" ? "Turn interrupted" : "Task canceled").catch(() => {});
       return;
     }
+    if (error instanceof PromptTimeoutError) {
+      await this.failTimedOut(error.timeoutMs);
+      return;
+    }
     const { message, code } = describeFailure(error, this.cfg.opencode.baseUrl);
     log.error("Execution failed", { taskId: this.request.taskId, error: (error as Error)?.message ?? String(error) });
     // Tokens spent before the failure still count toward accounting.
@@ -525,14 +532,41 @@ export class OpenCodeTurn {
     this.seg.view.fail({ message, code });
   }
 
+  /** `timeouts.prompt`, in ms. The fallback equals the configured default (`DEFAULTS.timeouts.prompt`). */
+  private promptTimeoutMs(): number {
+    return this.cfg.timeouts.prompt ?? 600_000;
+  }
+
+  /**
+   * `timeouts.prompt` elapsed: stop the session's work on the server, then fail the task (code `timeout`). The session stays
+   * usable for the next message on the context. A failing abort is logged and does not change the outcome.
+   */
+  private async failTimedOut(timeoutMs: number): Promise<void> {
+    const failure = promptTimeoutFailure(timeoutMs);
+    log.error("Prompt timed out", { taskId: this.request.taskId, sessionId: this.sessionId, timeoutMs, hadContent: !!this.seg.text });
+    if (this.promptSent) {
+      try {
+        await this.backend.sessionAbort(this.sessionId, this.directory);
+      } catch (e) {
+        log.warn("Aborting the timed-out session failed", { taskId: this.request.taskId, error: (e as Error).message });
+      }
+    }
+    // A steered message the server still held will not run: the task is over.
+    await this.releaseHeld("drop").catch(() => {});
+    await Promise.all(this.pendingFinishes).catch(() => {});
+    // Tokens spent before the timeout still count toward accounting.
+    await this.seg.obs.error(failure.message).catch(() => {});
+    this.seg.view.fail(failure);
+  }
+
   private startTimer(): void {
     this.clearTimer();
     if (this.pausedAsks > 0) return;
-    const timeoutMs = this.cfg.timeouts.prompt ?? 300_000;
+    const timeoutMs = this.promptTimeoutMs();
     this.timer = setTimeout(() => {
-      log.warn("Prompt timeout — resolving with partial content", { taskId: this.request.taskId, timeoutMs, hasContent: !!this.seg.text });
+      log.warn("Prompt timeout", { taskId: this.request.taskId, timeoutMs, hasContent: !!this.seg.text });
       this.seg.timedOut = true;
-      this.done.resolve(); // resolve gracefully: return partial content
+      this.done.resolve(); // wake the turn; it fails the task
     }, timeoutMs);
   }
 
@@ -550,7 +584,7 @@ export class OpenCodeTurn {
     const start = Date.now();
     const lastTool = new Map<string, string>();
     const view = this.seg.view;
-    const timeout = this.cfg.timeouts.prompt ?? 300_000;
+    const timeout = this.promptTimeoutMs();
 
     while (Date.now() - start < timeout && this.stopReason === undefined) {
       await sleep(this.cfg.timeouts.pollingInterval ?? 2_000);
@@ -589,7 +623,10 @@ export class OpenCodeTurn {
       }
     }
 
-    log.warn("Polling timed out", { sessionId });
+    if (this.stopReason === undefined) {
+      log.warn("Polling timed out", { sessionId });
+      throw new PromptTimeoutError(timeout);
+    }
     try {
       return extractResponseText(await this.backend.sessionMessages(sessionId, dir));
     } catch { return ""; }
