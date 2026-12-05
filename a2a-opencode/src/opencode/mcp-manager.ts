@@ -11,7 +11,6 @@ import type { OpenCodeBackend } from "./backend.js";
 import { sleep } from "../utils/deferred.js";
 import { logger } from "../utils/logger.js";
 
-const log = logger.child("mcp-manager");
 
 /** Result of registering a single MCP server. */
 export interface McpRegistrationResult {
@@ -27,6 +26,69 @@ export interface McpManagerOptions {
   /** Initial delay between retries in ms (default: 1000) */
   retryDelay?: number;
 }
+
+/**
+ * Secret values of the MCP servers being registered (environment and header values, command arguments, OAuth secrets,
+ * URL credentials and query values). The OpenCode server can echo any of them in a status or an error, so everything this
+ * module and the client log about MCP goes through {@link redactText} with them.
+ */
+const knownSecrets = new Set<string>();
+
+export function rememberSecrets(config: McpServerConfig): void {
+  if (!config || typeof config !== "object") return;
+  const add = (v: unknown): void => {
+    if (typeof v === "string" && v.length >= 4) knownSecrets.add(v);
+  };
+  if (config.type === "remote") {
+    for (const v of Object.values(config.headers ?? {})) add(v);
+    if (config.oauth && typeof config.oauth === "object") for (const v of Object.values(config.oauth)) add(v);
+    try {
+      const u = new URL(config.url);
+      add(decodeURIComponent(u.username));
+      add(decodeURIComponent(u.password));
+      for (const v of u.searchParams.values()) add(v);
+    } catch {
+      /* not a URL: nothing to take from it */
+    }
+  } else {
+    for (const v of Object.values(config.environment ?? {})) add(v);
+    for (const v of Array.isArray(config.command) ? config.command.slice(1) : []) if (!String(v).startsWith("-")) add(v);
+  }
+}
+
+/**
+ * Text that is safe to log: URL credentials and query strings, `Bearer` / `Basic` tokens and every known secret value of
+ * the registered MCP servers are replaced. What stays is what is useful (host, path, status codes, the message).
+ */
+export function redactText(text: string): string {
+  let out = text;
+  // longest first, so a secret that contains another is replaced whole
+  for (const secret of [...knownSecrets].sort((a, b) => b.length - a.length)) out = out.split(secret).join("<redacted>");
+  return out
+    .replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s\/"'@\\]+@/gi, "$1")
+    .replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s"'?#\\]+)\?[^\s"'\\]*/gi, "$1?<redacted>")
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+\/=-]+/g, "$1 <redacted>");
+}
+
+/** A log data object with every string in it passed through {@link redactText}. */
+export function redactData<T>(data: T): T {
+  if (data === undefined || data === null) return data;
+  try {
+    return JSON.parse(redactText(JSON.stringify(data))) as T;
+  } catch {
+    return { redacted: "unloggable value" } as unknown as T;
+  }
+}
+
+type LogData = Record<string, unknown> | undefined;
+const rawLog = logger.child("mcp-manager");
+/** This module's logger: every message and data object is redacted on the way out. */
+const log = {
+  debug: (m: string, d?: LogData): void => rawLog.debug(redactText(m), redactData(d)),
+  info: (m: string, d?: LogData): void => rawLog.info(redactText(m), redactData(d)),
+  warn: (m: string, d?: LogData): void => rawLog.warn(redactText(m), redactData(d)),
+  error: (m: string, d?: LogData): void => rawLog.error(redactText(m), redactData(d)),
+};
 
 const DEFAULT_MAX_RETRIES = 5;
 const DEFAULT_RETRY_DELAY = 1_000;
@@ -59,6 +121,7 @@ export async function registerMcpServers(
 
   // Log what each server is, never the values it carries: `${VAR}` references were substituted before this point, so the
   // config holds real tokens (environment, headers, command arguments, URL credentials).
+  for (const [, config] of entries) rememberSecrets(config);
   for (const [name, config] of entries) {
     log.info(`MCP server '${name}' config`, describeMcpServer(config));
   }

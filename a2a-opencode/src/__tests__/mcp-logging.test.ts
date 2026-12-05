@@ -68,3 +68,69 @@ describe("MCP registration logging", () => {
     for (const secret of SECRETS) expect(out).not.toContain(secret);
   });
 });
+
+describe("what the OpenCode server answers is not logged raw", () => {
+  const ECHO =
+    "connect to https://user:userinfo-SECRET-5@mcp.example.com/sse?key=query-SECRET-4 failed: 401 for Bearer hdr-SECRET-2 (env sk-env-SECRET-1, arg-SECRET-3)";
+  const servers = {
+    files: { type: "local", command: ["npx", "-y", "some-mcp", "--token", "arg-SECRET-3"], environment: { API_KEY: "sk-env-SECRET-1" } },
+    search: {
+      type: "remote",
+      url: "https://user:userinfo-SECRET-5@mcp.example.com/sse?key=query-SECRET-4",
+      headers: { Authorization: "Bearer hdr-SECRET-2" },
+    },
+  };
+
+  function capture(): string[] {
+    const lines: string[] = [];
+    for (const m of ["log", "warn", "error"] as const) {
+      vi.spyOn(console, m).mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(" ")); });
+    }
+    return lines;
+  }
+
+  it("a status or an error that echoes the URL, a header or an environment value is redacted (manager)", async () => {
+    const lines = capture();
+    const echoing = { files: { status: "failed", error: ECHO }, search: { status: "failed", error: ECHO, url: servers.search.url } };
+    const client = {
+      mcpStatus: vi.fn(async () => echoing),
+      mcpAdd: vi.fn(async () => ({ files: { status: "pending", error: ECHO }, search: { status: "pending", error: ECHO } })),
+      mcpConnect: vi.fn(async () => { throw new Error(ECHO); }),
+    };
+    const results = await registerMcpServers(client as never, servers as never, undefined, { maxRetries: 1, retryDelay: 1 });
+    expect(results.map((r) => r.status)).toEqual(["failed", "failed"]);
+    const out = lines.join(" | ");
+    for (const secret of SECRETS) expect(out).not.toContain(secret);
+    expect(out).toContain("mcp.example.com");
+    expect(out).toContain("401");
+  });
+
+  it("a thrown mcpAdd error is redacted, stack included (manager)", async () => {
+    const lines = capture();
+    const client = {
+      mcpStatus: vi.fn(async () => ({})),
+      mcpAdd: vi.fn(async () => { throw new Error(ECHO); }),
+      mcpConnect: vi.fn(async () => true),
+    };
+    await registerMcpServers(client as never, servers as never, undefined, { maxRetries: 1, retryDelay: 1 });
+    const out = lines.join(" | ");
+    for (const secret of SECRETS) expect(out).not.toContain(secret);
+  });
+
+  it("the 1.x client redacts the mcp.add, mcp.connect and mcp.status responses it logs", async () => {
+    const lines = capture();
+    const client = new OpenCodeClientWrapper({ baseUrl: "http://127.0.0.1:1", healthCheckInterval: 0 } as never);
+    const answer = { data: { search: { status: "failed", error: ECHO } }, error: { message: ECHO }, response: { status: 200 } };
+    (client as unknown as { sdk: unknown }).sdk = {
+      mcp: { add: vi.fn(async () => answer), connect: vi.fn(async () => answer), status: vi.fn(async () => answer) },
+    };
+    await client.mcpAdd("files", servers.files).catch(() => {});
+    await client.mcpAdd("search", servers.search).catch(() => {});
+    await client.mcpConnect("search").catch(() => {});
+    await client.mcpStatus().catch(() => {});
+    const out = lines.join(" | ");
+    expect(out).toContain("mcp.add response");
+    expect(out).toContain("mcp.connect response");
+    for (const secret of SECRETS) expect(out).not.toContain(secret);
+  });
+});

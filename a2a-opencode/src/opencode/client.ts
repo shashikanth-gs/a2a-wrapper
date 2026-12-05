@@ -20,6 +20,7 @@ import type {
 import { OpenCodeApiError } from "./backend.js";
 import type { OpenCodeBackend, EventStreamHandle, SessionCreateOptions } from "./backend.js";
 import { logger } from "../utils/logger.js";
+import { redactData, rememberSecrets } from "./mcp-manager.js";
 
 export { OpenCodeApiError };
 export type { EventStreamHandle };
@@ -85,7 +86,7 @@ export class OpenCodeClientWrapper implements OpenCodeBackend {
   private unwrap<T>(result: { data?: T; error?: unknown; response: Response }, label: string): T {
     if (result.error !== undefined && result.error !== null) {
       const status = result.response?.status ?? 0;
-      log.error(`${label} failed`, { status, error: result.error });
+      log.error(`${label} failed`, redactData({ status, error: result.error }));
       throw new OpenCodeApiError(`${label}: HTTP ${status}`, status, result.error);
     }
     return result.data as T;
@@ -275,16 +276,18 @@ export class OpenCodeClientWrapper implements OpenCodeBackend {
     log.debug("mcp.status request", { directory: dir });
     const r = await this.sdk.mcp.status({ directory: dir });
     const data = this.unwrap(r, "mcp.status");
-    log.debug("mcp.status response", { data: JSON.stringify(data) });
+    log.debug("mcp.status response", redactData({ data: JSON.stringify(data) }));
     return data;
   }
 
   async mcpAdd(name: string, config: Record<string, unknown>, directory?: string) {
     const dir = this.dir(directory);
     // The config carries substituted secrets (environment, headers): log only what kind of server it is.
+    rememberSecrets(config as never);
     log.info("mcp.add request", { name, directory: dir, type: config.type });
     const r = await this.sdk.mcp.add({ directory: dir, name, config: config as any });
-    log.info("mcp.add response", { name, status: r.response?.status, data: JSON.stringify(r.data), error: r.error ? JSON.stringify(r.error) : undefined });
+    // What the server answers can echo the config (a URL with its token, a header): never logged raw.
+    log.info("mcp.add response", redactData({ name, status: r.response?.status, data: JSON.stringify(r.data), error: r.error ? JSON.stringify(r.error) : undefined }));
     return this.unwrap(r, "mcp.add");
   }
 
@@ -292,7 +295,7 @@ export class OpenCodeClientWrapper implements OpenCodeBackend {
     const dir = this.dir(directory);
     log.info("mcp.connect request", { name, directory: dir });
     const r = await this.sdk.mcp.connect({ name, directory: dir });
-    log.info("mcp.connect response", { name, status: r.response?.status, data: JSON.stringify(r.data), error: r.error ? JSON.stringify(r.error) : undefined });
+    log.info("mcp.connect response", redactData({ name, status: r.response?.status, data: JSON.stringify(r.data), error: r.error ? JSON.stringify(r.error) : undefined }));
     return this.unwrap(r, "mcp.connect");
   }
 

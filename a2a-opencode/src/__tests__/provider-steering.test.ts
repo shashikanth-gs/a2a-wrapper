@@ -249,3 +249,24 @@ describe("a delivery announced before the prompt call returns", () => {
     await live.done;
   });
 });
+
+describe("a steer whose turn ends while it waits for the server's delivery signal", () => {
+  it("is refused and taken out of the inbox, not left queued on a finished turn; the task ends", async () => {
+    const h = boot({ steerAck: 1500 });
+    const { live, taskId } = await startRunning(h);
+
+    const started = Date.now();
+    const delivered = steerWith(h, taskId, "steer", "too late");
+    await until(() => h.backend.prompts.length === 2);
+    finish(h.backend, "DONE");
+    const result = await delivered;
+    // answered when the turn ended, not after the whole ack window
+    expect(Date.now() - started).toBeLessThan(1200);
+    expect(result).toMatchObject({ state: "rejected" });
+
+    const outcome = await Promise.race([live.done.then(() => "done"), sleep(3000).then(() => "hung")]);
+    expect(outcome).toBe("done");
+    expect(summarizeTask(await h.server.getTask(taskId)).state).toBe("completed");
+    expect(responses(await h.server.getTask(taskId))).toEqual(["DONE"]);
+  });
+});

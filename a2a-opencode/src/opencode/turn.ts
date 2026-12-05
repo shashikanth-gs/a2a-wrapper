@@ -163,6 +163,8 @@ export class OpenCodeTurn {
   /** Inbox ids the server delivered. */
   private readonly delivered = new Set<string>();
   private readonly deliveryWaiters = new Map<string, () => void>();
+  /** Wakes the steers that wait for a delivery signal when the turn ends. */
+  private readonly steerEndWaiters = new Set<() => void>();
   /** Handles answered `queued` and not yet settled. */
   private readonly held = new Map<string, { message: CoreMessage }>();
   private heldDelivered: ((handle: string) => void) | undefined;
@@ -237,6 +239,9 @@ export class OpenCodeTurn {
     } finally {
       this.ended = true;
       this.clearTimer();
+      // A steer still waiting for the server's delivery signal: the turn is over, wake it (it refuses the message).
+      for (const wake of [...this.steerEndWaiters]) wake();
+      this.steerEndWaiters.clear();
       for (const ac of this.pendingAsks.values()) ac.abort();
       this.pendingAsks.clear();
       this.stream?.disconnect();
@@ -810,13 +815,27 @@ export class OpenCodeTurn {
     }
     if (this.delivered.has(handle)) return { state: "inserted" };
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let onEnd: (() => void) | undefined;
     const delivered = await new Promise<boolean>((resolve) => {
       this.deliveryWaiters.set(handle, () => resolve(true));
+      onEnd = () => resolve(false);
+      this.steerEndWaiters.add(onEnd);
       timer = setTimeout(() => resolve(false), this.steerAckMs);
     });
     clearTimeout(timer);
     this.deliveryWaiters.delete(handle);
+    if (onEnd) this.steerEndWaiters.delete(onEnd);
     if (delivered) return { state: "inserted" };
+    if (this.ended) {
+      // The turn ended while the message waited. Nobody would settle a handle now (the task would stay `working` for
+      // ever), so the message is not held: it is taken out of the inbox, so the server cannot run it unseen, and refused.
+      try {
+        if (this.backend.inboxCancel) await this.backend.inboxCancel(this.sessionId, handle, this.directory);
+      } catch (e) {
+        log.debug("Cancelling an undelivered steer failed", { handle, error: (e as Error).message });
+      }
+      return { state: "rejected", reason: "no-active-turn", detail: "the turn ended before the server delivered the message" };
+    }
     this.held.set(handle, { message });
     return { state: "queued", handle };
   }
