@@ -878,34 +878,7 @@ Sideband events are published through `AgentEventEmitter` for every Claude Agent
 
 ## Docker
 
-Build from the **monorepo root** (the image needs local `@a2a-wrapper/core` source):
-
-```bash
-docker build -f a2a-claude/Dockerfile -t a2a-claude:latest .
-```
-
-Run with an API key:
-
-```bash
-docker run -p 3030:3030 \
-  -e ANTHROPIC_API_KEY=sk-ant-... \
-  -e WORKSPACE_DIR=/workspace \
-  -v /host/path/to/repo:/workspace \
-  a2a-claude:latest
-```
-
-What the `Dockerfile` does: a two-stage `node:20-slim` build that compiles `@a2a-wrapper/core` and `a2a-claude` from the
-monorepo source, copies `dist/`, `node_modules` and the bundled `agents/` into the runtime image, adds `ca-certificates`,
-runs as the non-root `node` user, and starts `node dist/cli.js --config agents/example/config.json` (append your own
-`--config ...` or other flags after the image name to replace that default). No image is published, and the image is
-not built or tested in CI, so treat the `Dockerfile` as a starting point. Things to know:
-
-- The process runs as `node` (uid 1000): the mounted workspace must be writable by that user for Claude to edit files.
-- Claude session transcripts are written inside the container (`/home/node/.claude`), so they are lost with the container.
-- The server listens on `0.0.0.0` in the container (the container id Docker puts in `HOSTNAME` is not taken as the bind
-  address). To pass other arguments, put `--config agents/example/config.json ...` after the image name (arguments replace the default `--config`).
-- Set `ADVERTISE_HOST` (and `server.advertiseProtocol` in the config) to what clients use to reach the container.
-- The image has no `git` or other development tools beyond what `node:20-slim` ships; add what your agent's shell commands need.
+Build from the repository root with `docker build -f a2a-claude/Dockerfile -t a2a-claude .`. Sign-in, volumes and options are in the [Docker guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/docker.md).
 
 ## Manual E2E Verification
 

@@ -26,7 +26,7 @@ GitHub Copilot is a production-grade agent. It already handles multi-step planni
 - Optional permission and question prompts through the A2A client as `input-required` (off by default: every permission is approved; see [Permissions and questions](#permissions-and-questions-interactions))
 - Optional OpenTelemetry traces, including the Copilot runtime's own spans (see [OpenTelemetry](#opentelemetry))
 - JSON config file with layered overrides (JSON → env vars → CLI flags)
-- A Dockerfile with corporate proxy CA support (the image is not built or tested in CI, see [Docker](#docker))
+- A Dockerfile with corporate proxy CA support (see [Docker](#docker))
 - TypeScript source with full type declarations
 
 <details>
@@ -87,7 +87,6 @@ GitHub Copilot is a production-grade agent. It already handles multi-step planni
   - [Field reference — `UsageTelemetryData`](#field-reference--usagetelemetrydata)
 - [OpenTelemetry](#opentelemetry)
 - [Docker](#docker)
-  - [Corporate Proxy (Netskope / Zscaler)](#corporate-proxy-netskope--zscaler)
 - [A2A Protocol](#a2a-protocol)
   - [Protocol Versions](#protocol-versions)
 - [External Copilot CLI](#external-copilot-cli)
@@ -1084,44 +1083,7 @@ All options, span attributes and the Phoenix / Langfuse notes are in the [observ
 
 ## Docker
 
-The repository has a `Dockerfile` and an `entrypoint.sh` for this package. **No image is published, and the image is not
-built or tested in CI**: treat it as a starting point and test it yourself.
-
-```bash
-# Build (from the monorepo root)
-docker build -f a2a-copilot/Dockerfile -t a2a-copilot:latest .
-
-# Run with a config file
-docker run -p 3000:3000 \
-  -e GITHUB_TOKEN=<your-token> \
-  a2a-copilot:latest --config agents/example/config.json
-
-# Mount a custom agent config
-docker run -p 3000:3000 \
-  -v /host/path/my-agent:/app/agents/my-agent \
-  -e GITHUB_TOKEN=<your-token> \
-  a2a-copilot:latest --config agents/my-agent/config.json
-```
-
-What the image is: a two-stage `node:20-slim` build that compiles `@a2a-wrapper/core` and `a2a-copilot` from the checkout,
-copies `dist/`, `node_modules/` and the example `agents/` to `/app`, runs as the `node` user and starts
-`node dist/cli.js` with the arguments you pass (default `--config agents/example/config.json`). Notes:
-
-- There is no `gh` CLI in the image: pass `GITHUB_TOKEN` (or use a [custom provider](#bring-your-own-model-byok)).
-- The server listens on `0.0.0.0` in the container (the container id Docker puts in `HOSTNAME` is not taken as the bind address).
-- Set `ADVERTISE_HOST` (or `server.advertiseHost`) to the name clients use to reach the container.
-- `server.sh` and the `start.sh` scripts are not in the image.
-
-### Corporate Proxy (Netskope / Zscaler)
-
-Mount your CA certificate into the container and the entrypoint injects it automatically:
-
-```bash
-docker run -p 3000:3000 \
-  -v /path/to/corporate-ca.crt:/etc/ssl/certs/corporate-ca.crt:ro \
-  -e GITHUB_TOKEN=<your-token> \
-  a2a-copilot:latest --config agents/example/config.json
-```
+Build from the repository root with `docker build -f a2a-copilot/Dockerfile -t a2a-copilot .`. Sign-in, volumes and options are in the [Docker guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/docker.md).
 
 ## A2A Protocol
 
@@ -1195,7 +1157,7 @@ If you see `ERR_MODULE_NOT_FOUND` referencing `vscode-jsonrpc/node`, run `npm in
 - No built-in persistent store: from the CLI, conversations and tasks are forgotten on restart (see [What survives a restart](#what-survives-a-restart)).
 - By default every permission request is approved (see [Permissions and questions](#permissions-and-questions-interactions)). Give the agent a workspace it may change.
 - `cost` is whatever Copilot reports per call; it is never computed from token prices.
-- The Docker image is untested (see [Docker](#docker)).
+- Replies from inside the Docker image have not been tested (see [Docker](#docker)).
 
 ## Related Packages
 

@@ -805,3 +805,7 @@ When adding Antigravity SDK features, prefer extending the typed JSON config and
 bridge protocol narrowly instead of exposing Python internals directly. If the
 SDK changes policy names, model behavior, hook semantics, or built-in tool
 payloads, update this README and the example configs with the tested behavior.
+
+## Docker
+
+Build from the repository root with `docker build -f a2a-antigravity/Dockerfile -t a2a-antigravity .`. Sign-in, volumes and options are in the [Docker guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/docker.md).

@@ -28,7 +28,7 @@ OpenAI Codex is a production-grade software engineering agent. It handles reposi
 - Token usage per task in the `x-usage` metadata of the completed status (tokens only; Codex reports no cost)
 - Optional OpenTelemetry spans, with passthrough to Codex's own `[otel]` settings
 - JSON config file with layered overrides (JSON → env vars → CLI flags)
-- Dockerfile included (the image is not built or tested in CI); the entrypoint supports a corporate proxy CA
+- A Dockerfile with corporate proxy CA support (see [Docker](#docker))
 - TypeScript source with full type declarations
 - Requires Node.js 20 or later
 
@@ -490,41 +490,7 @@ The HTTP server itself has **no authentication**: anyone who can reach the port 
 
 ## Docker
 
-The Dockerfile is provided as a starting point: the image is not built or tested in CI, and no image is published.
-
-Build from the **monorepo root** (the image needs local `@a2a-wrapper/core` source):
-
-```bash
-docker build -f a2a-codex/Dockerfile -t a2a-codex:latest .
-```
-
-**Option A — OpenAI API key (recommended for CI / cloud):**
-
-```bash
-docker run -p 3020:3020 \
-  -e OPENAI_API_KEY=sk-... \
-  -e WORKSPACE_DIR=/workspace \
-  -v /host/path/to/repo:/workspace \
-  a2a-codex:latest
-```
-
-**Option B — ChatGPT subscription (mount local credentials):**
-
-```bash
-docker run -p 3020:3020 \
-  -e WORKSPACE_DIR=/workspace \
-  -v ~/.codex:/home/node/.codex \
-  -v /host/path/to/repo:/workspace \
-  a2a-codex:latest
-```
-
-The container runs as the `node` user (`HOME=/home/node`), so `~/.codex` maps to `/home/node/.codex`. Mount read-write (not `:ro`) because the Codex CLI writes session state (the thread files that conversations resume from) alongside auth tokens. Add `-e CODEX_MODEL=<model id>` to pin a model.
-
-The image starts `agents/example/config.json`; pass `--config <path>` after the image name to use another one. The server listens on `0.0.0.0` in the container (the container id Docker puts in `HOSTNAME` is not taken as the bind address).
-
-**Shell sandboxing in Docker:** Codex isolates every shell command it runs using Linux user namespaces via `bwrap` (Bubblewrap). Standard Docker containers disable unprivileged namespaces, so shell tool calls fail unless you add `--privileged` or `--security-opt=seccomp:unconfined`. For local development with a ChatGPT subscription, using `server.sh` directly (without Docker) avoids this constraint entirely.
-
-To inject a corporate proxy CA certificate, mount it at `/etc/ssl/certs/corporate-ca.crt` — the entrypoint script merges it with the system CA bundle automatically.
+Build from the repository root with `docker build -f a2a-codex/Dockerfile -t a2a-codex .`. Sign-in, volumes and options are in the [Docker guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/docker.md).
 
 ## Programmatic API
 
@@ -608,7 +574,7 @@ kill $SERVER_PID
 - **No cost in usage.** `x-usage` has token counts only.
 - **No authentication** on the HTTP endpoints, and the task and run stores are in memory unless you embed the wrapper and pass your own.
 - In `streamArtifactChunks` mode the stored task holds the response text twice (the chunks, then the last-chunk marker with the full text, both appended). This is the behaviour of earlier releases and is kept.
-- **Docker: shell sandboxing requires elevated privileges.** Codex wraps every shell command in `bwrap` (Bubblewrap), which creates Linux user namespaces. Standard Docker containers block unprivileged namespace creation, so shell tool calls fail inside a container unless you run with `--privileged` or `--security-opt=seccomp:unconfined`. For local development, running with `server.sh` directly (no Docker) is recommended.
+- **Docker: Codex's own sandbox cannot start in a container.** The image therefore runs with `sandboxMode: "danger-full-access"` and treats the container as the sandbox; see the [Docker guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/docker.md#the-container-is-the-sandbox).
 - **ChatGPT subscription: OAuth tokens expire.** When using ChatGPT Plus/Pro authentication (via `codex login`), the tokens in `~/.codex/auth.json` are short-lived. When they expire the agent returns auth errors; re-run `codex login` on the host to refresh. For long-running or unattended deployments, `OPENAI_API_KEY` is more reliable.
 - **ChatGPT subscription: model.** The default `auto` picks a model your account lists, so the desktop app's default in `~/.codex/config.toml` is ignored. A model you pin yourself must be in `codex debug models`; Codex rejects others with "model not supported when using Codex with a ChatGPT account".
 

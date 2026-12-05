@@ -25,7 +25,7 @@
 - Messages to a running task: `queue`, `steer` (native on OpenCode 2.x) and `interrupt`; cancel stops the OpenCode session's work
 - Lifecycle and usage events (`agent_started` / `agent_finished` with token and cost summary) over the A2A sideband or an HTTP collector
 - JSON config file with layered overrides (JSON → env vars → CLI flags)
-- A Dockerfile for the wrapper process (OpenCode itself is not in the image; the image is not built or tested in CI)
+- A Dockerfile for the wrapper process (OpenCode itself is not in the image)
 - TypeScript source with full type declarations
 - Postman collection in the repository for API exploration
 
@@ -76,7 +76,6 @@
   - [Custom transport (programmatic)](#custom-transport-programmatic)
   - [OpenTelemetry](#opentelemetry)
 - [Docker](#docker)
-  - [Corporate Proxy (Netskope / Zscaler)](#corporate-proxy-netskope--zscaler)
 - [A2A Protocol](#a2a-protocol)
   - [Protocol Versions](#protocol-versions)
 - [API Reference (Postman)](#api-reference-postman)
@@ -149,7 +148,7 @@ npx a2a-opencode --config ./config.json
 | A2A protocol | **v1.0 (native) + v0.3.x (backward compatible)** |
 | Node.js | **>=20** |
 
-> Other versions may work, but the above combination is what has been tested end-to-end. The automated test suite runs against fake 1.x and 2.x servers; a live-server contract test exists but only runs when `OPENCODE_TEST_URL` is set. The Docker image is not built or tested in CI.
+> Other versions may work, but the above combination is what has been tested end-to-end. The automated test suite runs against fake 1.x and 2.x servers; a live-server contract test exists but only runs when `OPENCODE_TEST_URL` is set.
 >
 > a2a-opencode 1.7.2 pinned `@opencode-ai/sdk` `^1.15.13` and had no 2.x client.
 
@@ -936,43 +935,7 @@ The wrapper can emit OpenTelemetry spans for the A2A side: one request span per 
 
 ## Docker
 
-The repository has a `Dockerfile` for the wrapper. There is no published image, and the image is **not built or tested in CI**: treat the commands below as a starting point. The image contains only the wrapper (Node 20, the compiled CLI and the bundled `agents/`); **OpenCode is not in the image** and must run somewhere the container can reach.
-
-```bash
-# Build (from the monorepo root, not from a2a-opencode/)
-docker build -f a2a-opencode/Dockerfile -t a2a-opencode:latest .
-
-# Run against an OpenCode server on the Docker host
-# (inside the container, localhost:4096 is the container itself)
-docker run -p 3000:3000 \
-  -e OPENCODE_URL=http://host.docker.internal:4096 \
-  -e OPENCODE_SERVER_PASSWORD \
-  a2a-opencode:latest --config agents/example/config.json --hostname 0.0.0.0
-
-# Mount a custom agent config
-docker run -p 3000:3000 \
-  -e OPENCODE_URL=http://host.docker.internal:4096 \
-  -v /host/path/my-agent:/app/agents/my-agent \
-  a2a-opencode:latest --config agents/my-agent/config.json --hostname 0.0.0.0
-```
-
-Notes:
-
-- `--hostname 0.0.0.0` states the bind address explicitly; it is also the default (the container id Docker puts in `HOSTNAME` is not taken as the bind address, see [Environment Variables](#environment-variables)).
-- On Linux, `host.docker.internal` needs `--add-host=host.docker.internal:host-gateway`. The OpenCode server must listen on an address the container can reach, not only on `127.0.0.1`.
-- `opencode.projectDirectory` is a path on the OpenCode server's machine. `memory`, `GET /context` and `subAgents` read and write files in that directory from the wrapper's side, so they only work when the container mounts the same directory at the same path.
-- The agent card advertises `http://localhost:3000` unless you set `ADVERTISE_HOST` (and `server.advertiseProtocol`) to the address callers use.
-- The default command is `--config agents/example/config.json`; the container runs as the non-root `node` user.
-
-### Corporate Proxy (Netskope / Zscaler)
-
-Mount your CA certificate into the container at `/etc/ssl/certs/corporate-ca.crt` and the entrypoint sets `NODE_EXTRA_CA_CERTS` (and a combined `SSL_CERT_FILE`) before starting the CLI:
-
-```bash
-docker run -p 3000:3000 \
-  -v /path/to/corporate-ca.crt:/etc/ssl/certs/corporate-ca.crt:ro \
-  a2a-opencode:latest --config agents/example/config.json
-```
+Build from the repository root with `docker build -f a2a-opencode/Dockerfile -t a2a-opencode .`. Sign-in, volumes and options are in the [Docker guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/docker.md).
 
 ## A2A Protocol
 
