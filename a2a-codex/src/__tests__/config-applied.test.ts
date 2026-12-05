@@ -148,7 +148,7 @@ describe("JSON schema", () => {
   const schema = JSON.parse(readFileSync(join(PACKAGE_ROOT, "schemas/agent-config.schema.json"), "utf-8"));
 
   it("does not offer approvalPolicy on-request, which the server rejects at startup", () => {
-    expect(schema.definitions.CodexConfig.properties.approvalPolicy.enum).toEqual(["never", "on-failure", "untrusted"]);
+    expect(schema.definitions.CodexConfig.properties.approvalPolicy.enum).toEqual(["never", "on-failure"]);
   });
 
   it("offers only the MCP transports the server accepts (stdio, http)", () => {

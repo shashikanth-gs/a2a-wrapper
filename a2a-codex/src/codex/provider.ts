@@ -456,6 +456,10 @@ export class CodexProvider implements ProviderExecutor {
       );
     }
 
+    if ((codex.approvalPolicy as string | undefined) === "untrusted") {
+      throw new Error('The Codex CLI no longer supports approvalPolicy "untrusted". Use "never" (default).');
+    }
+
     const validSandboxModes = ["read-only", "workspace-write", "danger-full-access"];
     if (codex.sandboxMode && !validSandboxModes.includes(codex.sandboxMode)) {
       throw new Error(`Invalid sandboxMode "${codex.sandboxMode}". ` + `Supported values: ${validSandboxModes.join(", ")}.`);

@@ -218,7 +218,7 @@ pnpm add a2a-copilot
 Requirements:
 
 - Node.js 20 or later. The package declares `>=20.0.0`, but `@microsoft/copilot-sdk` 2.0.8 itself declares `^20.19.0 || >=22.12.0`, so use Node 20.19+ or 22.12+.
-- `@microsoft/copilot-sdk` `^2.0.8` is installed as a dependency. It brings its own Copilot runtime as a platform-specific optional dependency (`@microsoft/copilot-sdk-<platform>`), so do not install with `--omit=optional`. The wrapper runs that runtime as a child process; the SDK's in-process hosting is not used.
+- `@microsoft/copilot-sdk` `2.0.8` (pinned exactly) is installed as a dependency. It brings its own Copilot runtime as a platform-specific optional dependency (`@microsoft/copilot-sdk-<platform>`), so do not install with `--omit=optional`. The wrapper runs that runtime as a child process; the SDK's in-process hosting is not used.
 - A GitHub account with Copilot access, unless you use a [custom provider](#bring-your-own-model-byok).
 
 ## Release Channels

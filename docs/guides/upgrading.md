@@ -113,10 +113,6 @@ Only core knows A2A and its SDK. The main entry point of `@a2a-wrapper/core` 3.0
 
 Everything in `/legacy` behaves as before and is deprecated. Changing the import path is enough to keep 2.x code compiling. All 23 names that left the main entry point are in `/legacy`; nothing was dropped. The complete table is in the [core README](../../packages/core/README.md#breaking-changes-no-sdk-types-in-the-public-api).
 
-## How these notes were checked
-
-Each row was compared with the source of this release and with the sources of the previous release (commit `bdcf538`): exports, signatures, defaults and the code paths named. Three client-visible items were taken from the changesets and the wrappers' recorded-scenario tests without tracing the code: the removed `submitted` status, the Antigravity SDK's own tool renames, and the changed `createdAt` on a rebind in core.
-
 ## a2a-copilot 3.0: Copilot SDK 2
 
 `@github/copilot-sdk` is deprecated; a2a-copilot 3.0 uses `@microsoft/copilot-sdk` 2.x. Config files, flags, environment
@@ -129,3 +125,6 @@ variables and stored Copilot sessions keep working.
 | The platform runtime package is `@microsoft/copilot-sdk-<platform>` | Offline mirrors and allow-lists | Add the new package names |
 | A denied permission request lets the model answer the denial. Before, a denial without feedback left the task `working` until `timeouts.prompt` | `interactions` with `mode: "ask"` | Nothing |
 
+## How these notes were checked
+
+Each row was compared with the source of this release and with the sources of the previous release (commit `bdcf538`): exports, signatures, defaults and the code paths named. Three client-visible items were taken from the changesets and the wrappers' recorded-scenario tests without tracing the code: the removed `submitted` status, the Antigravity SDK's own tool renames, and the changed `createdAt` on a rebind in core.

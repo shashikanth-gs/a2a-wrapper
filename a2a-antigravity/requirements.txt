@@ -27,7 +27,12 @@ charset-normalizer==3.5.3
     # via requests
 click==8.5.1
     # via uvicorn
-cryptography==48.0.1
+cryptography==48.0.1 ; platform_machine == 'x86_64' and sys_platform == 'darwin'
+    # via
+    #   -r requirements.in
+    #   google-auth
+    #   pyjwt
+cryptography==51.0.1 ; platform_machine != 'x86_64' or sys_platform != 'darwin'
     # via
     #   -r requirements.in
     #   google-auth

@@ -250,7 +250,7 @@ Notes on the keys above, and keys not shown:
 |---|---|
 | `never` | Codex never asks (default — the setting meant for headless A2A). What the sandbox does not allow fails inside Codex |
 | `on-failure` | Deprecated. Passed to Codex as `never`, which is how `codex exec` has always run it |
-| `untrusted` | Rejected by the Codex CLI (`approval_policy = "untrusted" is no longer supported`): every task fails |
+| `untrusted` | **Rejected at startup**: the Codex CLI no longer supports it |
 | `on-request` | **Rejected at startup** — interactive approvals are incompatible with headless A2A execution |
 
 **There are no approvals and no questions to answer.** a2a-codex drives Codex through the exec SDK (`@openai/codex-sdk`, one `codex exec` process per turn), which has no channel for asking a person: Codex runs with the approval policy above, and a tool call it cannot run unapproved fails inside Codex. So, unlike a2a-copilot, a2a-claude and a2a-opencode, there is no `interactions` config section and a task never goes to `input-required`. (For MCP tools that need approval under `never`, see `defaultToolsApprovalMode` in the MCP section.) Interactive approvals would need Codex's app-server protocol, which is experimental and not used here.
