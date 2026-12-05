@@ -50,6 +50,7 @@
  * @module server/factory
  */
 
+import type { KeyObject, JsonWebKey, webcrypto } from "node:crypto";
 import express, { type Express, type RequestHandler } from "express";
 import { AGENT_CARD_PATH, A2A_VERSION_HEADER, AgentCard } from "@a2a-js/sdk";
 import type { AgentCardSignatureGenerator } from "@a2a-js/sdk";
@@ -87,9 +88,9 @@ export interface JwsHeader {
 /** How to sign the agent card (JWS, RFC 7515). */
 export interface AgentCardSigningOptions {
   /** Private key used to sign the card: a `CryptoKey`, a Node `KeyObject` or a JWK. Passed through to `jose`. */
-  privateKey: object;
-  /** Protected JWS header. Verifiers require `alg`, `kid`, and `typ`. */
-  protectedHeader: JwsHeader;
+  privateKey: webcrypto.CryptoKey | KeyObject | JsonWebKey;
+  /** Protected JWS header. `alg` is required to sign; verifiers also require `kid` and `typ`. */
+  protectedHeader: JwsHeader & { alg: string };
   /** Optional unprotected JWS header. */
   header?: JwsHeader;
 }

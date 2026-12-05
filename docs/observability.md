@@ -320,13 +320,14 @@ Rules:
 import {
   setOtelTracer,
   withSpan,
-  extractA2ATraceContext,
   getW3cTraceContext,
   resolveOtelEmissionPolicy,
 } from "@a2a-wrapper/core";
+// Takes the SDK's RequestContext, so it is in the deprecated SDK-typed subpath.
+import { extractA2ATraceContext } from "@a2a-wrapper/core/legacy";
 ```
 
-`createA2AServer` automatically wraps the executor so every `a2a-*` provider gets `a2a.task.execute` / `a2a.task.cancel` when `otel.enabled` is true and a tracer is registered.
+The server (`createProviderServer`, or the legacy `createA2AServer`) automatically instruments its executor so every `a2a-*` provider gets `a2a.task.execute` / `a2a.task.cancel` when `otel.enabled` is true and a tracer is registered.
 
 ## Privacy
 

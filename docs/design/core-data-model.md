@@ -1592,6 +1592,24 @@ handler (`a2a-antigravity/src/__tests__/golden/`); the differences are listed in
   this turn": only `fail` exists, so an unrequested cancel is a failure. (4) As for Codex, `RunObservability` does not say whether
   the lifecycle is already closed.
 
+### 3.21 No SDK type in the public API (#112)
+
+- **Two entry points.** `@a2a-wrapper/core` names no type of `@a2a-js/sdk`. `@a2a-wrapper/core/legacy` (deprecated) holds
+  everything whose signature does, with unchanged behaviour: the SDK type re-exports, `createA2AServer` / `A2AExecutor` /
+  `createCli`, the `publish*` helpers and transports on a bus, `TaskRunRegistry`, `CoreExecutor` with the bus and task store
+  pieces, the executor telemetry, the SDK-typed half of the A2A adapter and the SDK-typed test server. `typesVersions` makes
+  the subpath resolve under `moduleResolution: node10` too. Export lists in the sections above name symbols as they were
+  added; the SDK-typed ones are now in `/legacy`.
+- **Guard.** `__tests__/architecture/public-dts.test.ts` emits the declarations of every package and follows each public
+  export to the declarations it references; `consumer-resolution.test.ts` checks both entry points under node10, node16 and
+  bundler resolution.
+- **Server handle.** `ProviderServerHandle` is `app`, `server`, `provider`, `registry`, `eventTransport`, `shutdown()`; it no
+  longer types `executor`. `ProviderServerOptions.registerRoutes` takes `(app)` only.
+- **Test harness.** `createProviderTestServer` returns no SDK handler, and its `taskStore` is the opaque `TestTaskStore`.
+- **Agent card.** `buildAgentCard` returns core's own `AgentCard`, a 1:1 mirror of the wire format.
+- **Signing.** `AgentCardSigningOptions` is core's: `privateKey: CryptoKey | KeyObject | JsonWebKey`, `protectedHeader.alg`
+  required.
+
 ## 4. A2A mapping and the run model (core internal)
 
 The SDK calls `execute()` per request and tears the bus down when it returns, except at `input-required` and

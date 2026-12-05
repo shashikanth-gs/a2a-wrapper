@@ -316,8 +316,8 @@ a bound context stays open for its next message.
 
   Also set `antigravity.saveDir`, where the SDK keeps its conversations. Without it each session uses a temporary directory
   and the conversation is lost with the process (this includes a restart of the Python process alone).
-- One exception: with a fixed `antigravity.conversationId` **and** `saveDir`, every message resumes that one conversation,
-  also from the CLI, because no `contextId` mapping is involved (see below).
+- A fixed `antigravity.conversationId` (see below) involves no `contextId` mapping. Whether that conversation is resumed
+  after a restart, also with `saveDir`, has not been verified: do not rely on it.
 - In-flight tasks do not survive a restart either way, and the A2A task store (what `tasks/get` reads) is in memory.
 - A built-in persistent store is tracked in [#69](https://github.com/shashikanth-gs/a2a-wrapper/issues/69).
 

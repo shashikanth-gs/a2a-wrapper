@@ -113,8 +113,8 @@ Each wrapper implements core's `ProviderExecutor` interface and a thin config/CL
 
 - Core ships only an in-memory `RunStore` (the record of which backend session belongs to which `contextId`). No wrapper CLI
   offers a persistent one, so **when run from the CLI nothing resumes after a restart**: the next message on a `contextId`
-  starts a new backend session. (The one exception is `a2a-antigravity` with a fixed `antigravity.conversationId` and
-  `saveDir`.)
+  starts a new backend session. (`a2a-antigravity` with a fixed `antigravity.conversationId` involves no such mapping;
+  whether that conversation is resumed after a restart is not verified.)
 - Resume works only when you embed a wrapper and pass your own persistent `runStore`:
   `createA2AServer(config, { runStore })`. `a2a-antigravity` also needs `antigravity.saveDir`. Each wrapper's README shows
   the details.

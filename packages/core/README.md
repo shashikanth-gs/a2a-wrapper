@@ -24,7 +24,7 @@ Shared infrastructure core for [A2A protocol](https://a2a-protocol.org) wrapper 
   - [CLI](#cli)
   - [Memory Persistence](#memory-persistence)
   - [Sub-Agents](#sub-agents)
-  - [A2A SDK Re-exports](#a2a-sdk-re-exports)
+  - [SDK types](#sdk-types)
 - [Contributing](#contributing)
   - [Prerequisites](#prerequisites)
   - [Development](#development)
@@ -100,7 +100,7 @@ The main entry point (`@a2a-wrapper/core`) names no type of `@a2a-js/sdk`. Every
 | `createTestServer` | `/legacy` |
 | `createProviderTestServer` | unchanged, but the server has no `handler`, and `taskStore` is opaque. `/legacy` has the SDK-typed one |
 
-`AgentCardSigningOptions` is now core's own type (`privateKey: object`, `JwsHeader`). `buildAgentCard` returns core's `AgentCard`; the card served over HTTP is unchanged.
+`AgentCardSigningOptions` is now core's own type (`privateKey: CryptoKey | KeyObject | JsonWebKey`; `protectedHeader.alg` is required). `buildAgentCard` returns core's `AgentCard`; the card served over HTTP is unchanged.
 
 ## Protocol Versions
 
@@ -482,20 +482,15 @@ Usage tokens: call `applyUsageSummaryToActiveSpan(summary)` after `LlmUsageAccum
 CLI bootstrap: with `otel.enabled` + `otel.exporter.endpoint`, `createCli` dynamically loads `@opentelemetry/sdk-node` + `@opentelemetry/exporter-trace-otlp-proto` (default `http/protobuf`; optional peers). Local Phoenix demo (no Docker): `examples/otel-stack`.
 
 ```ts
-import { setOtelTracer, withSpan, extractA2ATraceContext } from "@a2a-wrapper/core";
+import { setOtelTracer, withSpan, getW3cTraceContext } from "@a2a-wrapper/core";
+import { extractA2ATraceContext } from "@a2a-wrapper/core/legacy"; // takes the SDK's RequestContext
 ```
 
-`createA2AServer` wraps the executor automatically when `config.otel.enabled` is true **and** a tracer is registered (`setOtelTracer` or a global provider).
+`createProviderServer` instruments the run automatically when `config.otel.enabled` is true **and** a tracer is registered (`setOtelTracer` or a global provider); the legacy `createA2AServer` does the same for an `A2AExecutor`.
 
-### A2A SDK Re-exports
+### SDK types
 
-| Export | Source |
-|---|---|
-| `AgentCard` | `@a2a-js/sdk` |
-| `TaskState`, `TaskStatusUpdateEvent`, `TaskArtifactUpdateEvent` | `@a2a-js/sdk` |
-| `ExecutionEventBus`, `RequestContext` | `@a2a-js/sdk/server` |
-
-These re-exports isolate wrapper projects from direct SDK imports, so a major SDK upgrade only requires changes in `@a2a-wrapper/core`.
+The main entry point re-exports no `@a2a-js/sdk` type. They are in `@a2a-wrapper/core/legacy`: see [the migration table](#breaking-changes-no-sdk-types-in-the-public-api).
 
 ## Contributing
 
