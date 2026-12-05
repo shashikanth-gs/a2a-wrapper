@@ -46,4 +46,4 @@ This policy covers all workspace packages in the [a2a-wrapper monorepo](https://
 - **`a2a-codex`** (`a2a-codex/`) — A2A wrapper for OpenAI Codex
 - **`a2a-antigravity`** (`a2a-antigravity/`) — A2A wrapper for Google Antigravity
 
-For deployment guidance (network exposure, permission modes, workspace hygiene), see the [Security Guide](docs/security.md).
+For deployment guidance (network exposure, permission modes, workspace hygiene), see the [Security Guide](docs/guides/security.md).

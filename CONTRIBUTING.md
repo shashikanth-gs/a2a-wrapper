@@ -21,7 +21,7 @@ a2a-wrapper/
 ├── a2a-opencode/          # a2a-opencode — OpenCode wrapper
 ├── a2a-codex/             # a2a-codex — OpenAI Codex SDK wrapper
 ├── a2a-antigravity/       # a2a-antigravity — Google Antigravity SDK wrapper
-├── docs/                  # Cross-cutting guides (security, observability) and design docs
+├── docs/                  # Docs by reader: getting-started, guides, reference, concepts, design
 ├── examples/              # Runnable multi-agent examples and demo stacks
 ├── scripts/               # Repo checks (check-examples) and smoke scripts
 ├── turbo.json             # Turborepo task pipeline
@@ -187,6 +187,8 @@ Adding a new A2A wrapper (e.g. `a2a-claude`) requires no changes to the root wor
 3. Implement the `ProviderExecutor` interface from `@a2a-wrapper/core`. Wrappers use core's own types only: no `@a2a-js/sdk` import and no SDK type in any public declaration (both enforced by tests in `packages/core/src/__tests__/architecture/`).
 
    **`src/server/index.ts` must be a thin delegate to core's `createProviderServer()`** — do not hand-roll Express routing, agent card building, or event publishing. All A2A protocol wiring (agent card, JSON-RPC/REST transports, v1.0/v0.3 version negotiation) lives in `@a2a-wrapper/core` on purpose, so every wrapper gets protocol updates for free. Follow the pattern in any existing `a2a-*/src/server/index.ts` and use `registerRoutes` for wrapper-specific endpoints only.
+
+   Sub-agent support is optional and small: call `bootstrapSubAgents()` in the provider's `initialize()` and map the returned descriptor to your backend's MCP entry shape. `a2a-copilot/src/copilot/provider.ts` is a reference.
 
 4. Run `npm install` at the repo root to link the new package.
 

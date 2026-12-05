@@ -42,7 +42,7 @@ node planner.mjs --mock "Add a slugify(text) helper"
 
 **Requirements:** Node >= 20, an `ANTHROPIC_API_KEY`, an `OPENAI_API_KEY` (or `codex login` plus `CODEX_MODEL`).
 
-> **Heads up:** these agents can edit files and run commands in `WORKSPACE_DIR`. Use a scratch repo, not one you care about. See the [Security Guide](../../docs/security.md).
+> **Heads up:** these agents can edit files and run commands in `WORKSPACE_DIR`. Use a scratch repo, not one you care about. See the [Security Guide](../../docs/guides/security.md).
 
 ```bash
 # 1. From the repo root: install and build
