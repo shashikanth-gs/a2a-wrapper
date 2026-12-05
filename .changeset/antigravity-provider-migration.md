@@ -12,6 +12,8 @@ a2a-antigravity is now built on `@a2a-wrapper/core`'s provider contract and no l
 
 Client-visible differences: the redundant `submitted` status is gone; a completed status also carries `urn:a2a-wrapper:usage:v1`; a failed status carries `code` (`auth`, `backend`, `invalid_request`, `rate_limit`, `timeout`, `unavailable`); the response artifact id is `response-<taskId>-<turn>`; `agent_finished` follows the artifacts of the events before it; a bridge that dies or a prompt timeout closes the lifecycle with `agent_error`; a turn the backend cancels on its own fails the task instead of reporting `canceled`.
 
+With `antigravity.conversationId` configured (one conversation shared by all contexts) no context is bound to a conversation and every message opens its own SDK session on it; before, a context kept its SDK session between messages.
+
 ## Fixed
 
 - Cancel published `canceled` twice, and a turn canceled while queued still ran.
