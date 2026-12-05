@@ -45,7 +45,7 @@ This is the **who owns what** guide for `@a2a-wrapper/core` and the `a2a-*` wrap
 |---|---|---|
 | Span name | **W** | `a2a.task.execute` / `a2a.task.cancel` (`otel.spanNaming: "semconv"` renames the request span to `invoke_agent {agent}`) |
 | `gen_ai.operation.name` | **W** | `invoke_agent` (aligned with #254 “existing shared”) |
-| `a2a.method.name` | **W** | Always `message/send` on the request span, whichever method or transport the caller used; `tasks/cancel` on the cancel span (draft #254) |
+| `a2a.method.name` | **W** | On the request span `message/send` or `message/stream`, as the caller used (JSON-RPC under either protocol version, or REST), and `message/send` when that is not known; `tasks/cancel` on the cancel span (draft #254) |
 | `a2a.protocol.version` | **W** | Server protocol version option |
 | `a2a.wrapper.core.version` | **W** | Installed `@a2a-wrapper/core` package.json version (auto) |
 | `a2a.wrapper.sdk` / `a2a.wrapper.sdk.version` | **W** | Which `a2a-*` package is serving the request + its version |

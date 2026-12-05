@@ -76,6 +76,7 @@ import { RunRegistry, type RunRegistryOptions } from "../runtime/run-registry.js
 import type { TaskStore } from "../runtime/task-store.js";
 import { InMemoryRunStore } from "../runtime/run-store.js";
 import { instrumentExecutor } from "../telemetry/instrument.js";
+import { noteRequestMethods } from "../telemetry/context.js";
 import { PEER_HEADER } from "../telemetry/propagation.js";
 import type { OtelConfig } from "../telemetry/types.js";
 import { createLogger } from "../utils/logger.js";
@@ -404,6 +405,8 @@ export async function createA2AServer<T extends BuildAgentCardInput>(
     agentCardSignatureGenerator,
   ];
   const requestHandler = guard ? new OrphanAwareRequestHandler(guard, ...handlerArgs) : new DefaultRequestHandler(...handlerArgs);
+  // The request span records whether the caller sent or streamed (`a2a.method.name`).
+  noteRequestMethods(requestHandler);
 
   // A run parked at input-required has no stream attached; what core does to it on its own (an expiry, a
   // withdrawal, the next queued interaction) is written to this store through the SDK's ResultManager.
