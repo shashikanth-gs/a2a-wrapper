@@ -20,7 +20,7 @@ WORKSPACE_ROOT="$(realpath "$1")"
 TARGET_PATH="$(realpath -m "$2")"
 
 # Check that the target path is within the workspace boundary
-if [[ "$TARGET_PATH" != "$WORKSPACE_ROOT"* ]]; then
+if [[ "$TARGET_PATH" != "$WORKSPACE_ROOT" && "$TARGET_PATH" != "$WORKSPACE_ROOT"/* ]]; then
   echo "Error: path escapes workspace boundary" >&2
   echo "  workspace: $WORKSPACE_ROOT" >&2
   echo "  target:    $TARGET_PATH" >&2

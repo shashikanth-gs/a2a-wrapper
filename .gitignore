@@ -27,6 +27,10 @@ logs/
 *.swp
 *.swo
 
+# Memory files a wrapper writes into the bundled example workspaces when run
+a2a-*/agents/*/workspace/.github/
+a2a-*/agents/*/workspace/.a2a/
+
 # Test coverage
 coverage/
 

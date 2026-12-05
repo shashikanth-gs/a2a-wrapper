@@ -7,14 +7,14 @@
     "  # Edit agents/my-agent/config.json for your use case",
     "  ./agents/my-agent/start.sh start",
     "",
-    "This agent has no external MCP tool servers. To connect one, add an 'mcp'",
-    "section — see the commented-out block at the bottom of this file for the",
-    "shape of both local (stdio) and remote (HTTP/SSE) MCP server configs."
+    "The 'mcp' section at the bottom connects the MCP reference server",
+    "'everything' (downloaded by npx on first use). 'playwright' and 'tavily'",
+    "show more shapes and are disabled: set \"enabled\": true to use them."
   ],
 
   "agentCard": {
     "$comment": [
-      "The agent card is served at GET /agent/card and advertises this agent to",
+      "The agent card is served at GET /.well-known/agent-card.json and advertises this agent to",
       "A2A-compatible orchestrators and callers. Fill in a clear name and",
       "description — they are the first thing callers see."
     ],
@@ -59,18 +59,17 @@
       "apiVersion      — 'auto' (default) detects whether the server is OpenCode 1.x or 2.x;",
       "                  set '1' or '2' to force one. OpenCode 2.x also requires its server",
       "                  password: export OPENCODE_SERVER_PASSWORD (do not put it in this file).",
-      "model           — The LLM provider/model string OpenCode accepts.",
-      "                  Examples: 'github-copilot/gpt-4o', 'anthropic/claude-3-5-sonnet',",
-      "                  'openai/gpt-4o'",
+      "model           — 'auto' (default): the OpenCode server chooses. Or a 'provider/model'",
+      "                  string that your server offers, e.g. 'opencode/big-pickle'.",
+      "projectDirectory — Optional. Directory on the OpenCode server's machine to work in.",
       "systemPromptMode:",
       "  'replace'     — A production-ready preamble is prepended to your prompt,",
       "                  preventing tool/internals disclosure. Recommended for production.",
       "  'append'      — Your prompt is injected as-is before the first user message."
     ],
-    "baseUrl": "http://localhost:4097",
+    "baseUrl": "http://localhost:4096",
     "apiVersion": "auto",
-    "projectDirectory": "/Users/gss/Views/open-code-projects/mcp-test",
-    "model": "github-copilot/claude-sonnet-4.5",
+    "model": "auto",
     "agent": "general",
     "systemPromptMode": "replace",
     "systemPrompt": "You are a helpful assistant. Replace this system prompt with instructions that define your agent's role, persona, and expected behaviour."
@@ -105,26 +104,27 @@
 
   "logging": {
     "$comment": "level — One of: 'debug' | 'info' | 'warn' | 'error'. Use 'debug' during development.",
-    "level": "debug"
+    "level": "info"
   },
 
   "mcp": {
     "everything": {
       "type": "local",
-      "command": ["npx", "@modelcontextprotocol/server-everything"],
+      "command": ["npx", "-y", "@modelcontextprotocol/server-everything"],
       "enabled": true,
       "timeout": 10000
     },
     "playwright": {
       "type": "local",
-      "command": ["npx", "@playwright/mcp@latest"],
-      "enabled": true,
+      "command": ["npx", "-y", "@playwright/mcp@latest"],
+      "enabled": false,
       "timeout": 30000
     },
     "tavily": {
       "type": "remote",
-      "url": "https://mcp.tavily.com/mcp/?tavilyApiKey=YOUR_API_KEY_HERE",
-      "enabled": true,
+      "url": "https://mcp.tavily.com/mcp/",
+      "headers": { "Authorization": "Bearer ${TAVILY_API_KEY}" },
+      "enabled": false,
       "timeout": 30000
     }
   }

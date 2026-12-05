@@ -48,7 +48,7 @@
   "opencode": {
     "baseUrl": "http://localhost:4096",
     "apiVersion": "auto",
-    "model": "github-copilot/claude-sonnet-4.5",
+    "model": "auto",
     "agent": "general",
     "systemPromptMode": "replace",
     "systemPrompt": "You are an orchestrator agent. Inspect available tools and delegate user requests to the most appropriate sub-agent. Synthesize their responses into a single, coherent answer for the user."
