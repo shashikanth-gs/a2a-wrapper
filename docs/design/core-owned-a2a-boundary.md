@@ -1,6 +1,13 @@
 # Core-owned A2A boundary
 
-Status: proposal, for discussion. The data model and provider contract are in [core-data-model.md](core-data-model.md), designed from evidence in [research/](research/); where they differ (abort outcome, `run.ask` handle, no `inbox`), that document supersedes sections 4 to 7 here. Related: #64 (A2A conformance epic), #65, #66, #67, #68, #69, #71, #57, #49.
+Status (as of #112): **implemented** on the `integration/core-boundary-impl` branch: the guard tests, core's domain model and
+A2A adapter, the core-owned cancel, interactions, steering and context binding runtimes, all five wrappers on
+`ProviderExecutor`, and no SDK type in the public API (#105 to #112; the issues close when the work reaches `main`).
+**Still open:** a persistent `RunStore` (#69); authentication (#68) and a real `authorize` (allow-all today); provider names in
+core's public telemetry API (#114); `abortOrphan` honesty and `RunRecord.sessionRef` (#127); Codex usage semantics and version
+pinning (#129). The text below began as a proposal and keeps its original reasoning; "today" in it means before this work.
+
+The data model and provider contract are in [core-data-model.md](core-data-model.md), designed from evidence in [research/](research/); where they differ (abort outcome, `run.ask` handle, no `inbox`), that document supersedes sections 4 to 7 here. Related: #64 (A2A conformance epic), #65, #66, #67, #68, #69, #71, #57, #49.
 
 ## 1. Principles
 

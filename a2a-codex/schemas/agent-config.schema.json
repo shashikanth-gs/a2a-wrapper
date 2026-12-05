@@ -260,7 +260,7 @@
           "type": "string"
         },
         "workingDirectory": {
-          "description": "Absolute path to the Git repository Codex should operate on. Required at runtime (validated by the executor). Supports ${ENV_VAR} substitution.",
+          "description": "Absolute path to the Git repository Codex should operate on. Required at runtime (validated by the provider). Supports ${ENV_VAR} substitution.",
           "type": "string"
         }
       },

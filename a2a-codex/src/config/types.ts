@@ -46,7 +46,7 @@ export interface ServerConfig {
 export interface CodexConfig {
   /**
    * Absolute path to the Git repository Codex should operate on.
-   * Required at runtime (validated by the executor). Supports ${ENV_VAR} substitution.
+   * Required at runtime (validated by the provider). Supports ${ENV_VAR} substitution.
    */
   workingDirectory?: string;
   /**

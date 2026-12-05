@@ -1,6 +1,13 @@
 # Core data model and provider contract
 
-Status: proposal, for discussion. Companion to [core-owned-a2a-boundary.md](core-owned-a2a-boundary.md), which states
+Status (as of #112): **implemented** on the `integration/core-boundary-impl` branch: the guard tests, core's domain model and
+A2A adapter, the core-owned cancel, interactions, steering and context binding runtimes, all five wrappers on
+`ProviderExecutor`, and no SDK type in the public API (#105 to #112; the issues close when the work reaches `main`).
+**Still open:** a persistent `RunStore` (#69); authentication (#68) and a real `authorize` (allow-all today); provider names in
+core's public telemetry API (#114); `abortOrphan` honesty and `RunRecord.sessionRef` (#127); Codex usage semantics and version
+pinning (#129). The text below began as a proposal and keeps its original reasoning; "today" in it means before this work.
+
+Companion to [core-owned-a2a-boundary.md](core-owned-a2a-boundary.md), which states
 the principles. This document is the data model, designed from evidence. Evidence lives in
 [research/](research/) (one report per area, every claim labelled verified or inferred, with sources).
 
@@ -1703,6 +1710,10 @@ Revision after the #106 review:
 - New: `bind`/`ContextBinding`, `PendingInteraction`, `RunHandle` attachments, `CoreUsage.scope`, `CoreCaller` in replies.
 
 ## 7. Evidence-driven findings to track as issues
+
+Findings as of the research snapshot. Since then the SDK floor is 1.3, Codex resumes its thread, the Antigravity cancel defects
+are fixed, and `interactions.mode: "ask"` routes permissions to the client (Claude, Copilot, OpenCode). The default `auto` mode
+is unchanged: Copilot and OpenCode still approve everything. Authentication is still missing (#68).
 
 - A2A SDK is at 1.0.0 with the concurrent-`execute()` hazard and no bus retention; upstream 1.2 adds
   `keepBusAliveStates`, `settleByTaskId` and an atomic cancel. 1.3 is now the floor (core's peer dependency).

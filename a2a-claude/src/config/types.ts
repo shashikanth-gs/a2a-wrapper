@@ -137,7 +137,7 @@ export interface ClaudeConfig {
    * Plugins to enable, keyed `"<plugin-id>@<marketplace-id>"`, where the
    * marketplace id must appear in `marketplaces`. Maps to the SDK's
    * `settings.enabledPlugins`. Startup fails if an enabled plugin does not
-   * load — see the plugin preflight in the executor.
+   * load — see the plugin preflight in the provider.
    */
   enabledPlugins?: Record<string, boolean>;
   /** Max conversation turns per query (runaway protection). */

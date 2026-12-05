@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](../../LICENSE)
 [![Node.js >=20](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](https://nodejs.org)
 
-Shared infrastructure core for [A2A protocol](https://a2a-protocol.org) wrapper projects. Provides logging, configuration loading, event publishing, agent card building, server bootstrapping, session management, and CLI scaffolding — so each wrapper only needs to implement its backend-specific executor. All A2A protocol/spec-version-specific logic lives here and nowhere else in this monorepo — see [Protocol Versions](#protocol-versions).
+Shared infrastructure core for [A2A protocol](https://a2a-protocol.org) wrapper projects. Provides logging, configuration loading, event publishing, agent card building, the A2A server, the run runtime and the provider contract, so each wrapper only needs to implement `ProviderExecutor` for its backend. All A2A protocol/spec-version-specific logic lives here and nowhere else in this monorepo — see [Protocol Versions](#protocol-versions).
 
 <details>
 <summary><strong>Table of Contents</strong></summary>
@@ -18,9 +18,10 @@ Shared infrastructure core for [A2A protocol](https://a2a-protocol.org) wrapper 
   - [Config](#config)
   - [Events](#events)
   - [Event Transport](#event-transport)
+  - [Provider contract and run runtime](#provider-contract-and-run-runtime)
   - [Server](#server)
   - [Session](#session)
-  - [Executor](#executor)
+  - [Executor](#executor-legacy)
   - [CLI](#cli)
   - [Memory Persistence](#memory-persistence)
   - [Sub-Agents](#sub-agents)
@@ -104,7 +105,7 @@ The main entry point (`@a2a-wrapper/core`) names no type of `@a2a-js/sdk`. Every
 
 ## Protocol Versions
 
-The server (`createProviderServer`) speaks **A2A v1.0 natively** and is **fully backward compatible with v0.3.x clients out of the box** — there is nothing to configure. This is built on `@a2a-js/sdk@^1.0.0`'s own `compat/v0_3` translation layer, not a hand-rolled shim.
+The server (`createProviderServer`) speaks **A2A v1.0 natively** and is **fully backward compatible with v0.3.x clients out of the box** — there is nothing to configure. This is built on `@a2a-js/sdk@^1.3.0`'s own `compat/v0_3` translation layer, not a hand-rolled shim.
 
 **How negotiation works**, per request:
 - `buildAgentCard()` produces the native v1.0 `AgentCard` shape — `supportedInterfaces[]` (not the old `url`/`additionalInterfaces`/`protocolVersion` fields), with both `0.3` and `0.3.0` legacy aliases per transport binding. This preserves compatibility with the SDK's canonical `0.3` value and this project's historically advertised `0.3.0` value.
@@ -147,7 +148,7 @@ Public symbols are exported from the package root (`@a2a-wrapper/core`). The dep
 | `BaseAgentConfig<TBackend>` | Generic config interface — includes `agentCard`, `server`, `session`, `logging`, `timeouts`, and `backend: TBackend`. |
 | `AgentCardConfig` | Agent card fields (name, description, skills, capabilities). |
 | `ServerConfig` | Server fields (port, hostname, advertiseHost, advertiseProtocol). |
-| `SessionConfig` | Session fields (reuseByContext, ttlMs, cleanupIntervalMs). |
+| `SessionConfig` | Session fields (`titlePrefix`, `reuseByContext`, `ttl`, `cleanupInterval`). |
 | `BaseFeatureFlags` | Shared feature flags (`streamArtifactChunks`). |
 | `TimeoutConfig` | Timeout settings. |
 | `LoggingConfig` | Logging settings (level). |
@@ -254,7 +255,7 @@ class MyTransport implements EventTransport {
 }
 ```
 
-#### Using the emitter inside an executor (legacy)
+#### Using the emitter with a bus (legacy)
 
 ```typescript
 import { AgentEventEmitter } from "@a2a-wrapper/core";
@@ -275,6 +276,19 @@ await emitter.emit("tool_call_end", { toolName: "read_file", result: "...", dura
 await emitter.emit("thinking", { content: "The data shows a spike in CPU usage..." });
 ```
 
+### Provider contract and run runtime
+
+| Export | Description |
+|---|---|
+| `ProviderExecutor` | What a wrapper implements: `info`, `initialize`, `run`, `shutdown`, and optionally `steer`, `abort`, `abortOrphan`, `release`, `probeSession`. Core behaves by what is implemented. |
+| `CoreRequest`, `CoreTaskRun` | The turn a provider is given, and the handle it reports on (progress, artifacts, `ask`, `bind`, completion). |
+| `RunRegistry` | The run runtime: cancel, queue / steer / interrupt, interactions, context bindings. `createProviderServer` builds it. |
+| `RunStore`, `InMemoryRunStore` | Where run records and context bindings live. Only the in-memory store ships; a persistent one is [#69](https://github.com/shashikanth-gs/a2a-wrapper/issues/69). |
+| `RunRegistryOptions.authorize` | One choke point for cancel, answer, steer and resume. Default allows all; the endpoints have no authentication ([#68](https://github.com/shashikanth-gs/a2a-wrapper/issues/68)). |
+| `createProviderTestServer` | Serve a provider through the real request handler, without HTTP, for tests. |
+
+The model is described in [the design doc](../../docs/design/core-data-model.md).
+
 ### Server
 
 | Export | Description |
@@ -286,6 +300,8 @@ await emitter.emit("thinking", { content: "The data shows a spike in CPU usage..
 | `createA2AServer`, `ServerOptions`, `ServerHandle` (**legacy**) | The same server for an SDK-typed `A2AExecutor`. |
 
 ### Session
+
+Providers on the run runtime do not need this class: context bindings in the `RunStore` do the job. No wrapper uses it any more.
 
 | Export | Description |
 |---|---|
@@ -373,15 +389,17 @@ memory/skills/code-review/
 | Copilot | `.github/copilot-instructions.md` | `.github/skills/` |
 | Claude | `CLAUDE.md` | `.claude/skills/` |
 | OpenCode | `.opencode/instructions.md` | `.opencode/skills/` |
-| Codex | `.codex/instructions.md` | `.agents/skills/` |
+| Codex | `AGENTS.md` | `.agents/skills/` |
 | Antigravity | `AGENTS.md` | `.antigravity/skills/` |
 
-#### Usage in an executor
+`WELL_KNOWN_PATHS` holds the Copilot, Claude, OpenCode and Codex rows; Antigravity's paths are exported by `a2a-antigravity`.
+
+#### Usage in a provider
 
 ```typescript
 import { materializeMemory, WELL_KNOWN_PATHS } from "@a2a-wrapper/core";
 
-// In executor.initialize():
+// In your provider's initialize():
 if (config.memory && workspaceDir) {
   await materializeMemory({
     memoryConfig: config.memory,
@@ -403,9 +421,8 @@ Keep both in sync manually. You may want different descriptions: the agent card 
 
 ### Sub-Agents
 
-Expose remote A2A agents as MCP tools to the parent agent's underlying LLM runtime by spawning [`a2a-mcp-skillmap`](https://www.npmjs.com/package/a2a-mcp-skillmap) ([GitHub](https://github.com/shashikanth-gs/a2a-mcp-skillmap)) as a stdio child process. The parent reads a `subAgents` array from its config, generates a bridge configuration for skillmap, and registers the bridge as an MCP server before the executor handles its first request.
+Expose remote A2A agents as MCP tools to the parent agent's underlying LLM runtime by spawning [`a2a-mcp-skillmap`](https://www.npmjs.com/package/a2a-mcp-skillmap) ([GitHub](https://github.com/shashikanth-gs/a2a-mcp-skillmap)) as a stdio child process. The parent reads a `subAgents` array from its config, generates a bridge configuration for skillmap, and registers the bridge as an MCP server before the provider handles its first request.
 
-See [`.kiro/specs/a2a-subagents/`](../../.kiro/specs/a2a-subagents/) for the full spec (requirements, design, and tasks).
 See the [`a2a-mcp-skillmap` GitHub repo](https://github.com/shashikanth-gs/a2a-mcp-skillmap) for the bridge's own documentation — config schema, response modes, session continuity, sync budget, OpenTelemetry, and HTTP transport.
 
 | Export | Description |
@@ -479,7 +496,7 @@ Optional distributed tracing for `a2a.task.execute` / `a2a.task.cancel`. Core pe
 
 Usage tokens: call `applyUsageSummaryToActiveSpan(summary)` after `LlmUsageAccumulator.summary()`. When a backend OTel exporter is configured, core sets only `a2a.task.usage.*` on the task span (not `gen_ai.usage.*`) so Tempo SUMs do not double-count with vendor LLM spans.
 
-CLI bootstrap: with `otel.enabled` + `otel.exporter.endpoint`, `createCli` dynamically loads `@opentelemetry/sdk-node` + `@opentelemetry/exporter-trace-otlp-proto` (default `http/protobuf`; optional peers). Local Phoenix demo (no Docker): `examples/otel-stack`.
+CLI bootstrap: with `otel.enabled` + `otel.exporter.endpoint`, `bootstrapOtelSdkFromConfig` (called by each wrapper CLI and by the legacy `createCli`) dynamically loads `@opentelemetry/sdk-node` + `@opentelemetry/exporter-trace-otlp-proto` (default `http/protobuf`; optional peers). Local Phoenix demo (no Docker): `examples/otel-stack`.
 
 ```ts
 import { setOtelTracer, withSpan, getW3cTraceContext } from "@a2a-wrapper/core";

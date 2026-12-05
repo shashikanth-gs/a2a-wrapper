@@ -23,7 +23,7 @@ a2a-wrapper/
 └── package.json           # Root workspace config
 ```
 
-- `packages/core/` — shared library (`@a2a-wrapper/core`): logging, config loading, event publishing, server factory, session management, CLI scaffold
+- `packages/core/` — shared library (`@a2a-wrapper/core`): the A2A protocol and server, run runtime, provider contract, config loading, logging, events
 - `a2a-claude/` — A2A wrapper for Claude
 - `a2a-copilot/` — A2A wrapper for GitHub Copilot SDK
 - `a2a-opencode/` — A2A wrapper for OpenCode
@@ -151,12 +151,11 @@ Adding a new A2A wrapper (e.g. `a2a-claude`) requires no changes to the root con
    │   ├── cli.ts
    │   ├── server/
    │   │   └── index.ts          # Thin delegate to core's createProviderServer
+   │   ├── config/
+   │   │   ├── types.ts          # Extends BaseAgentConfig
+   │   │   └── defaults.ts
    │   └── claude/
-   │       ├── provider.ts       # Implements ProviderExecutor
-   │       ├── session-manager.ts
-   │       └── config/
-   │           ├── types.ts      # Extends BaseAgentConfig
-   │           └── defaults.ts
+   │       └── provider.ts       # Implements ProviderExecutor
    └── agents/
        └── example/
            └── config.json

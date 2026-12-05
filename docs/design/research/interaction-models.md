@@ -1,5 +1,8 @@
 # Interaction models in other protocols and SDKs
 
+> Historical research snapshot (2026-11-21), from before the implementation: what it says about the wrappers and core is
+> no longer current. For the present state see [core-data-model.md](../core-data-model.md).
+
 Research for the core-owned domain model (docs/design/core-owned-a2a-boundary.md, sections 4 to 8).
 Researched 2026-11-21 from primary sources. Labels: [verified: URL] means read on that page during this
 research; [inferred] means our reasoning; "not found" means we looked and the source does not say.

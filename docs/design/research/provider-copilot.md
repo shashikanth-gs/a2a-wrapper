@@ -1,5 +1,8 @@
 # Provider research: GitHub Copilot (`@github/copilot-sdk`)
 
+> Historical research snapshot (2026-11-21), from before the implementation: what it says about the wrappers and core is
+> no longer current. For the present state see [core-data-model.md](../core-data-model.md).
+
 Date: 2026-11-21. Purpose: evidence for the core-owned domain model in `docs/design/core-owned-a2a-boundary.md`.
 Labels: `[verified: ...]` = read in a file or run as a command; `[inferred]` = my reading, not directly demonstrated. "not found" = searched, no evidence.
 No source was edited, no prompt was run, nothing was installed (the 1.0.34 tarball was only downloaded with `npm pack` into the scratchpad to read its `.d.ts`; paths below under `sdk34/` refer to that).

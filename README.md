@@ -56,7 +56,7 @@ These are complementary: an orchestrator built with any A2A SDK can call the wra
 
 | Package | Stable | Canary | Description |
 |---|---|---|---|
-| [`@a2a-wrapper/core`](packages/core/) | [![npm](https://img.shields.io/npm/v/@a2a-wrapper/core.svg)](https://www.npmjs.com/package/@a2a-wrapper/core) | [![canary](https://img.shields.io/npm/v/@a2a-wrapper/core/canary.svg?label=canary&color=orange)](https://www.npmjs.com/package/@a2a-wrapper/core/v/canary) | Shared infrastructure — logging, config loading, event publishing, server factory, session management, CLI scaffold |
+| [`@a2a-wrapper/core`](packages/core/) | [![npm](https://img.shields.io/npm/v/@a2a-wrapper/core.svg)](https://www.npmjs.com/package/@a2a-wrapper/core) | [![canary](https://img.shields.io/npm/v/@a2a-wrapper/core/canary.svg?label=canary&color=orange)](https://www.npmjs.com/package/@a2a-wrapper/core/v/canary) | Shared infrastructure: the A2A protocol and server, run runtime, provider contract, config loading, logging, events |
 | [`a2a-copilot`](a2a-copilot/) | [![npm](https://img.shields.io/npm/v/a2a-copilot.svg)](https://www.npmjs.com/package/a2a-copilot) | [![canary](https://img.shields.io/npm/v/a2a-copilot/canary.svg?label=canary&color=orange)](https://www.npmjs.com/package/a2a-copilot/v/canary) | A2A wrapper for GitHub Copilot SDK. Supports **Bring Your Own Model (BYOK)** — Ollama, OpenAI, Anthropic, Azure, vLLM, or any OpenAI-compatible endpoint |
 | [`a2a-opencode`](a2a-opencode/) | [![npm](https://img.shields.io/npm/v/a2a-opencode.svg)](https://www.npmjs.com/package/a2a-opencode) | [![canary](https://img.shields.io/npm/v/a2a-opencode/canary.svg?label=canary&color=orange)](https://www.npmjs.com/package/a2a-opencode/v/canary) | A2A wrapper for OpenCode — multi-provider out of the box (Anthropic, OpenAI, GitHub Copilot, and more) |
 | [`a2a-claude`](a2a-claude/) | [![npm](https://img.shields.io/npm/v/a2a-claude.svg)](https://www.npmjs.com/package/a2a-claude) | [![canary](https://img.shields.io/npm/v/a2a-claude/canary.svg?label=canary&color=orange)](https://www.npmjs.com/package/a2a-claude/v/canary) | A2A wrapper for Claude — fully spec-compliant agent powered by the official `@anthropic-ai/claude-agent-sdk` |
@@ -92,8 +92,8 @@ Several wrappers are provider-flexible — you are not locked into a single vend
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
 │                          @a2a-wrapper/core                             │
-│      Logger · Config · Events · Server · Session · CLI                 │
-│      Sub-Agents · Memory · Schema                                      │
+│      A2A server · Run runtime · Provider contract · Config · Events    │
+│      Logger · Telemetry · Sub-Agents · Memory                          │
 └──────────────────────────────┬─────────────────────────────────────────┘
                                │
                                ▼
@@ -327,20 +327,20 @@ Adding a new A2A wrapper (e.g. `a2a-claude`) requires no changes to the root con
 
 4. **Add sub-agents support** (optional, ~10 lines): call `bootstrapSubAgents()` inside the provider's `initialize()` and provide a `toXxxMcpEntry()` adapter that maps the canonical `SynthesizedMcpDescriptor` to your wrapper's MCP entry shape. See `a2a-copilot/src/copilot/provider.ts` for a reference implementation.
 
-4. **Set up `package.json`** with:
+5. **Set up `package.json`** with:
    - `name` set to `a2a-<name>`
    - `@a2a-wrapper/core` as a dependency (`"*"`)
    - `publishConfig.access` set to `"public"`
    - `build`, `test`, and `typecheck` scripts
 
-5. **Run `npm install`** at the repo root to link the new package. The `a2a-*` workspace glob in the root `package.json` automatically picks up the new directory.
+6. **Run `npm install`** at the repo root to link the new package. The `a2a-*` workspace glob in the root `package.json` automatically picks up the new directory.
 
-6. **Verify everything works:**
+7. **Verify everything works:**
    ```bash
    npx turbo run build test typecheck
    ```
 
-7. **Create a changeset** for the initial release:
+8. **Create a changeset** for the initial release:
    ```bash
    npx changeset
    ```

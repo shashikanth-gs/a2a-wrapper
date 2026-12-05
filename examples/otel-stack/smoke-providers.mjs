@@ -10,8 +10,8 @@
  *   - a2a.wrapper.core.version
  *   - a2a.task.usage.* from applyUsageSummaryToActiveSpan
  *
- *   phoenix serve
- *   node examples/otel-stack/smoke-providers.mjs
+ * OUT OF DATE: it loads executor classes that no longer exist (the wrappers are providers on
+ * @a2a-wrapper/core now), so it does not run. Kept for reference; see the README of this directory.
  */
 
 import { createRequire } from "node:module";

@@ -231,7 +231,7 @@
           "additionalProperties": {
             "type": "boolean"
           },
-          "description": "Plugins to enable, keyed `\"<plugin-id>@<marketplace-id>\"`, where the marketplace id must appear in `marketplaces`. Maps to the SDK's `settings.enabledPlugins`. Startup fails if an enabled plugin does not load — see the plugin preflight in the executor.",
+          "description": "Plugins to enable, keyed `\"<plugin-id>@<marketplace-id>\"`, where the marketplace id must appear in `marketplaces`. Maps to the SDK's `settings.enabledPlugins`. Startup fails if an enabled plugin does not load — see the plugin preflight in the provider.",
           "type": "object"
         },
         "executablePathOverride": {
