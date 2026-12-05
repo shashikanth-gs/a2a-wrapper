@@ -1,0 +1,98 @@
+<svg width="1200" height="560" viewBox="0 0 1200 560" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="t d" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+  <title id="t">a2a-wrapper: any A2A client talks to five coding agents through one protocol</title>
+  <desc id="d">On the left, any A2A client (your orchestrator, another agent, or curl). It speaks the A2A protocol over JSON-RPC, REST and SSE to five wrapper servers that share @a2a-wrapper/core: a2a-copilot, a2a-claude, a2a-opencode, a2a-codex and a2a-antigravity. Each wrapper drives its own backend: the GitHub Copilot SDK, the Claude Agent SDK, an OpenCode server, the OpenAI Codex SDK and the Google Antigravity Python SDK.</desc>
+  <!-- hero-dark.svg is this file with only the palette in <style> changed. Keep the two in step. -->
+  <style>
+    .ink    { fill: #1f2328; }
+    .muted  { fill: #59636e; }
+    .client { fill: #ddf4ff; stroke: #0969da; }
+    .core   { fill: #f6f8fa; stroke: #0969da; }
+    .wrap   { fill: #0969da; }
+    .onwrap { fill: #ffffff; }
+    .back   { fill: #ffffff; stroke: #d1d9e0; }
+    .line   { stroke: #59636e; }
+    .head   { fill: #59636e; }
+    .pill   { fill: #1a7f37; }
+    .onpill { fill: #ffffff; }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path class="head" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <!-- column captions -->
+  <text class="muted" x="175" y="40" text-anchor="middle" font-size="14" font-weight="600" letter-spacing="1">WHO CALLS</text>
+  <text class="muted" x="635" y="40" text-anchor="middle" font-size="14" font-weight="600" letter-spacing="1">WHAT THIS REPO GIVES YOU</text>
+  <text class="muted" x="1020" y="40" text-anchor="middle" font-size="14" font-weight="600" letter-spacing="1">WHAT DOES THE WORK</text>
+
+  <!-- client -->
+  <rect class="client" x="40" y="208" width="270" height="220" rx="14" stroke-width="2"/>
+  <text class="ink" x="175" y="252" text-anchor="middle" font-size="22" font-weight="700">Any A2A client</text>
+  <text class="muted" x="175" y="296" text-anchor="middle" font-size="16">your orchestrator</text>
+  <text class="muted" x="175" y="326" text-anchor="middle" font-size="16">another agent</text>
+  <text class="muted" x="175" y="356" text-anchor="middle" font-size="16">an A2A SDK or plain curl</text>
+  <text class="muted" x="175" y="400" text-anchor="middle" font-size="13">no backend-specific code</text>
+
+  <!-- protocol arrow -->
+  <line class="line" x1="312" y1="318" x2="466" y2="318" stroke-width="2.5" marker-end="url(#a)"/>
+  <rect class="pill" x="339" y="262" width="100" height="36" rx="18"/>
+  <text class="onpill" x="389" y="286" text-anchor="middle" font-size="17" font-weight="700">A2A</text>
+  <text class="muted" x="389" y="344" text-anchor="middle" font-size="12.5">JSON-RPC · REST · SSE</text>
+  <text class="muted" x="389" y="362" text-anchor="middle" font-size="12.5">v1.0 and v0.3</text>
+
+  <!-- core container -->
+  <rect class="core" x="470" y="62" width="330" height="462" rx="16" stroke-width="2" stroke-dasharray="7 6"/>
+  <text class="ink" x="635" y="96" text-anchor="middle" font-size="19" font-weight="700">@a2a-wrapper/core</text>
+  <text class="muted" x="635" y="119" text-anchor="middle" font-size="12.5">agent card · task lifecycle · streaming</text>
+  <text class="muted" x="635" y="136" text-anchor="middle" font-size="12.5">sessions · cancel · config · telemetry</text>
+
+  <!-- wrappers -->
+  <g font-size="17" font-weight="700" text-anchor="middle">
+    <rect class="wrap" x="495" y="154" width="280" height="56" rx="10"/>
+    <text class="onwrap" x="635" y="188">a2a-copilot</text>
+    <rect class="wrap" x="495" y="224" width="280" height="56" rx="10"/>
+    <text class="onwrap" x="635" y="258">a2a-claude</text>
+    <rect class="wrap" x="495" y="294" width="280" height="56" rx="10"/>
+    <text class="onwrap" x="635" y="328">a2a-opencode</text>
+    <rect class="wrap" x="495" y="364" width="280" height="56" rx="10"/>
+    <text class="onwrap" x="635" y="398">a2a-codex</text>
+    <rect class="wrap" x="495" y="434" width="280" height="56" rx="10"/>
+    <text class="onwrap" x="635" y="468">a2a-antigravity</text>
+  </g>
+
+  <!-- wrapper to backend arrows -->
+  <g class="line" stroke-width="2">
+    <line x1="777" y1="182" x2="876" y2="182" marker-end="url(#a)"/>
+    <line x1="777" y1="252" x2="876" y2="252" marker-end="url(#a)"/>
+    <line x1="777" y1="322" x2="876" y2="322" marker-end="url(#a)"/>
+    <line x1="777" y1="392" x2="876" y2="392" marker-end="url(#a)"/>
+    <line x1="777" y1="462" x2="876" y2="462" marker-end="url(#a)"/>
+  </g>
+
+  <!-- backends -->
+  <g text-anchor="middle">
+    <rect class="back" x="880" y="154" width="280" height="56" rx="10" stroke-width="1.5"/>
+    <text class="ink" x="1020" y="179" font-size="16" font-weight="600">GitHub Copilot</text>
+    <text class="muted" x="1020" y="198" font-size="12.5">Copilot SDK, or your own model (BYOK)</text>
+
+    <rect class="back" x="880" y="224" width="280" height="56" rx="10" stroke-width="1.5"/>
+    <text class="ink" x="1020" y="249" font-size="16" font-weight="600">Claude</text>
+    <text class="muted" x="1020" y="268" font-size="12.5">Claude Agent SDK</text>
+
+    <rect class="back" x="880" y="294" width="280" height="56" rx="10" stroke-width="1.5"/>
+    <text class="ink" x="1020" y="319" font-size="16" font-weight="600">OpenCode</text>
+    <text class="muted" x="1020" y="338" font-size="12.5">OpenCode server 1.x or 2.x, any provider</text>
+
+    <rect class="back" x="880" y="364" width="280" height="56" rx="10" stroke-width="1.5"/>
+    <text class="ink" x="1020" y="389" font-size="16" font-weight="600">OpenAI Codex</text>
+    <text class="muted" x="1020" y="408" font-size="12.5">Codex SDK, sandboxed</text>
+
+    <rect class="back" x="880" y="434" width="280" height="56" rx="10" stroke-width="1.5"/>
+    <text class="ink" x="1020" y="459" font-size="16" font-weight="600">Google Antigravity</text>
+    <text class="muted" x="1020" y="478" font-size="12.5">Python SDK through a managed bridge</text>
+  </g>
+
+  <text class="muted" x="1020" y="536" text-anchor="middle" font-size="13">each with its own tools and MCP servers</text>
+  <text class="muted" x="175" y="536" text-anchor="middle" font-size="13">one protocol to learn</text>
+</svg>
