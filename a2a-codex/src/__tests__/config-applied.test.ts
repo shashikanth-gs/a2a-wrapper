@@ -6,8 +6,9 @@
  *  4. `agent_finished` carried only Codex's running total of the thread, not what the task spent.
  */
 
-import { describe, expect, it } from "vitest";
-import { existsSync, readFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildCodexSdkConfig, type CodexClientLike, type CodexThreadLike, type ThreadOptionsLike } from "../codex/client-factory.js";
@@ -36,15 +37,16 @@ describe("codex.developerInstructions", () => {
   });
 });
 
-/** A client whose `run` answers with fixed text, for `buildContext`. */
-function contextClient(finalResponse: string): { client: CodexClientLike; opened: Array<ThreadOptionsLike | undefined> } {
+/** A client whose `run` answers with fixed text, for `buildContext`. `runs` counts the (paid) turns. */
+function contextClient(finalResponse: string): { client: CodexClientLike; opened: Array<ThreadOptionsLike | undefined>; runs: { count: number } } {
   const opened: Array<ThreadOptionsLike | undefined> = [];
+  const runs = { count: 0 };
   const thread: CodexThreadLike = {
     id: null,
     async runStreamed() { throw new Error("not used"); },
-    async run() { return { finalResponse, items: [], usage: null }; },
+    async run() { runs.count++; return { finalResponse, items: [], usage: null }; },
   };
-  return { opened, client: { startThread: (o) => { opened.push(o); return thread; }, resumeThread: () => thread } };
+  return { opened, runs, client: { startThread: (o) => { opened.push(o); return thread; }, resumeThread: () => thread } };
 }
 
 describe("buildContext", () => {
@@ -77,6 +79,68 @@ describe("buildContext", () => {
 
     await expect(provider.buildContext()).rejects.toThrow(/inside the workspace/i);
     await provider.shutdown();
+  });
+
+  it("checks the path before it runs Codex: a refused path costs no turn", async () => {
+    ctx.config.codex.contextFile = "../outside.md";
+    const { client, runs } = contextClient("text");
+    const provider = new CodexProvider(ctx.config, { clientFactory: () => client });
+
+    await expect(provider.buildContext()).rejects.toThrow(/inside the workspace/i);
+    expect(runs.count).toBe(0);
+    await provider.shutdown();
+  });
+
+  describe("links that leave the workspace", () => {
+    let outside: string;
+    beforeEach(() => {
+      outside = mkdtempSync(join(tmpdir(), "codex-outside-"));
+      writeFileSync(join(outside, "secret.md"), "outside content\n");
+    });
+    afterEach(() => rmSync(outside, { recursive: true, force: true }));
+
+    it("does not write, read or run through a directory link that points outside", async () => {
+      // a junction needs no privilege on Windows; elsewhere this is an ordinary directory symlink
+      symlinkSync(outside, join(ctx.ws, "docs"), "junction");
+      ctx.config.codex.contextFile = "docs/secret.md";
+      const { client, runs } = contextClient("overwritten");
+      const provider = new CodexProvider(ctx.config, { clientFactory: () => client });
+
+      await expect(provider.buildContext()).rejects.toThrow(/inside the workspace/i);
+      expect(runs.count).toBe(0);
+      expect(readFileSync(join(outside, "secret.md"), "utf-8")).toBe("outside content\n");
+      // GET /context must not serve a file outside the workspace either
+      expect(await provider.getContextContent()).toBeNull();
+      await provider.shutdown();
+    });
+
+    it("does not write or read through a file link that points outside", async (t) => {
+      try {
+        symlinkSync(join(outside, "secret.md"), join(ctx.ws, "context.md"), "file");
+      } catch {
+        t.skip(); // creating a file symlink needs a privilege this machine does not grant
+        return;
+      }
+      const { client, runs } = contextClient("overwritten");
+      const provider = new CodexProvider(ctx.config, { clientFactory: () => client });
+
+      await expect(provider.buildContext()).rejects.toThrow(/inside the workspace/i);
+      expect(runs.count).toBe(0);
+      expect(readFileSync(join(outside, "secret.md"), "utf-8")).toBe("outside content\n");
+      expect(await provider.getContextContent()).toBeNull();
+      await provider.shutdown();
+    });
+
+    it("still writes into a real sub-directory of the workspace, creating it when needed", async () => {
+      mkdirSync(join(ctx.ws, "notes"));
+      ctx.config.codex.contextFile = "notes/deep/context.md";
+      const { client } = contextClient("fine");
+      const provider = new CodexProvider(ctx.config, { clientFactory: () => client });
+
+      await provider.buildContext();
+      expect(readFileSync(join(ctx.ws, "notes", "deep", "context.md"), "utf-8")).toBe("fine\n");
+      await provider.shutdown();
+    });
   });
 });
 

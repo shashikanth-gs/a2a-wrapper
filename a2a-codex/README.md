@@ -432,7 +432,7 @@ Call `CancelTask` (v1 JSON-RPC) or `tasks/cancel` (v0.3 JSON-RPC) to cancel an i
 
 POST body (optional): `{ "prompt": "Describe the API layer in detail." }`
 
-`GET /context` returns the file `codex.contextFile` (default `context.md`) from the workspace as Markdown, or `404` when it does not exist. `POST /context/build` answers `{ status, message, response, context }`: `response` is the description Codex wrote and `context` the current content of the file (or `null`). The Codex thread is read-only, so the wrapper writes the answer to the file itself (overwriting an earlier one); `GET /context` then serves it. If Codex returns no text the call fails with `500` and nothing is written. `codex.contextFile` must name a file inside the workspace. The build thread uses Codex's own default model, not `codex.model`.
+`GET /context` returns the file `codex.contextFile` (default `context.md`) from the workspace as Markdown, or `404` when it does not exist. `POST /context/build` answers `{ status, message, response, context }`: `response` is the description Codex wrote and `context` the current content of the file (or `null`). The Codex thread is read-only, so the wrapper writes the answer to the file itself (overwriting an earlier one); `GET /context` then serves it. If Codex returns no text the call fails with `500` and nothing is written. `codex.contextFile` must name a file inside the workspace; the path is checked before Codex runs (a refused path costs no turn), and a symlink or junction that takes it outside the workspace is refused, for the write and for `GET /context` alike. The build thread uses Codex's own default model, not `codex.model`.
 
 ## CLI Reference
 
@@ -486,7 +486,7 @@ OS / Container boundary
 3. **MCP server permissions** — Each MCP server runs as a separate process (stdio) or connects to an external endpoint (http). Scope their permissions via the `args`, `env`, and `enabledTools` / `disabledTools` settings.
    In headless mode Codex cannot prompt, so MCP tools must be pre-approved or calls fail with `MCP tool call requires approval, but approval policy is never`. Set `defaultToolsApprovalMode: "approve"` on the server (or `toolApprovalModes: { "tool": "approve" }` per tool); values: `auto`, `prompt`, `writes`, `approve`. The `subAgents` bridge is pre-approved automatically.
 
-The HTTP server itself has **no authentication**: anyone who can reach the port can send tasks, cancel them and call `/context/build`. Keep it on a trusted network or behind a gateway that authenticates callers.
+The HTTP server itself has **no authentication**: anyone who can reach the port can send tasks, cancel them and call `/context/build`, which spends a model turn and overwrites the context file in the workspace with the model's answer. Keep it on a trusted network or behind a gateway that authenticates callers.
 
 ## Docker
 

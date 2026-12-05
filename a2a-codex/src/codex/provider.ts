@@ -14,7 +14,7 @@
 
 import { createRequire } from "node:module";
 import { existsSync, statSync } from "node:fs";
-import { mkdir, readFile as fsReadFile, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile as fsReadFile, realpath, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve as resolvePath } from "node:path";
 import {
   RunObservability,
@@ -287,7 +287,14 @@ export class CodexProvider implements ProviderExecutor {
   // ─── Context build (HTTP routes) ──────────────────────────────────────────
 
   async getContextContent(): Promise<string | null> {
-    const contextPath = this.contextPath();
+    let contextPath: string | null;
+    try {
+      contextPath = await this.checkedContextPath();
+    } catch (e) {
+      // a path that leaves the workspace (also through a link) is never served
+      log.warn("Context file not served", { error: (e as Error).message });
+      return null;
+    }
     if (!contextPath) return null;
     try {
       return await fsReadFile(contextPath, "utf-8");
@@ -298,6 +305,8 @@ export class CodexProvider implements ProviderExecutor {
 
   async buildContext(prompt?: string): Promise<string> {
     await this.initialize();
+    // Before the (paid) turn: a path that would be refused must not cost one.
+    if (!(await this.checkedContextPath())) throw new Error("codex.workingDirectory is required to write the context file.");
 
     const codex = this.config.codex;
     const contextPrompt =
@@ -318,9 +327,11 @@ export class CodexProvider implements ProviderExecutor {
     const response = result.finalResponse ?? "";
     // Codex ran read-only, so it cannot write the file: the wrapper does, or `GET /context` would never have it.
     if (!response.trim()) throw new Error("Codex returned no description; the context file was not written.");
-    const contextPath = this.contextPath();
+    // Checked again: the turn took time, and the workspace may have changed under it.
+    const contextPath = await this.checkedContextPath();
     if (!contextPath) throw new Error("codex.workingDirectory is required to write the context file.");
     await mkdir(dirname(contextPath), { recursive: true });
+    await this.checkedContextPath();
     await writeFile(contextPath, response.endsWith("\n") ? response : `${response}\n`, "utf-8");
     log.info("Context file written", { path: contextPath, len: response.length });
     return response;
@@ -336,6 +347,36 @@ export class CodexProvider implements ProviderExecutor {
     if (!rel || rel.startsWith("..") || isAbsolute(rel)) {
       throw new Error(`codex.contextFile must name a file inside the workspace, got "${codex.contextFile}".`);
     }
+    return target;
+  }
+
+  /**
+   * {@link contextPath}, and also refused when a link takes it out of the workspace: the file itself, or any directory on
+   * the way to it, may be a symlink (or a Windows junction) that points elsewhere. What exists of the path is resolved
+   * and must still be inside the resolved workspace.
+   */
+  private async checkedContextPath(): Promise<string | null> {
+    const target = this.contextPath();
+    if (!target) return null;
+    const refuse = (): never => {
+      throw new Error(`codex.contextFile must name a file inside the workspace, got "${this.config.codex.contextFile}" (it leaves the workspace through a link).`);
+    };
+    const root = await realpath(resolvePath(this.config.codex.workingDirectory!));
+    // the deepest part of the path that exists (a dangling link exists as a link, and is refused)
+    let existing = target;
+    for (;;) {
+      const stat = await lstat(existing).catch(() => null);
+      if (stat) {
+        if (stat.isSymbolicLink() && !(await realpath(existing).catch(() => null))) refuse();
+        break;
+      }
+      const parent = dirname(existing);
+      if (parent === existing) break;
+      existing = parent;
+    }
+    const real = await realpath(existing);
+    const rel = relative(root, real);
+    if (rel.startsWith("..") || isAbsolute(rel)) refuse();
     return target;
   }
 
