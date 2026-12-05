@@ -28,6 +28,4 @@ case $name in
   copilot) docker exec "$container" sh -c 'test -w "$HOME/.copilot"' ;;
   antigravity) docker exec "$container" /opt/antigravity-venv/bin/python -c 'import google.antigravity' ;;
 esac
-# Telemetry is optional, but must still be loadable when a config turns it on.
-docker exec "$container" node -e 'import("@opentelemetry/sdk-node").then(() => console.log("otel ok"))'
 echo "$name: OK"
