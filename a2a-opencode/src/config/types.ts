@@ -267,7 +267,7 @@ export interface AgentConfig {
   /**
    * Optional memory configuration for persisting instructions and skills.
    * When present, the materializer writes these to backend-specific paths
-   * in the workspace directory during executor initialization.
+   * in the workspace directory during provider initialization.
    */
   memory?: MemoryConfig;
   /**

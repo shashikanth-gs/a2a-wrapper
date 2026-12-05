@@ -1,5 +1,8 @@
 # Provider research: OpenAI Codex
 
+> Historical research snapshot (2026-11-21), from before the implementation: what it says about the wrappers and core is
+> no longer current. For the present state see [core-data-model.md](../core-data-model.md).
+
 Research date: 2026-11-21. Read-only investigation. Evidence labels: [verified: source] or [inferred].
 
 ## Sources

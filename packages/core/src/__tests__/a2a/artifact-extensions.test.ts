@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { corePartsText, fromA2AArtifact, toArtifactUpdate } from "../../index.js";
+import { corePartsText } from "../../index.js";
+import { fromA2AArtifact, toArtifactUpdate } from "../../legacy.js";
 
 describe("CoreArtifact.extensions", () => {
   it("is rendered as the artifact's extension URIs and read back", () => {

@@ -4,11 +4,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as core from "../../index.js";
+import * as legacy from "../../legacy.js";
 import {
   ABORT_FAILED_OUTCOME,
   ANONYMOUS_CALLER,
-  CANCELED,
-  TaskRunRegistry,
   type AbortOutcome,
   type CoreInteraction,
   type CoreMessage,
@@ -22,6 +21,7 @@ import {
   type RunRecord,
   type SteerOutcome,
 } from "../../index.js";
+import { CANCELED, TaskRunRegistry } from "../../legacy.js";
 
 const modelDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "model");
 const modelFiles = readdirSync(modelDir).filter((f) => f.endsWith(".ts"));
@@ -57,12 +57,19 @@ describe("model/ source", () => {
 });
 
 describe("public exports", () => {
-  it("keeps every pre-existing export", () => {
+  it("keeps every pre-existing export, from the main entry point or the legacy subpath", () => {
+    for (const name of ["buildAgentCard", "BaseSessionManager", "LlmUsageAccumulator", "createProviderServer", "createProviderTestServer"]) {
+      expect((core as Record<string, unknown>)[name], name).toBeDefined();
+    }
     for (const name of [
       "TaskRunRegistry", "CANCELED", "DEFAULT_ABORT_TIMEOUT_MS", "TaskState", "publishStatus", "publishTask",
-      "extractUserText", "createA2AServer", "buildAgentCard", "BaseSessionManager", "LlmUsageAccumulator",
+      "extractUserText", "createA2AServer", "createCli", "buildAgentCard", "createTestServer", "instrumentExecutor",
     ]) {
-      expect((core as Record<string, unknown>)[name], name).toBeDefined();
+      expect((legacy as Record<string, unknown>)[name], name).toBeDefined();
+    }
+    // The SDK-typed ones are not in the main entry point any more.
+    for (const name of ["TaskState", "publishStatus", "createA2AServer", "TaskRunRegistry"]) {
+      expect((core as Record<string, unknown>)[name], name).toBeUndefined();
     }
   });
 

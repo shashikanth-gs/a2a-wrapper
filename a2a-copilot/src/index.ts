@@ -10,13 +10,6 @@ export type { ServerHandle, CopilotServerOptions } from "./server/index.js";
 export { CopilotProvider } from "./copilot/provider.js";
 export type { CopilotProviderOptions } from "./copilot/provider.js";
 
-export {
-  publishStatus,
-  publishFinalArtifact,
-  publishStreamingChunk,
-  publishLastChunkMarker,
-} from "@a2a-wrapper/core";
-
 export { resolveConfig, loadConfigFile, loadEnvOverrides } from "./config/loader.js";
 export type {
   AgentConfig,

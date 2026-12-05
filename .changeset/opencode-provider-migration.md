@@ -7,7 +7,7 @@ a2a-opencode is now built on `@a2a-wrapper/core`'s provider contract and no long
 ## Breaking
 
 - `OpenCodeExecutor`, `SessionManager` and `PermissionHandler` are removed from the public API (`a2a-opencode` and `a2a-opencode/opencode`), with no shim, and so are the `publishStatus`, `publishFinalArtifact`, `publishStreamingChunk` and `publishLastChunkMarker` re-exports (they publish on an SDK event bus, which only core may touch). `OpenCodeProvider` replaces them: it implements `ProviderExecutor` of `@a2a-wrapper/core` (`run`, `steer`, `abort`, `abortOrphan`, `release`, `probeSession`, ...), not the SDK's `AgentExecutor`. Code that called `executor.execute(ctx, bus)` or `cancelTask` must go through the server (or core's `RunRegistry` / `CoreExecutor`).
-- `createA2AServer(config)` now takes `(config, { runStore?, eventTransport? })` and returns `{ provider, registry, ... }` (a `ProviderServerHandle`) instead of a handle whose `executor` was an `OpenCodeExecutor`; `handle.executor` is core's executor. `buildContext` is on `handle.provider`. Custom event transports are passed as `{ eventTransport }` (it used to be `executor.customTransport`).
+- `createA2AServer(config)` now takes `(config, { runStore?, eventTransport? })` and returns `{ provider, registry, ... }` (a `ProviderServerHandle`) instead of a handle whose `executor` was an `OpenCodeExecutor`; there is no `handle.executor` (see below). `buildContext` is on `handle.provider`. Custom event transports are passed as `{ eventTransport }` (it used to be `executor.customTransport`).
 - The package no longer declares `@a2a-js/sdk` (core still lists it as a peer dependency).
 - `OpenCodeBackend.sessionPromptAsync` returns the 2.x inbox item the prompt was admitted as and accepts a delivery mode; the backend gained the optional `inboxList` / `inboxCancel`; the 2.x client passes more server events on (`session.execution.started`, the inbox events, `permission.replied`, and how an execution ended on the idle event); `usageRecordFromMessage` moved to `opencode/usage`.
 
@@ -21,3 +21,9 @@ Small, additive differences in what a client sees: the redundant `submitted` sta
 - **Permissions and questions through the A2A client**: the new `interactions` config section (`mode`, `timeoutMs`, `onTimeout`, `autoAnswer`; `--interactions`, `INTERACTIONS_MODE`). The default (`auto`, no rules) keeps today's behaviour (`features.autoApprovePermissions` / `autoAnswerQuestions`: `always` replies and first-option answers). With `ask`, new sessions ask for edits, shell commands, MCP, fetch and sub-agents (reads stay allowed), permission requests and the `question` tool arrive as `input-required` with the options allow once / always allow / deny, and the task resumes on the reply.
 - `timeouts.steerAck` and `session.maxAge` (optional hard maximum age of a session). **`session.ttl` keeps its meaning**: an idle expiry measured from the last use of a context (the other wrappers' `ttl` is a maximum age); `0` disables it; `session.cleanupInterval` still sweeps idle contexts, now by forgetting their binding (the OpenCode session stays on the server, as it always did).
 - If the event stream gives up reconnecting, the polling fallback (`features.enablePollingFallback`) now takes over; before, the task waited for the prompt timeout.
+
+## Breaking: no A2A SDK types in the public API (#112)
+
+- `buildAgentCard` returns `@a2a-wrapper/core`'s own `AgentCard` type (the served card is byte-for-byte unchanged).
+- The server handle is core-typed (`app`, `server`, `provider`, `registry`, `eventTransport`, `shutdown()`); `handle.executor` is no longer part of the type. SDK-typed objects are in `@a2a-wrapper/core/legacy`.
+- The build now removes `dist` first, so removed files can no longer be published.

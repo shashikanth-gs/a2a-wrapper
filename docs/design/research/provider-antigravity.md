@@ -1,5 +1,8 @@
 # Provider research: Google Antigravity (a2a-antigravity)
 
+> Historical research snapshot (2026-11-21), from before the implementation: what it says about the wrappers and core is
+> no longer current. For the present state see [core-data-model.md](../core-data-model.md).
+
 Date: 2026-11-21. Scope: evidence for the core-owned domain model in `docs/design/core-owned-a2a-boundary.md`.
 Method: read the wrapper source (ground truth for what is reachable today) and the upstream Python SDK docs/source on GitHub and PyPI (read-only, no code run, no install; `google.antigravity` is not installed on this machine).
 

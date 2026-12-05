@@ -50,6 +50,7 @@
  * @module server/factory
  */
 
+import type { KeyObject, JsonWebKey, webcrypto } from "node:crypto";
 import express, { type Express, type RequestHandler } from "express";
 import { AGENT_CARD_PATH, A2A_VERSION_HEADER, AgentCard } from "@a2a-js/sdk";
 import type { AgentCardSignatureGenerator } from "@a2a-js/sdk";
@@ -73,17 +74,25 @@ import { RunRegistry, type RunRegistryOptions } from "../runtime/run-registry.js
 import { instrumentExecutor } from "../telemetry/instrument.js";
 import { PEER_HEADER } from "../telemetry/propagation.js";
 import type { OtelConfig } from "../telemetry/types.js";
-import { buildAgentCard, buildAgentCardForUrls, buildLegacyAgentCard } from "./agent-card.js";
+import { buildSdkAgentCard, buildAgentCardForUrls, buildLegacyAgentCard } from "./agent-card.js";
 import type { BuildAgentCardInput } from "./agent-card.js";
 
-/** Arguments accepted by `@a2a-js/sdk`'s `generateAgentCardSignature`. */
+/** A JWS header (RFC 7515). */
+export interface JwsHeader {
+  alg?: string;
+  kid?: string;
+  typ?: string;
+  [parameter: string]: unknown;
+}
+
+/** How to sign the agent card (JWS, RFC 7515). */
 export interface AgentCardSigningOptions {
-  /** Private key used to sign the card. Passed through to `jose`. */
-  privateKey: Parameters<typeof generateAgentCardSignature>[0];
-  /** Protected JWS header. The SDK's verifier requires `alg`, `kid`, and `typ`. */
-  protectedHeader: Parameters<typeof generateAgentCardSignature>[1];
+  /** Private key used to sign the card: a `CryptoKey`, a Node `KeyObject` or a JWK. Passed through to `jose`. */
+  privateKey: webcrypto.CryptoKey | KeyObject | JsonWebKey;
+  /** Protected JWS header. `alg` is required to sign; verifiers also require `kid` and `typ`. */
+  protectedHeader: JwsHeader & { alg: string };
   /** Optional unprotected JWS header. */
-  header?: Parameters<typeof generateAgentCardSignature>[2];
+  header?: JwsHeader;
 }
 
 /**
@@ -123,14 +132,8 @@ import type { A2AExecutor } from "../executor/types.js";
 
 // ─── ServerOptions ──────────────────────────────────────────────────────────
 
-/**
- * Optional customization hooks for the A2A server.
- *
- * Wrapper projects pass these options to {@link createA2AServer} to inject
- * custom routes and override protocol-level defaults without modifying the
- * core server wiring.
- */
-export interface ServerOptions {
+/** The options {@link createA2AServer} and {@link createProviderServer} share. */
+export interface CommonServerOptions {
   /**
    * A2A protocol version advertised in the `A2A-Version` response header.
    *
@@ -165,17 +168,6 @@ export interface ServerOptions {
   onListening?: (info: { port: number; hostname: string; advertiseHost: string; advertiseProtocol: string }) => void;
 
   /**
-   * Hook invoked after standard routes are registered but **before** the
-   * server starts listening. Use this to mount wrapper-specific endpoints
-   * (e.g. `/context`, `/context/build`, `/mcp/status`).
-   *
-   * @param app      - The Express application instance.
-   * @param executor - The initialized executor, available for route handlers
-   *                   that need to delegate to the backend.
-   */
-  registerRoutes?: (app: Express, executor: A2AExecutor) => void;
-
-  /**
    * Custom event transport for sideband observability events.
    *
    * When provided, this transport is used instead of the built-in transports
@@ -207,6 +199,26 @@ export interface ServerOptions {
    * Wrapper package version for OTel attributes.
    */
   wrapperVersion?: string;
+}
+
+/**
+ * Optional customization hooks for the A2A server.
+ *
+ * Callers pass these options to {@link createA2AServer} to inject
+ * custom routes and override protocol-level defaults without modifying the
+ * core server wiring.
+ */
+export interface ServerOptions extends CommonServerOptions {
+  /**
+   * Hook invoked after standard routes are registered but **before** the
+   * server starts listening. Use this to mount wrapper-specific endpoints
+   * (e.g. `/context`, `/context/build`, `/mcp/status`).
+   *
+   * @param app      - The Express application instance.
+   * @param executor - The initialized executor, available for route handlers
+   *                   that need to delegate to the backend.
+   */
+  registerRoutes?: (app: Express, executor: A2AExecutor) => void;
 
   /**
    * Opt in to the core-owned run runtime for this server. When set, the factory
@@ -228,22 +240,13 @@ export interface ServerOptions {
 
 // ─── ServerHandle ───────────────────────────────────────────────────────────
 
-/**
- * Handle returned by {@link createA2AServer} for lifecycle management.
- *
- * Callers use this handle to access the Express app (e.g. for supertest),
- * the underlying HTTP server, the initialized executor, and a `shutdown`
- * method for graceful teardown.
- */
-export interface ServerHandle {
+/** What every server handle offers: the Express app, the HTTP server and `shutdown`. */
+export interface BaseServerHandle {
   /** The Express application instance with all routes registered. */
   app: Express;
 
   /** The Node.js HTTP server returned by `app.listen()`. */
   server: ReturnType<Express["listen"]>;
-
-  /** The initialized backend executor. */
-  executor: A2AExecutor;
 
   /**
    * Custom event transport supplied via {@link ServerOptions.eventTransport}.
@@ -262,6 +265,12 @@ export interface ServerHandle {
    * calls `executor.shutdown()` for backend cleanup.
    */
   shutdown(): Promise<void>;
+}
+
+/** Handle returned by {@link createA2AServer}: the {@link BaseServerHandle} plus the executor. */
+export interface ServerHandle extends BaseServerHandle {
+  /** The initialized backend executor. */
+  executor: A2AExecutor;
 }
 
 // ─── createA2AServer ────────────────────────────────────────────────────────
@@ -306,7 +315,7 @@ export interface ServerHandle {
  *
  * @example
  * ```typescript
- * import { createA2AServer } from "@a2a-wrapper/core";
+ * import { createA2AServer } from "@a2a-wrapper/core/legacy";
  * import { MyExecutor } from "./my-executor.js";
  *
  * const handle = await createA2AServer(
@@ -351,14 +360,18 @@ export async function createA2AServer<T extends BuildAgentCardInput>(
   // ── 2. Agent card (static, used for request-handler-internal version
   //      validation only — the /.well-known/agent-card.json route below
   //      rebuilds a fresh, per-request card with dynamic URLs) ────────────
-  const agentCard = buildAgentCard(config);
+  const agentCard = buildSdkAgentCard(config);
 
   // ── Signed Agent Card (optional) ─────────────────────────────────────────
   // A programmatic `options.agentCardSigning` override takes priority over
   // `config.agentCard.signing` (same override pattern as `eventTransport`).
   const signingOptions = options?.agentCardSigning ?? resolveAgentCardSigningFromConfig(config.agentCard.signing);
   const agentCardSignatureGenerator: AgentCardSignatureGenerator | undefined = signingOptions
-    ? generateAgentCardSignature(signingOptions.privateKey, signingOptions.protectedHeader, signingOptions.header)
+    ? generateAgentCardSignature(
+        signingOptions.privateKey as Parameters<typeof generateAgentCardSignature>[0],
+        signingOptions.protectedHeader as Parameters<typeof generateAgentCardSignature>[1],
+        signingOptions.header as Parameters<typeof generateAgentCardSignature>[2],
+      )
     : undefined;
 
   // ── 3. A2A SDK request handler ──────────────────────────────────────────
@@ -526,8 +539,14 @@ export async function createA2AServer<T extends BuildAgentCardInput>(
 
 // ─── createProviderServer ───────────────────────────────────────────────────
 
-/** Options of {@link createProviderServer}: the {@link ServerOptions} (minus `runRegistry`, which it builds) and the run runtime's. */
-export interface ProviderServerOptions extends Omit<ServerOptions, "runRegistry"> {
+/** Options of {@link createProviderServer}: the common server options and the run runtime's. */
+export interface ProviderServerOptions extends CommonServerOptions {
+  /** Mount extra routes after the standard ones, **before** the server starts listening. */
+  registerRoutes?: (app: Express) => void;
+
+  /** Run the startup sweep over non-terminal run records before listening. @default true */
+  sweepOnStart?: boolean;
+
   /**
    * Options of the run runtime (`RunRegistry`): the run store, interaction policy, authorizer, binding TTL, timeouts.
    * Everything but `provider`, which is the first argument.
@@ -535,8 +554,8 @@ export interface ProviderServerOptions extends Omit<ServerOptions, "runRegistry"
   registry?: Omit<RunRegistryOptions, "provider">;
 }
 
-/** What {@link createProviderServer} returns: the usual handle plus the run runtime it built. */
-export interface ProviderServerHandle extends ServerHandle {
+/** What {@link createProviderServer} returns: the server and the run runtime it built. */
+export interface ProviderServerHandle extends BaseServerHandle {
   /** The run runtime (cancel, steering, interactions, context bindings) over the provider. */
   registry: RunRegistry;
   /** The provider, as passed or built. */

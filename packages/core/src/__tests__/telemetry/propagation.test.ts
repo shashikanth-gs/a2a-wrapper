@@ -10,21 +10,19 @@ import { context, trace, ROOT_CONTEXT, type Context } from "@opentelemetry/api";
 import type { RequestContext, ExecutionEventBus } from "@a2a-js/sdk/server";
 import {
   setOtelTracer,
-  instrumentExecutor,
   parseTraceparent,
   sanitizeTracestate,
   resolvePropagationSettings,
-  collectInboundCarrier,
   isTrustedPeer,
   effectiveInboundPolicy,
   resolveExporterHeaders,
   PEER_HEADER,
   AgentEventEmitter,
   runWithTaskOtelStore,
-  type A2AExecutor,
   type OtelTracerLike,
   type OtelSpanLike,
 } from "../../index.js";
+import { instrumentExecutor, collectInboundCarrier, type A2AExecutor } from "../../legacy.js";
 
 // ─── A minimal AsyncLocalStorage context manager (no SDK dependency) ─────────
 

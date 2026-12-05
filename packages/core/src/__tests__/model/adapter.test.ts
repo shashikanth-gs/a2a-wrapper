@@ -9,15 +9,21 @@ import {
   FILE_URI_META_KEY,
   UNKNOWN_PART_META_KEY,
   USAGE_META_KEY,
+  classifyState,
+  isInterruptedState,
+  isRepresentableState,
+  isTerminalState,
+  usageFromMetadata,
+  usageToMetadata,
+  type CorePart,
+  type CoreUsage,
+} from "../../index.js";
+import {
   fromA2AArtifact,
   fromA2AMessage,
   fromA2APart,
   fromA2ATaskState,
   fromStatusUpdate,
-  classifyState,
-  isInterruptedState,
-  isRepresentableState,
-  isTerminalState,
   coreRequestFromContext,
   callerFromContext,
   toA2AMessage,
@@ -25,11 +31,7 @@ import {
   toA2ATaskState,
   toArtifactUpdate,
   toStatusUpdate,
-  usageFromMetadata,
-  usageToMetadata,
-  type CorePart,
-  type CoreUsage,
-} from "../../index.js";
+} from "../../legacy.js";
 
 const textPart = (text: string, extra: Partial<Part> = {}): Part => ({
   content: { $case: "text", value: text },

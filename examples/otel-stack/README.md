@@ -78,11 +78,8 @@ Provider-only smoke (no Phoenix) lives with the stub:
 node examples/mock-ollama/smoke.mjs
 ```
 
-Optional lower-level script (executor + fake client, no CLI spawn):
-
-```bash
-node examples/otel-stack/smoke-providers.mjs
-```
+`smoke-providers.mjs` no longer runs: it loads the `ClaudeExecutor` and `CopilotExecutor` classes, which the move to
+core's provider contract removed. Use `cookout-byok.mjs` or `examples/mock-ollama/smoke.mjs` instead.
 
 ## What you should see
 

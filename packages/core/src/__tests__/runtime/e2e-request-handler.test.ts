@@ -9,10 +9,7 @@ import { describe, it, expect, vi } from "vitest";
 import { TaskState } from "@a2a-js/sdk";
 import { DefaultRequestHandler, InMemoryTaskStore, ServerCallContext } from "@a2a-js/sdk/server";
 import {
-  CoreExecutor,
   InMemoryRunStore,
-  OrphanGuardTaskStore,
-  RunEventBusManager,
   RunRegistry,
   newRecordHeader,
   type CoreInteractionRequest,
@@ -20,6 +17,7 @@ import {
   type InteractionRuntime,
   type RunInteractionHandle,
 } from "../../index.js";
+import { CoreExecutor, OrphanGuardTaskStore, RunEventBusManager } from "../../legacy.js";
 import { makeProvider, tick } from "./harness.js";
 
 const agentCard: any = { name: "t", description: "t", capabilities: { streaming: true }, defaultInputModes: [], defaultOutputModes: [], skills: [] };

@@ -17,16 +17,11 @@ import {
   UNKNOWN_PART_META_KEY,
   USAGE_META_KEY,
   WIRE_EXTENSIONS,
-  agentExtensionDeclarations,
-  callerFromContext,
-  coreRequestFromContext,
   decodePart,
   decodeRecord,
   deliveryFromSteer,
   encodePart,
   encodeRecord,
-  fromA2AMessage,
-  fromA2APart,
   initialInteractionState,
   isApproval,
   isJson,
@@ -38,7 +33,6 @@ import {
   redactSecretAnswers,
   renderInteractionText,
   replyCodeFor,
-  toA2APart,
   usageDelta,
   usageFromMetadata,
   usageToMetadata,
@@ -55,6 +49,14 @@ import {
   type PendingInteraction,
   type RunRecord,
 } from "../../index.js";
+import {
+  agentExtensionDeclarations,
+  callerFromContext,
+  coreRequestFromContext,
+  fromA2AMessage,
+  fromA2APart,
+  toA2APart,
+} from "../../legacy.js";
 
 const by: CoreCaller = { id: "anonymous", kind: "anonymous" };
 const text = (t: string): CorePart[] => [{ kind: "text", text: t }];

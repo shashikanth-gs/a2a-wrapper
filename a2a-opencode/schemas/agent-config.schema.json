@@ -158,7 +158,7 @@
         },
         "memory": {
           "$ref": "#/definitions/MemoryConfig",
-          "description": "Optional memory configuration for persisting instructions and skills. When present, the materializer writes these to backend-specific paths in the workspace directory during executor initialization."
+          "description": "Optional memory configuration for persisting instructions and skills. When present, the materializer writes these to backend-specific paths in the workspace directory during provider initialization."
         },
         "opencode": {
           "$ref": "#/definitions/OpenCodeConfig",

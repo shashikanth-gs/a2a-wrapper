@@ -7,16 +7,8 @@
 import { describe, it, expect } from "vitest";
 import { TaskState } from "@a2a-js/sdk";
 import { DefaultRequestHandler, InMemoryTaskStore, ServerCallContext } from "@a2a-js/sdk/server";
-import {
-  CoreExecutor,
-  InMemoryRunStore,
-  OrphanGuardTaskStore,
-  RunEventBusManager,
-  RunRegistry,
-  SESSION_NOT_FOUND,
-  type CoreRequest,
-  type CoreTaskRun,
-} from "../../index.js";
+import { InMemoryRunStore, RunRegistry, SESSION_NOT_FOUND, type CoreRequest, type CoreTaskRun } from "../../index.js";
+import { CoreExecutor, OrphanGuardTaskStore, RunEventBusManager } from "../../legacy.js";
 import { makeProvider } from "../runtime/harness.js";
 
 const agentCard: any = { name: "t", description: "t", capabilities: { streaming: true }, defaultInputModes: [], defaultOutputModes: [], skills: [] };

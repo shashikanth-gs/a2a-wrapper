@@ -99,7 +99,10 @@ export interface AntigravityConfig {
   /**
    * An SDK conversation id every session resumes: one fixed conversation shared by all contexts. Omitted by default.
    * While it is set no context is bound to a conversation (`session.reuseByContext`, `ttl` and `idleTtl` do not apply) and
-   * every message opens its own SDK session on it. Needs `saveDir`.
+   * every message opens its own SDK session on it. Needs `saveDir` (a warning is logged at start-up without it), and the
+   * conversation must already exist there: it is resumed, also after a restart, and an id that does not exist makes every
+   * message fail with the SDK's "cannot resume" error. To get an id, run once without `conversationId` and take the name
+   * of the `<id>.db` file in `saveDir`.
    */
   conversationId?: string;
   /** JSON schema object or path string for structured output. */

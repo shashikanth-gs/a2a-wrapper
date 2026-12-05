@@ -8,18 +8,20 @@ import { Role, TaskState } from "@a2a-js/sdk";
 import { ServerCallContext } from "@a2a-js/sdk/server";
 import {
   DELIVERY_RESULT_META_KEY,
-  RunEventBusManager,
   RunRegistry,
   WIRE_EXTENSIONS,
-  agentExtensionDeclarations,
   deliveryResultFromMetadata,
   deliveryResultText,
   deliveryResultToMetadata,
+  type DeliveryResult,
+} from "../../index.js";
+import {
+  RunEventBusManager,
+  agentExtensionDeclarations,
   fromA2AMessage,
   toDeliveryAckMessage,
   toStatusUpdate,
-  type DeliveryResult,
-} from "../../index.js";
+} from "../../legacy.js";
 import { isPrivateBus, takeReplyClaim } from "../../a2a/bus-manager.js";
 import { makeInit, makeProvider, tick } from "../runtime/harness.js";
 

@@ -1,6 +1,13 @@
 # Core-owned A2A boundary
 
-Status: proposal, for discussion. The data model and provider contract are in [core-data-model.md](core-data-model.md), designed from evidence in [research/](research/); where they differ (abort outcome, `run.ask` handle, no `inbox`), that document supersedes sections 4 to 7 here. Related: #64 (A2A conformance epic), #65, #66, #67, #68, #69, #71, #57, #49.
+Status (as of #112): **implemented** on the `integration/core-boundary-impl` branch: the guard tests, core's domain model and
+A2A adapter, the core-owned cancel, interactions, steering and context binding runtimes, all five wrappers on
+`ProviderExecutor`, and no SDK type in the public API (#105 to #112; the issues close when the work reaches `main`).
+**Still open:** a persistent `RunStore` (#69); authentication (#68) and a real `authorize` (allow-all today); provider names in
+core's public telemetry API (#114); `abortOrphan` honesty and `RunRecord.sessionRef` (#127); Codex usage semantics and version
+pinning (#129). The text below began as a proposal and keeps its original reasoning; "today" in it means before this work.
+
+The data model and provider contract are in [core-data-model.md](core-data-model.md), designed from evidence in [research/](research/); where they differ (abort outcome, `run.ask` handle, no `inbox`), that document supersedes sections 4 to 7 here. Related: #64 (A2A conformance epic), #65, #66, #67, #68, #69, #71, #57, #49.
 
 ## 1. Principles
 
@@ -23,6 +30,9 @@ SDK version it runs on.
    vocabulary; core translates to and from A2A.
 
 ## 2. Where we are (measured)
+
+**Update (#112, done).** No wrapper imports or depends on `@a2a-js/sdk`, and core's main entry point exports no SDK type. The
+SDK-typed API is in the deprecated subpath `@a2a-wrapper/core/legacy`. The measurements below describe the starting point.
 
 - Each wrapper imports `@a2a-js/sdk` in exactly one source file, its executor, as `import type`, and lists
   it as a dependency. They use it to type `execute(ctx, bus)`; the only fields read are `taskId`,
@@ -48,9 +58,13 @@ provider SDK <-> provider wrapper <-> core domain model <-> A2A adapter <-> @a2a
 
 Enforced by tests:
 
-- Only `packages/core/src/a2a/**` imports `@a2a-js/sdk`. A guard test fails if any other file, or any
-  wrapper `package.json`, references it.
-- Core's public `index.ts` exports no SDK type.
+- Only core depends on `@a2a-js/sdk`. A guard test (`sdk-import-boundary.test.ts`) fails if any wrapper source file or
+  `package.json` references it. Inside core the boundary is **not** yet limited to `src/a2a/**` as drawn above: the server
+  (`server/agent-card.ts`, `server/factory.ts`), the legacy-side event and executor modules (`events/event-publisher.ts`,
+  `events/part-utils.ts`, `events/transport.ts`, `executor/types.ts`, `executor/task-runs.ts`), the executor telemetry
+  (`telemetry/context.ts`, `instrument.ts`, `observability.ts`, `propagation.ts`), and `legacy.ts` also touch it. No test enforces the narrower rule.
+- No public declaration reaches an SDK type (`public-dts.test.ts`): every `exports` entry of core except `./legacy`, and every
+  declaration file of every wrapper, followed symbol by symbol.
 - A second guard test fails if core source branches on a provider name (`copilot`, `claude`, `codex`,
   `opencode`, `antigravity`) outside documentation and test fixtures.
 
@@ -213,14 +227,17 @@ Each step is independently shippable and keeps wrappers working.
    only where a provider can support it.
 6. **Move each wrapper to `ProviderExecutor`**, remove `@a2a-js/sdk` from its `package.json`, remove its
    allow-list entry. One PR per wrapper, verified against the real CLI where installed.
-7. **Stop re-exporting SDK types from core**: deprecate, then remove at the next minor/major per release rules.
+7. **Stop re-exporting SDK types from core** (done, #112): a core major removes them from the main entry point and keeps
+   them, deprecated, in `@a2a-wrapper/core/legacy`. Proposal: remove that subpath in the next core major after this one.
    New features (#67, #71, #68) land only on core types.
 
 ## 11. Alternatives considered
 
 - **Status quo (re-export SDK types).** Cheapest, but any SDK change breaks all wrappers, and our own
   concepts must be wrapped anyway.
-- **Mirror SDK types 1:1 under our names.** Removes the import, not the coupling.
+- **Mirror SDK types 1:1 under our names.** Removes the import, not the coupling. One deliberate exception: core's
+  `AgentCard` (`server/agent-card-types.ts`) mirrors the SDK's 1:1, because it is wire-format data (the JSON served at
+  `/.well-known/agent-card.json`), so the shape is fixed by the protocol and not by the SDK.
 - **Per-wrapper adapters.** Five copies of the same translation; exactly the cancel drift we saw.
 - **Capability flags on the provider (`supportsX`).** Pushes provider knowledge into core's branching and
   invites the "if provider does this" conditionals we want to avoid; implementing a handler is the same
@@ -231,7 +248,8 @@ Each step is independently shippable and keeps wrappers working.
 1. Is "union of A2A" a superset (our types contain every A2A concept plus ours, with `unknown` as the
    escape hatch), as proposed here?
 2. Multi-instance cancel and pending interactions: forward, fail clearly, or single-instance until #69?
-3. Breaking-change policy for removing the SDK type re-exports from core's public API.
+3. Breaking-change policy for removing the SDK type re-exports from core's public API. **Answered (#112):** major release,
+   a deprecated `/legacy` subpath with unchanged behaviour, removal proposed for the following core major.
 4. Should `history` cover only the current context or the whole task tree?
 5. Default for a message to a running task when the provider has no `onMessage`: queue as next turn, or
    reject? To be fixed in the #73 matrix against the spec text.

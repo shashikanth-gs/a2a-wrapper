@@ -1,5 +1,8 @@
 # Provider research: OpenCode
 
+> Historical research snapshot (2026-11-21), from before the implementation: what it says about the wrappers and core is
+> no longer current. For the present state see [core-data-model.md](../core-data-model.md).
+
 Research date: 2026-11-21. Read-only investigation. Evidence labels: [verified: source] or [inferred].
 
 OpenCode has two server API generations; this report separates them. "v1" = OpenCode 1.x (`/session/...`, `@opencode-ai/sdk`). "v2" = OpenCode 2.x (`/api/...`, `@opencode/client`).

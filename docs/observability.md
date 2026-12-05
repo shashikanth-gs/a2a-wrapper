@@ -195,8 +195,6 @@ Every request span also records `a2a.propagation.policy` (`continue`, `restart`,
 
 Backend or collector auth: `otel.exporter.headers` (values accept `${VAR}`, never logged) or the standard `OTEL_EXPORTER_OTLP_HEADERS`. Events sent through the event transport now carry `otelTraceId` / `otelSpanId` (and `otel_trace_id` / `otel_span_id` on A2A artifact data) so a collector can join them to the trace.
 
-Design, trade-offs and measurements: [`docs/design/distributed-tracing.md`](design/distributed-tracing.md).
-
 ### Span naming
 
 `otel.spanNaming` (env `A2A_OTEL_SPAN_NAMING`) chooses the span **names**; attributes are identical in both modes.
@@ -320,13 +318,14 @@ Rules:
 import {
   setOtelTracer,
   withSpan,
-  extractA2ATraceContext,
   getW3cTraceContext,
   resolveOtelEmissionPolicy,
 } from "@a2a-wrapper/core";
+// Takes the SDK's RequestContext, so it is in the deprecated SDK-typed subpath.
+import { extractA2ATraceContext } from "@a2a-wrapper/core/legacy";
 ```
 
-`createA2AServer` automatically wraps the executor so every `a2a-*` provider gets `a2a.task.execute` / `a2a.task.cancel` when `otel.enabled` is true and a tracer is registered.
+The server (`createProviderServer`, or the legacy `createA2AServer`) automatically instruments its executor so every `a2a-*` provider gets `a2a.task.execute` / `a2a.task.cancel` when `otel.enabled` is true and a tracer is registered.
 
 ## Privacy
 
