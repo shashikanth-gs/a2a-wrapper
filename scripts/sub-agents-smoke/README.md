@@ -1,8 +1,7 @@
 # Sub-Agents End-to-End Smoke Test
 
 Validates the production sub-agents pipeline against the real
-`a2a-mcp-skillmap` bridge. Used to satisfy task 12.3 of the
-[a2a-subagents spec](../../.kiro/specs/a2a-subagents/tasks.md).
+`a2a-mcp-skillmap` bridge.
 
 ## What it covers
 
