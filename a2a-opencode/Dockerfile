@@ -18,12 +18,14 @@ COPY packages/core/tsconfig.json ./packages/core/
 COPY a2a-opencode/src ./a2a-opencode/src
 COPY a2a-opencode/tsconfig.json ./a2a-opencode/
 RUN npm run build -w @a2a-wrapper/core && npm run build -w a2a-opencode
-# Drop development tools, then replace the workspace link with core's built files
-# (COPY does not follow the link into the next stage).
-RUN npm prune --omit=dev \
- && rm -rf node_modules/@a2a-wrapper/core \
- && mkdir -p node_modules/@a2a-wrapper/core \
- && cp -r packages/core/package.json packages/core/dist node_modules/@a2a-wrapper/core/
+# Remove the build and test tools by name. Pruning with --omit=dev is not usable: the lockfile marks core's peer
+# dependencies as development-only, so pruning removes packages the server needs.
+# Then replace the workspace link with core's built files (COPY does not follow the link into the next stage).
+RUN cd node_modules \
+ && rm -rf typescript vitest @vitest vite rollup @rollup esbuild @esbuild turbo turbo-* @changesets fast-check supertest @types \
+ && rm -rf @a2a-wrapper/core \
+ && mkdir -p @a2a-wrapper/core \
+ && cp -r ../packages/core/package.json ../packages/core/dist @a2a-wrapper/core/
 
 FROM node:22-bookworm-slim
 # git: the agent works on a repository. ca-certificates: TLS from native binaries.
