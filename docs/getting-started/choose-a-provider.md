@@ -83,7 +83,7 @@ Automated tests run against fakes and recorded sessions, on Linux in CI. Live ru
 | a2a-antigravity | Send, streaming, multi-turn, resume after restart, cancel, queue and interrupt, one MCP stdio tool call, per-turn usage (model `gemini-3.1-flash-lite`) | Structured output, thought events, built-in tools such as `run_command`, Vertex/ADC, MCP over HTTP, sub-agents |
 | a2a-opencode | Runs against a real OpenCode 2.3.2 server (per its changeset) | Docker |
 | a2a-copilot, a2a-claude | Both complete real turns against the fake LLM in [`examples/mock-ollama`](../../examples/mock-ollama/) | See each README |
-| a2a-codex | Covered by recorded-scenario (golden) tests | Whether a bare `OPENAI_API_KEY`, without `codex login`, is enough for the Codex CLI |
+| a2a-codex | Covered by recorded-scenario (golden) tests | A successful turn on a bare `OPENAI_API_KEY`, without `codex login` |
 | All | | Real backends on macOS and Linux; every Docker image |
 
 If you run one of the unverified combinations, please [open an issue](https://github.com/shashikanth-gs/a2a-wrapper/issues) with what happened.

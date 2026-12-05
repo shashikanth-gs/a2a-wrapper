@@ -60,7 +60,7 @@ The agent card is available at `http://localhost:3020/.well-known/agent-card.jso
 Notes:
 
 - A config file is optional: `a2a-codex --workspace /path/to/your/repo` runs with the built-in defaults.
-- The wrapper does not read `OPENAI_API_KEY` itself; its environment is inherited by the Codex CLI that the SDK starts. If Codex answers that it is not logged in, store the key once with `printenv OPENAI_API_KEY | codex login --with-api-key`.
+- Which credentials are used: `CODEX_API_KEY` if set, otherwise a saved `codex login`, otherwise `OPENAI_API_KEY`. The wrapper checks this at startup. If you keep the login in the OS credential store (`cli_auth_credentials_store = "keyring"` or `"auto"`), `OPENAI_API_KEY` is not passed on.
 - `codex login` and `codex debug models` need the Codex CLI on your `PATH` (`npm install -g @openai/codex`). The SDK brings its own copy for running turns, but a global install of `a2a-codex` does not put it on `PATH`.
 - The server has no authentication of its own. Bind it to a trusted interface or put it behind a gateway.
 
@@ -104,7 +104,7 @@ Core owns the A2A protocol and `@a2a-js/sdk`; this package only knows the Codex 
 
 | Variable | Required | Description |
 |---|---|---|
-| `OPENAI_API_KEY` | No* | OpenAI API key; omit after authenticating with `codex login`. Not read by the wrapper: the Codex CLI inherits it |
+| `OPENAI_API_KEY` | No* | OpenAI API key. Used when there is no `CODEX_API_KEY` and no saved `codex login` |
 | `WORKSPACE_DIR` | Yes* | Absolute path to the Git repository Codex will operate in |
 | `CODEX_MODEL` | No** | Pin a model; default `auto` = first model your account lists (`codex debug models`) |
 | `LOG_LEVEL` | No | `debug` \| `info` \| `warn` \| `error` (default: `info`) |

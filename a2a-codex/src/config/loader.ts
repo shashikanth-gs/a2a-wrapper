@@ -78,7 +78,7 @@ export function loadEnvOverrides(): Partial<AgentConfig> {
     if (workspaceDir) cfg.codex.workingDirectory = workspaceDir;
     if (codexModel) cfg.codex.model = codexModel;
   }
-  // OPENAI_API_KEY is read directly by the SDK — no need to forward it in config.
+  // OPENAI_API_KEY is handled when the client is created (see fallbackApiKey), not forwarded in config.
   // Suppress the unused var lint warning.
   void openaiApiKey;
 
