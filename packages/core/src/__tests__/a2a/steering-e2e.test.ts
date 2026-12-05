@@ -10,20 +10,17 @@ import { describe, it, expect, vi } from "vitest";
 import { TaskState } from "@a2a-js/sdk";
 import { DefaultRequestHandler, InMemoryTaskStore, ServerCallContext } from "@a2a-js/sdk/server";
 import {
-  CoreExecutor,
   DELIVERY_META_KEY,
   DELIVERY_RESULT_META_KEY,
   InMemoryRunStore,
-  OrphanGuardTaskStore,
-  RunEventBusManager,
   RunRegistry,
   STEERING_EXTENSION_ALIAS,
-  createStorePublisherFactory,
   deliveryResultFromMetadata,
   type CoreInteractionRequest,
   type DeliveryResult,
   type InteractionPolicy,
 } from "../../index.js";
+import { CoreExecutor, OrphanGuardTaskStore, RunEventBusManager, createStorePublisherFactory } from "../../legacy.js";
 import { makeProvider } from "../runtime/harness.js";
 
 const agentCard: any = { name: "t", description: "t", capabilities: { streaming: true }, defaultInputModes: [], defaultOutputModes: [], skills: [] };

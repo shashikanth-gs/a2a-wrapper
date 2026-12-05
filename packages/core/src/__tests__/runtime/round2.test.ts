@@ -7,14 +7,12 @@ import * as core from "../../index.js";
 import {
   ABORT_FAILED_OUTCOME,
   ANONYMOUS_CALLER,
-  CoreExecutor,
   InMemoryRunStore,
-  OrphanGuardTaskStore,
   RunRegistry,
-  endTaskInStore,
   newRecordHeader,
   type RunRecord,
 } from "../../index.js";
+import { CoreExecutor, OrphanGuardTaskStore, endTaskInStore } from "../../legacy.js";
 import { makeInit, makeProvider, makePublisher, tick } from "./harness.js";
 
 afterEach(() => {

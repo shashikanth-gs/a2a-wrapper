@@ -8,18 +8,15 @@
 import { describe, it, expect, vi } from "vitest";
 import { TaskState } from "@a2a-js/sdk";
 import { DefaultRequestHandler, InMemoryTaskStore, ServerCallContext } from "@a2a-js/sdk/server";
+import { InMemoryRunStore, RunRegistry, type CoreInteractionRequest, type InteractionPolicy } from "../../index.js";
 import {
   CoreExecutor,
-  InMemoryRunStore,
   OrphanGuardTaskStore,
   RunEventBusManager,
-  RunRegistry,
   createStorePublisher,
   createStorePublisherFactory,
   endTaskInStore,
-  type CoreInteractionRequest,
-  type InteractionPolicy,
-} from "../../index.js";
+} from "../../legacy.js";
 import { makeProvider } from "../runtime/harness.js";
 
 const agentCard: any = { name: "t", description: "t", capabilities: { streaming: true }, defaultInputModes: [], defaultOutputModes: [], skills: [] };

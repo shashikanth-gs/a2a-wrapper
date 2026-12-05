@@ -6,7 +6,8 @@
  * SDK (design doc: core-owned A2A boundary), so a wrapper that implements `ProviderExecutor` tests its provider
  * end to end through {@link createProviderTestServer} and reads the result through the plain-data summaries below.
  *
- * Not for production code. It lives in the main entry point so wrapper tests can import it from `@a2a-wrapper/core`.
+ * Not for production code. The SDK-typed harness here is exported from `@a2a-wrapper/core/legacy`; the main entry point
+ * has the SDK-free view of it ({@link ./provider-test-server.js}), which wrapper tests use.
  */
 
 import { TaskState } from "@a2a-js/sdk";
@@ -139,8 +140,8 @@ export function createTestServer(executor: A2AExecutor, options: TestServerOptio
   };
 }
 
-/** What {@link createProviderTestServer} adds: the run runtime it built. */
-export interface ProviderTestServer extends TestServer {
+/** What {@link createSdkProviderTestServer} adds: the run runtime it built. */
+export interface SdkProviderTestServer extends TestServer {
   readonly registry: RunRegistry;
   readonly runStore: RunStore;
   readonly provider: ProviderExecutor;
@@ -150,10 +151,10 @@ export interface ProviderTestServer extends TestServer {
  * Serve a provider the way `createProviderServer` does (run runtime, core executor, core bus manager, orphan guard),
  * without HTTP. Pass `runStore` and `taskStore` of an earlier server to simulate a process restart over the same stores.
  */
-export function createProviderTestServer(
+export function createSdkProviderTestServer(
   provider: ProviderExecutor,
   options: TestServerOptions & { registry?: Omit<RunRegistryOptions, "provider"> } = {},
-): ProviderTestServer {
+): SdkProviderTestServer {
   const { registry: registryOptions, ...rest } = options as TestServerOptions & { registry?: Omit<RunRegistryOptions, "provider"> };
   const runStore = registryOptions?.store ?? new InMemoryRunStore();
   const registry = new RunRegistry({ ...(registryOptions ?? {}), provider, store: runStore });

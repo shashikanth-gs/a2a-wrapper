@@ -5,13 +5,12 @@ import {
   ABORT_FAILED_OUTCOME,
   ANONYMOUS_CALLER,
   InMemoryRunStore,
-  OrphanGuardTaskStore,
   RunRegistry,
-  endTaskInStore,
   newRecordHeader,
   type QueuedMessageRecord,
   type RunRecord,
 } from "../../index.js";
+import { OrphanGuardTaskStore, endTaskInStore } from "../../legacy.js";
 import { makeInit, makeProvider, makePublisher } from "./harness.js";
 
 const owner = { id: "anonymous", kind: "anonymous" };

@@ -3,19 +3,18 @@ import { describe, it, expect } from "vitest";
 import { TaskState, TaskStatusUpdateEvent } from "@a2a-js/sdk";
 import {
   INTERACTION_EXTENSION_URI,
-  fromA2APart,
   interactionPayload,
   interactionTaskState,
   isApproval,
   parseInteractionReply,
   renderInteraction,
   renderInteractionText,
-  toInteractionStatusUpdate,
   type CoreCaller,
   type CoreInteraction,
   type CoreInteractionResult,
   type CorePart,
 } from "../../index.js";
+import { fromA2APart, toInteractionStatusUpdate } from "../../legacy.js";
 
 const by: CoreCaller = { id: "anonymous", kind: "anonymous" };
 

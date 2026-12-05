@@ -9,17 +9,10 @@ import { describe, it, expect } from "vitest";
 import type { ExecutionEventBus } from "@a2a-js/sdk/server";
 import {
   AgentEventEmitter,
-  A2ATransport,
   LlmUsageAccumulator,
   RunObservability,
   createProviderTestServer,
   createResponseStream,
-  publishFinalArtifact,
-  publishLastChunkMarker,
-  publishStatus,
-  publishStreamingChunk,
-  publishTask,
-  publishTraceArtifact,
   summarizeEvent,
   summarizeTask,
   type CoreRequest,
@@ -27,6 +20,15 @@ import {
   type ProviderExecutor,
   type UsageCallRecord,
 } from "../../index.js";
+import {
+  A2ATransport,
+  publishFinalArtifact,
+  publishLastChunkMarker,
+  publishStatus,
+  publishStreamingChunk,
+  publishTask,
+  publishTraceArtifact,
+} from "../../legacy.js";
 
 const call = (over: Partial<UsageCallRecord> = {}): UsageCallRecord => ({
   model: "m1",

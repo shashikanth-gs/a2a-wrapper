@@ -2,7 +2,6 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   ABORT_FAILED_OUTCOME,
   ANONYMOUS_CALLER,
-  CANCELED,
   InMemoryRunStore,
   RunRegistry,
   newRecordHeader,
@@ -11,6 +10,7 @@ import {
   type InteractionRuntime,
   type RunInteractionHandle,
 } from "../../index.js";
+import { CANCELED } from "../../legacy.js";
 import { makeInit, makeProvider, makePublisher, tick } from "./harness.js";
 
 afterEach(() => {

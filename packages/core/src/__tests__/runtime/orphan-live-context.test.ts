@@ -1,7 +1,15 @@
 import { describe, it, expect } from "vitest";
 import { TaskState } from "@a2a-js/sdk";
 import { InMemoryTaskStore, ServerCallContext } from "@a2a-js/sdk/server";
-import { InMemoryRunStore, OrphanGuardTaskStore, RunRegistry, newRecordHeader, type RunRecord, type QueuedMessageRecord, ANONYMOUS_CALLER } from "../../index.js";
+import {
+  InMemoryRunStore,
+  RunRegistry,
+  newRecordHeader,
+  type RunRecord,
+  type QueuedMessageRecord,
+  ANONYMOUS_CALLER,
+} from "../../index.js";
+import { OrphanGuardTaskStore } from "../../legacy.js";
 import { makeInit, makeProvider, makePublisher, tick } from "./harness.js";
 
 const owner = { id: "anonymous", kind: "anonymous" };
