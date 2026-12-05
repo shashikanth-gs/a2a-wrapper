@@ -77,6 +77,19 @@ function truncateOutput(output: unknown): string {
 
 // ─── EventMapper ─────────────────────────────────────────────────────────────
 
+/**
+ * An API failure (bad key, forbidden, overloaded) arrives as a result with `subtype: "success"` and `is_error: true`, its `result`
+ * being the CLI's error text. Returns a fixed message and code for it (the text is not echoed), or `undefined` for any other result.
+ */
+export function apiError(msg: SDKMessageLike): { message: string; code: "auth" | "backend" } | undefined {
+  if (msg.type !== "result" || msg.subtype !== "success" || msg.is_error !== true) return undefined;
+  const status = typeof msg.api_error_status === "number" ? msg.api_error_status : undefined;
+  if (status === 401 || status === 403) {
+    return { message: `Claude authentication failed (HTTP ${status}). Check the API key or login.`, code: "auth" };
+  }
+  return { message: status ? `Claude API error (HTTP ${status}).` : "Claude API error.", code: "backend" };
+}
+
 export class EventMapper {
   private readonly emitter: AgentEventEmitter;
   private readonly config: Required<AgentConfig>;
@@ -298,6 +311,11 @@ export class EventMapper {
    *   the turn that actually ends the Task.
    */
   handleResult(msg: SDKMessageLike, opts: { held: boolean } = { held: false }): void {
+    const failure = apiError(msg);
+    if (failure) {
+      this.emitter.emit("agent_error", { backend: "claude", message: failure.message });
+      return;
+    }
     if (msg.subtype === "success") {
       if (opts.held || this.emittedFinished) return;
       this.emittedFinished = true;
