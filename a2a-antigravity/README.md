@@ -26,14 +26,14 @@ code.
 > horizontal rail to Google Antigravity.
 
 **Features:**
-- Native [A2A v1.0](https://a2a-protocol.org) protocol, backward compatible with v0.3.x clients — Agent Card, JSON-RPC, REST, and SSE-compatible behavior through `@a2a-js/sdk`
+- Native [A2A v1.0](https://a2a-protocol.org) protocol, backward compatible with v0.3.x clients — Agent Card, JSON-RPC, REST, and SSE-compatible behavior, all provided by `@a2a-wrapper/core`
 - Powered by the Google Antigravity Python SDK through a private Python bridge
 - Explicit `a2a-antigravity setup` command for managed Python virtualenv creation
 - Gemini API key and Vertex/ADC auth modes exposed through JSON/env/CLI config
 - Tested with `gemini-3.1-flash-lite`
 - Antigravity policy support, including `run_command` enablement for trusted workspaces
 - MCP server config passthrough for Antigravity-supported stdio and Streamable HTTP transports
-- Multi-turn context continuity — each A2A `contextId` maps to a persistent Antigravity session
+- Multi-turn context continuity — each A2A `contextId` is bound to an Antigravity conversation, resumable after a restart (see [Sessions and resume](#sessions-and-resume))
 - Sideband trace artifacts for lifecycle, tool-call start, usage, errors, and structured output
 - JSON config file with layered overrides (JSON → env vars → CLI flags)
 - TypeScript source with full type declarations
@@ -48,8 +48,9 @@ while letting the Python subprocess own SDK-specific session and tool behavior.
 
 This split is intentionally narrow:
 
-- Node owns the A2A server, config loading, agent card, task lifecycle, and
-  event mapping.
+- `@a2a-wrapper/core` owns everything A2A (agent card, task lifecycle, cancel,
+  queueing, context binding); this package owns config loading and the mapping of
+  bridge events.
 - Python owns `google-antigravity` imports, `LocalAgentConfig`, sessions, chats,
   built-in tools, policies, and SDK-native chunks.
 - The bridge protocol is JSONL over stdio and treated as an internal boundary.
@@ -103,7 +104,6 @@ The agent card is available at
 |---|---|
 | Google Antigravity Python SDK | **0.1.24** |
 | Gemini model | **gemini-3.1-flash-lite** |
-| `@a2a-js/sdk` | **1.0.0** |
 | A2A protocol | **v1.0 (native) + v0.3.x (backward compatible)** |
 | Node.js | **>=20** |
 | Python | **>=3.10** |
@@ -124,12 +124,12 @@ Express Server  (a2a-antigravity, Node/TypeScript)
   │  ├─ /a2a/rest                     → REST handler
   │  └─ /health                       → Health check
   │
-  │  @a2a-js/sdk  DefaultRequestHandler
+  │  @a2a-wrapper/core  run runtime (task lifecycle, cancel, queue, context binding)
   ▼
-AntigravityExecutor  (AgentExecutor)
-  │  ├─ SessionManager  — contextId → Antigravity session id
-  │  ├─ EventMapper     — SDK bridge events → A2A trace artifacts
-  │  └─ BridgeClient    — JSONL over stdio
+AntigravityProvider  (core's ProviderExecutor)
+  │  ├─ AntigravityTurn  — one turn: bridge events → artifacts, usage, completion
+  │  ├─ EventMapper      — bridge events → sideband trace events
+  │  └─ BridgeClient     — JSONL over stdio (protocol version 2)
   ▼
 Private Python subprocess
   │  ├─ src/antigravity/python/bridge.py
@@ -215,7 +215,7 @@ wrapper handles the normal production failure paths:
   loop can exit naturally, waits for process close, then escalates to `SIGTERM`
   and `SIGKILL` if needed.
 - CLI `SIGINT`, `SIGTERM`, and `SIGHUP` handlers close the HTTP server before
-  shutting down the executor and bridge.
+  shutting down the provider and bridge.
 
 Live smoke tests covered both parent and child failure paths:
 
@@ -279,6 +279,95 @@ const handle = await createA2AServer(config);
 console.log("Antigravity A2A server running");
 await handle.shutdown();
 ```
+
+`createA2AServer(config, { runStore?, eventTransport? })` returns core's provider
+server handle (`provider`, `registry`, `executor`, `shutdown`, ...).
+`AntigravityProvider` implements core's `ProviderExecutor`, so it can also be
+served with core's own factory.
+
+## Sessions and resume
+
+A `contextId` is bound to the Antigravity SDK conversation of its first message.
+The SDK assigns the conversation id during that message; the wrapper stores it
+before any output is published. While the server runs, the SDK session (agent) of
+a bound context stays open for its next message.
+
+- `session.reuseByContext` (default `true`): `false` gives every task a new
+  conversation.
+- `session.ttl` (default 1 hour): the maximum **age** of a context's conversation,
+  from its creation. `0` or less: never reuse.
+- `session.idleTtl` (optional, new): also expire a context unused for this long.
+- `session.cleanupInterval` (default 5 minutes): how often idle contexts are
+  swept and their sessions closed.
+
+Resuming a conversation after a restart (or after the Python process died) needs
+**both**:
+
+1. `antigravity.saveDir`: where the SDK keeps conversations. Without it each
+   session uses a temporary directory and the conversation is lost with the
+   process.
+2. A persistent `runStore` passed to `createA2AServer` (programmatic API): the
+   default keeps the context bindings in memory, so the CLI forgets them on
+   restart.
+
+When a bound conversation cannot be resumed because it does not exist, the turn
+runs on a new conversation. A resume that fails for another reason (for example a
+corrupt or locked conversation file) fails the task, and keeps failing for that
+context until its binding expires (`session.ttl`).
+
+With `antigravity.conversationId` all contexts share that one fixed conversation
+(it must exist in `saveDir`). No context is bound, `reuseByContext`, `ttl` and
+`idleTtl` do not apply, and every message opens its own SDK session on it.
+
+After a server restart a task found still active is reported as stopped: the
+Python process died with the server. This is best effort; a harness or tool
+process that outlived the server is not looked for.
+
+## Messages to a running task, cancel and timeouts
+
+- The wrapper has no native steering. A message sent to a running task is queued
+  by core and runs as the next turn (`steer` is answered `steer-unsupported`);
+  `interrupt` halts the turn and runs the message next on the same conversation
+  (a new one if the bridge did not answer the halt: that session is discarded).
+- Cancel sends the SDK's halt request. A canceled task that is still waiting its
+  turn is never started. If the bridge does not end the turn within about 5
+  seconds, its session is abandoned and closed.
+- `timeouts.prompt` halts the turn the same way and fails the task with code
+  `timeout`.
+
+## Permissions and questions
+
+None reach the A2A caller. The bridge installs no ask or approval handler in the
+SDK: `antigravity.policies` allows or denies tools, a denial is visible only to
+the model, and a task never becomes `input-required`.
+
+## Breaking changes and migration
+
+This major release moves the wrapper onto `@a2a-wrapper/core`'s provider contract.
+The HTTP/A2A surface, config file, CLI and environment variables are compatible.
+
+| Before | After |
+|---|---|
+| `AntigravityExecutor`, `SessionManager` exports | removed; use `AntigravityProvider` |
+| `createA2AServer(config)` returns a handle with `executor: AntigravityExecutor` | `createA2AServer(config, { runStore?, eventTransport? })` returns `{ provider, registry, executor, shutdown }`; `executor` is core's |
+| `executor.customTransport` | `createA2AServer(config, { eventTransport })` |
+| `executor.execute` / `cancelTask` | serve through the server or core's `RunRegistry` |
+| `BridgeClient.openSession(sessionId, contextId)` | `openSession(sessionId, { conversationId? })` |
+| bridge protocol version 1 (custom `antigravity.bridgePath`) | version 2 |
+| `@a2a-js/sdk` a dependency of this package | not any more |
+
+Client-visible differences:
+
+- The redundant `submitted` status after the initial task is gone.
+- A completed status also carries `urn:a2a-wrapper:usage:v1`; a failed status
+  carries `code` (`auth`, `backend`, `invalid_request`, `rate_limit`, `timeout`,
+  `unavailable`).
+- The response artifact id is `response-<taskId>-<turn>`.
+- `agent_finished` now follows the artifacts of the events before it.
+- A bridge that dies or a prompt timeout closes the lifecycle with `agent_error`.
+- A turn the backend cancels on its own fails the task (before: `canceled`).
+- Cancel publishes `canceled` once, and a canceled queued turn never runs.
+- `subAgents` no longer fails start-up with the reserved `a2a-subagents` key.
 
 ## Environment Variables
 
@@ -515,6 +604,23 @@ This package is part of the [a2a-wrapper](https://github.com/shashikanth-gs/a2a-
 | [`a2a-opencode`](https://www.npmjs.com/package/a2a-opencode) | A2A wrapper for OpenCode |
 | [`a2a-claude`](https://www.npmjs.com/package/a2a-claude) | A2A wrapper for Claude |
 | [`a2a-codex`](https://www.npmjs.com/package/a2a-codex) | A2A wrapper for OpenAI Codex |
+
+## What was verified live
+
+Checked with `google-antigravity` 0.1.24 and `gemini-3.1-flash-lite` (Gemini API
+key, Windows): blocking and streamed turns, memory across turns of a context,
+resume by conversation id after a wrapper restart, cancel and a follow-up on the
+same conversation, queue (steer fallback) and interrupt, an MCP stdio tool call,
+and usage, which the SDK reports **per turn** (input tokens of three turns of one
+conversation: 7493, 7574, 7653).
+
+**Not** checked: structured output, thought events (this model produced none),
+built-in tools such as `run_command`, Vertex/ADC, Linux and macOS, and whether the
+model backend stops generating after a halt request (the turn itself ends within
+milliseconds).
+
+The tests include a real bridge subprocess over a fake SDK, and an opt-in test
+against the real SDK (`A2A_ANTIGRAVITY_REAL_SDK_PYTHON`).
 
 ## Contributor Notes
 

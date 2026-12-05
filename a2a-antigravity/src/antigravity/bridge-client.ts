@@ -2,6 +2,9 @@
  * Bridge Client
  *
  * Owns the private Python subprocess and JSONL protocol plumbing.
+ *
+ * What the provider needs of a bridge is {@link BridgeLike}; {@link BridgeClient} is the real one (a Python process), tests
+ * pass a scripted one.
  */
 
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
@@ -12,6 +15,7 @@ import { resolveBridgePath } from "./backend-paths.js";
 import {
   BRIDGE_PROTOCOL_VERSION,
   parseBridgeMessage,
+  type BridgeAck,
   type BridgeConfig,
   type BridgeMessage,
   type BridgeRequest,
@@ -22,24 +26,68 @@ import { hasManagedPython, managedPythonPath } from "./python-setup.js";
 
 const log = logger.child("bridge-client");
 
+/** What the provider needs of the bridge to the Antigravity SDK. */
+export interface BridgeLike {
+  start(): Promise<void>;
+  /** Open an SDK session (an `Agent`): a new conversation, or `conversationId` resumed. Resolves with the id the SDK already has, if any. */
+  openSession(sessionId: string, options?: { conversationId?: string }): Promise<{ conversationId?: string }>;
+  /** Is this session open in the CURRENT bridge process? (A restarted bridge has none of the earlier ones.) */
+  hasSession(sessionId: string): boolean;
+  /**
+   * One turn. `onEvent` receives the events of the run in order, one at a time (the next one is delivered when the previous
+   * handler has settled), the terminal event last; the promise settles with the terminal event after its handler ran.
+   */
+  run(sessionId: string, taskId: string, prompt: string, onEvent: (event: BridgeRunEvent) => void | Promise<void>): Promise<BridgeRunEvent>;
+  /** Halt a turn (the SDK's halt request). Idempotent; a task that is not running is ignored. */
+  cancel(taskId: string): Promise<void>;
+  closeSession(sessionId: string): Promise<void>;
+  shutdown(): Promise<void>;
+}
+
+/** A request the bridge answered with an error ack. `code` is the bridge's (for example `SESSION_NOT_FOUND`, `AUTH_ERROR`). */
+export class BridgeRequestFailed extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly details?: unknown,
+  ) {
+    super(`${code}: ${message}`);
+    this.name = "BridgeRequestFailed";
+  }
+}
+
 interface PendingRequest {
-  resolve(): void;
+  resolve(ack: BridgeAck): void;
   reject(error: Error): void;
   timer: ReturnType<typeof setTimeout>;
 }
 
 interface ActiveRun {
-  onEvent(event: BridgeRunEvent): void;
+  onEvent(event: BridgeRunEvent): void | Promise<void>;
+  /** Events are delivered one after the other through this chain. */
+  chain: Promise<void>;
+  /** A handler threw: nothing more is delivered, the run rejects. */
+  broken: boolean;
   resolve(event: BridgeRunEvent): void;
   reject(error: Error): void;
 }
 
-export class BridgeClient {
+const isTerminal = (e: BridgeMessage): boolean => e.kind === "completed" || e.kind === "canceled" || e.kind === "failed";
+
+/** A line of the bridge's stdout that is not protocol, shortened for the log (it is unknown text: never log it whole). */
+const snippet = (line: string): string => (line.length > 200 ? `${line.slice(0, 200)}... (${line.length} chars)` : line);
+
+export class BridgeClient implements BridgeLike {
   private readonly config: Required<AgentConfig>;
   private proc: ChildProcessWithoutNullStreams | null = null;
   private pending = new Map<string, PendingRequest>();
   private activeRuns = new Map<string, ActiveRun>();
+  /** Runs whose `run` request is not sent yet; a cancel for one of them is held until it is. */
+  private startingRuns = new Set<string>();
+  private cancelWhenSent = new Set<string>();
+  private sessions = new Set<string>();
   private started = false;
+  private starting: Promise<void> | null = null;
   private shuttingDown = false;
   private closedProcesses = new WeakSet<ChildProcessWithoutNullStreams>();
 
@@ -47,9 +95,16 @@ export class BridgeClient {
     this.config = config;
   }
 
-  async start(): Promise<void> {
-    if (this.started) return;
+  start(): Promise<void> {
+    if (this.started) return Promise.resolve();
+    // Concurrent first calls share one start (two processes would be spawned otherwise).
+    this.starting ??= this.doStart().finally(() => {
+      this.starting = null;
+    });
+    return this.starting;
+  }
 
+  private async doStart(): Promise<void> {
     const pythonPath = this.resolvePythonPath();
     const bridgePath = resolveBridgePath(this.config.antigravity.bridgePath);
     await this.checkPythonRuntime(pythonPath);
@@ -85,12 +140,23 @@ export class BridgeClient {
       rl.close();
     });
 
-    await this.sendAndWait({
-      protocolVersion: BRIDGE_PROTOCOL_VERSION,
-      id: randomUUID(),
-      command: "initialize",
-      config: this.buildBridgeConfig(),
-    });
+    try {
+      await this.sendAndWait({
+        protocolVersion: BRIDGE_PROTOCOL_VERSION,
+        id: randomUUID(),
+        command: "initialize",
+        config: this.buildBridgeConfig(),
+      });
+    } catch (err) {
+      // The handshake failed (no SDK in this Python, a bridge of another protocol version): do not leave the process behind.
+      this.markExited(proc, err as Error);
+      try {
+        proc.kill();
+      } catch {
+        // already gone
+      }
+      throw err;
+    }
     this.started = true;
   }
 
@@ -177,30 +243,46 @@ export class BridgeClient {
     });
   }
 
-  async openSession(sessionId: string, contextId: string): Promise<void> {
+  async openSession(sessionId: string, options: { conversationId?: string } = {}): Promise<{ conversationId?: string }> {
     await this.start();
-    await this.sendAndWait({
+    const ack = await this.sendAndWait({
       protocolVersion: BRIDGE_PROTOCOL_VERSION,
       id: randomUUID(),
       command: "open_session",
       sessionId,
-      contextId,
+      ...(options.conversationId ? { conversationId: options.conversationId } : {}),
       config: this.buildBridgeConfig(),
     });
+    this.sessions.add(sessionId);
+    return ack.conversationId ? { conversationId: ack.conversationId } : {};
+  }
+
+  hasSession(sessionId: string): boolean {
+    return this.proc !== null && this.sessions.has(sessionId);
   }
 
   async run(
     sessionId: string,
     taskId: string,
     prompt: string,
-    onEvent: (event: BridgeRunEvent) => void,
+    onEvent: (event: BridgeRunEvent) => void | Promise<void>,
   ): Promise<BridgeRunEvent> {
-    await this.start();
+    this.startingRuns.add(taskId);
+    try {
+      await this.start();
+    } catch (err) {
+      this.startingRuns.delete(taskId);
+      this.cancelWhenSent.delete(taskId);
+      throw err;
+    }
     const requestId = randomUUID();
 
     const terminal = new Promise<BridgeRunEvent>((resolve, reject) => {
-      this.activeRuns.set(taskId, { onEvent, resolve, reject });
+      this.activeRuns.set(taskId, { onEvent, chain: Promise.resolve(), broken: false, resolve, reject });
     });
+    // A failure before the terminal event is awaited below must not be an unhandled rejection of `terminal`.
+    terminal.catch(() => undefined);
+    this.startingRuns.delete(taskId);
 
     try {
       await this.sendAndWait({
@@ -211,15 +293,26 @@ export class BridgeClient {
         sessionId,
         prompt,
       });
-      return await terminal;
     } catch (err) {
       this.activeRuns.delete(taskId);
+      this.cancelWhenSent.delete(taskId);
       throw err;
     }
+    // A cancel that came while the run request was on its way is sent now (after it, so the bridge knows the task).
+    if (this.cancelWhenSent.delete(taskId)) void this.sendCancel(taskId).catch(() => undefined);
+    return terminal;
   }
 
   async cancel(taskId: string): Promise<void> {
-    await this.start();
+    if (this.startingRuns.has(taskId)) {
+      this.cancelWhenSent.add(taskId);
+      return;
+    }
+    if (!this.proc) return; // no bridge, nothing runs
+    await this.sendCancel(taskId);
+  }
+
+  private async sendCancel(taskId: string): Promise<void> {
     await this.sendAndWait({
       protocolVersion: BRIDGE_PROTOCOL_VERSION,
       id: randomUUID(),
@@ -229,6 +322,7 @@ export class BridgeClient {
   }
 
   async closeSession(sessionId: string): Promise<void> {
+    this.sessions.delete(sessionId);
     if (!this.proc) return;
     await this.sendAndWait({
       protocolVersion: BRIDGE_PROTOCOL_VERSION,
@@ -279,6 +373,7 @@ export class BridgeClient {
       if (this.proc === proc) this.proc = null;
       this.started = false;
       this.shuttingDown = false;
+      this.sessions.clear();
     }
   }
 
@@ -290,14 +385,14 @@ export class BridgeClient {
     };
   }
 
-  private sendAndWait(request: BridgeRequest): Promise<void> {
+  private sendAndWait(request: BridgeRequest): Promise<BridgeAck> {
     if (!this.proc || !this.proc.stdin.writable) {
       return Promise.reject(new Error("Antigravity bridge is not running"));
     }
 
     const proc = this.proc;
     const timeoutMs = this.config.timeouts.bridgeStartup ?? 30_000;
-    return new Promise<void>((resolve, reject) => {
+    return new Promise<BridgeAck>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(request.id);
         reject(new Error(`Antigravity bridge request timed out: ${request.command}`));
@@ -313,11 +408,13 @@ export class BridgeClient {
   }
 
   private handleLine(line: string): void {
+    if (!line.trim()) return;
     let msg: BridgeMessage;
     try {
       msg = parseBridgeMessage(line);
     } catch (err) {
-      log.warn("Invalid bridge message", { error: (err as Error).message, line });
+      // Not protocol (something wrote to the bridge's stdout, or the line is damaged): skip it, never stop reading.
+      log.warn("Invalid bridge message", { error: (err as Error).message, line: snippet(line) });
       return;
     }
 
@@ -326,25 +423,29 @@ export class BridgeClient {
       if (!pending) return;
       clearTimeout(pending.timer);
       this.pending.delete(msg.requestId);
-      if (msg.ok) {
-        pending.resolve();
-      } else {
-        const err = new Error(`${msg.code}: ${msg.message}`);
-        (err as Error & { code?: string; details?: unknown }).code = msg.code;
-        (err as Error & { code?: string; details?: unknown }).details = msg.details;
-        pending.reject(err);
-      }
+      if (msg.ok) pending.resolve(msg);
+      else pending.reject(new BridgeRequestFailed(msg.code, msg.message, msg.details));
       return;
     }
 
     if ("taskId" in msg && msg.taskId) {
       const active = this.activeRuns.get(msg.taskId);
       if (!active) return;
-      active.onEvent(msg);
-      if (msg.kind === "completed" || msg.kind === "canceled" || msg.kind === "failed") {
-        this.activeRuns.delete(msg.taskId);
-        active.resolve(msg);
-      }
+      const terminal = isTerminal(msg);
+      if (terminal) this.activeRuns.delete(msg.taskId);
+      const event = msg;
+      // One event at a time, in order: a handler may await (a binding is stored before the first output is published).
+      active.chain = active.chain
+        .then(() => (active.broken ? undefined : active.onEvent(event)))
+        .then(
+          () => {
+            if (terminal && !active.broken) active.resolve(event);
+          },
+          (err: unknown) => {
+            active.broken = true;
+            active.reject(err instanceof Error ? err : new Error(String(err)));
+          },
+        );
       return;
     }
 
@@ -354,6 +455,12 @@ export class BridgeClient {
       else if (msg.level === "warn") log.warn(msg.message, data);
       else if (msg.level === "debug") log.debug(msg.message, data);
       else log.info(msg.message, data);
+      return;
+    }
+
+    if (msg.kind === "failed") {
+      // A failure of the bridge itself (a request it could not parse): it belongs to no task.
+      log.error("Bridge reported an error", { code: msg.code, message: snippet(msg.message) });
     }
   }
 
@@ -364,15 +471,19 @@ export class BridgeClient {
     }
     this.pending.clear();
     for (const run of this.activeRuns.values()) {
-      run.reject(error);
+      // After the events already received were delivered.
+      run.chain = run.chain.then(() => run.reject(error));
     }
     this.activeRuns.clear();
+    this.startingRuns.clear();
+    this.cancelWhenSent.clear();
   }
 
   private markExited(proc: ChildProcessWithoutNullStreams, error: Error): void {
     if (this.proc !== proc) return;
     this.proc = null;
     this.started = false;
+    this.sessions.clear();
     this.rejectAll(error);
   }
 
