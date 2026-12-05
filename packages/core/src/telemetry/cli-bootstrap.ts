@@ -106,22 +106,22 @@ export async function bootstrapOtelSdkFromConfig(
     // to be present at compile time (they are optionalPeers for CLI hosts).
     const sdkSpec = "@opentelemetry/sdk-node";
     const apiSpec = "@opentelemetry/api";
-    // SimpleSpanProcessor is in sdk-trace-base (pulled in by sdk-node).
+    // SimpleSpanProcessor: sdk-node's own `tracing` export, else sdk-trace-base (see resolveSimpleSpanProcessor).
     const traceBaseSpec = "@opentelemetry/sdk-trace-base";
     const protocol = normalizeProtocol(otel.exporter?.protocol);
-    const [sdkMod, apiMod, exporter, traceBaseMod] = await Promise.all([
+    const [sdkMod, apiMod, exporter] = await Promise.all([
       import(sdkSpec) as Promise<Record<string, unknown>>,
       import(apiSpec) as Promise<Record<string, unknown>>,
       loadExporter(protocol),
-      import(traceBaseSpec) as Promise<Record<string, unknown>>,
     ]);
 
     const NodeSDK = sdkMod.NodeSDK as new (opts: Record<string, unknown>) => Shutdownable & {
       start: () => void | Promise<void>;
     };
-    const SimpleSpanProcessor = traceBaseMod.SimpleSpanProcessor as new (
-      exporter: unknown,
-    ) => unknown;
+    const SimpleSpanProcessor = await resolveSimpleSpanProcessor(
+      sdkMod,
+      () => import(traceBaseSpec) as Promise<Record<string, unknown>>,
+    );
     const api = apiMod as {
       trace: { getTracer: (name: string, version?: string) => import("./types.js").OtelTracerLike };
     };
@@ -155,6 +155,23 @@ export async function bootstrapOtelSdkFromConfig(
     }
     return false;
   }
+}
+
+/**
+ * Find `SimpleSpanProcessor`. `@opentelemetry/sdk-node` re-exports the trace SDK as `tracing`, which is used when it is
+ * there: an installer that does not expose sdk-node's own dependencies (pnpm, Yarn PnP) cannot resolve
+ * `@opentelemetry/sdk-trace-base` from here. Only an sdk-node without that export falls back to importing the package,
+ * which is why it is a declared optional peer.
+ */
+export async function resolveSimpleSpanProcessor(
+  sdkMod: Record<string, unknown>,
+  loadTraceBase: () => Promise<Record<string, unknown>>,
+): Promise<new (exporter: unknown) => unknown> {
+  const fromSdk = (sdkMod.tracing as Record<string, unknown> | undefined)?.SimpleSpanProcessor;
+  if (typeof fromSdk === "function") return fromSdk as new (exporter: unknown) => unknown;
+  const fromBase = (await loadTraceBase()).SimpleSpanProcessor;
+  if (typeof fromBase === "function") return fromBase as new (exporter: unknown) => unknown;
+  throw new Error("SimpleSpanProcessor not found: install @opentelemetry/sdk-trace-base");
 }
 
 /** Flush/shutdown the SDK started by {@link bootstrapOtelSdkFromConfig}. */
