@@ -33,6 +33,7 @@ export {
   type InteractionPolicy,
 } from "./interaction-policy.js";
 export { InMemoryRunStore, type RunStore } from "./run-store.js";
+export { InMemoryTaskStore, type TaskStore, type TaskRecord, type TaskKey, type TaskQuery, type TaskPage } from "./task-store.js";
 export {
   allowAll,
   type Authorizer,

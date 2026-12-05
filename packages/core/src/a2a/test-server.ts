@@ -21,6 +21,7 @@ import { CoreExecutor } from "./core-executor.js";
 import { RunEventBusManager } from "./bus-manager.js";
 import { OrphanGuardTaskStore } from "./orphan-task-store.js";
 import { createStorePublisherFactory } from "./store-publisher.js";
+import { OrphanAwareRequestHandler } from "./orphan-request-handler.js";
 
 /** A message a test client sends. */
 export interface TestMessageInit {
@@ -107,12 +108,13 @@ export function createTestServer(executor: A2AExecutor, options: TestServerOptio
   const registry = options.registry;
   const store = registry ? new OrphanGuardTaskStore(taskStore, registry) : taskStore;
   registry?.setDetachedPublisher(createStorePublisherFactory(taskStore));
-  const handler = new DefaultRequestHandler(
+  const args: ConstructorParameters<typeof DefaultRequestHandler> = [
     agentCard,
     store,
     executor as any,
     registry ? new RunEventBusManager(registry) : undefined,
-  );
+  ];
+  const handler = store instanceof OrphanGuardTaskStore ? new OrphanAwareRequestHandler(store, ...args) : new DefaultRequestHandler(...args);
   const ctx = () => new ServerCallContext(options.user ? { user: { isAuthenticated: true, userName: options.user } as never } : {});
   const params = (init: TestMessageInit) => ({ tenant: "", message: testMessage(init), configuration: undefined, metadata: undefined }) as any;
 

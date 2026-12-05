@@ -27,6 +27,7 @@ import {
   type RunRecord,
   type StoredRecord,
 } from "../model/index.js";
+import { callStore } from "../utils/store-guard.js";
 
 /** Storage for the run runtime. Implementations must make {@link RunStore.claimQueued} atomic. */
 export interface RunStore {
@@ -82,6 +83,35 @@ export interface RunStore {
   getPending(taskId: string, interactionId: string): Promise<PendingInteraction | undefined>;
   /** Every interaction of a task, in `seq` order, whatever its state. */
   listPending(taskId: string): Promise<PendingInteraction[]>;
+}
+
+/**
+ * `inner` as core's own code calls it: a failure is logged and reaches the caller (and so possibly an A2A client) only as
+ * "run store unavailable". @internal
+ */
+export function guardRunStore(inner: RunStore): RunStore {
+  const call = <T>(operation: string, run: () => Promise<T>): Promise<T> => callStore("run store unavailable", operation, run);
+  return {
+    getRun: (taskId) => call("getRun", () => inner.getRun(taskId)),
+    putRun: (record) => call("putRun", () => inner.putRun(record)),
+    listNonTerminalRuns: () => call("listNonTerminalRuns", () => inner.listNonTerminalRuns()),
+    getBinding: (contextId) => call("getBinding", () => inner.getBinding(contextId)),
+    putBinding: (binding) => call("putBinding", () => inner.putBinding(binding)),
+    deleteBinding: (contextId, ifRef) =>
+      call("deleteBinding", () => (ifRef === undefined ? inner.deleteBinding(contextId) : inner.deleteBinding(contextId, ifRef))),
+    listBindings: () => call("listBindings", () => inner.listBindings()),
+    touchBinding: (contextId, at, ifRef) =>
+      call("touchBinding", () => (ifRef === undefined ? inner.touchBinding(contextId, at) : inner.touchBinding(contextId, at, ifRef))),
+    putQueued: (record) => call("putQueued", () => inner.putQueued(record)),
+    listQueued: (taskId) => call("listQueued", () => inner.listQueued(taskId)),
+    claimQueued: (taskId, messageId, from, to, reason) =>
+      call("claimQueued", () =>
+        reason === undefined ? inner.claimQueued(taskId, messageId, from, to) : inner.claimQueued(taskId, messageId, from, to, reason),
+      ),
+    putPending: (record) => call("putPending", () => inner.putPending(record)),
+    getPending: (taskId, interactionId) => call("getPending", () => inner.getPending(taskId, interactionId)),
+    listPending: (taskId) => call("listPending", () => inner.listPending(taskId)),
+  };
 }
 
 const pendingKey = (taskId: string, interactionId: string): string => `${taskId}\u0000${interactionId}`;

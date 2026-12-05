@@ -1617,6 +1617,45 @@ handler (`a2a-antigravity/src/__tests__/golden/`); the differences are listed in
 - **Signing.** `AgentCardSigningOptions` is core's: `privateKey: CryptoKey | KeyObject | JsonWebKey`, `protectedHeader.alg`
   required.
 
+### 3.22 Injectable task store (#135)
+
+The A2A task store is a core capability of the protocol, so a server can replace it: `taskStore` on
+`createProviderServer` (and legacy `createA2AServer`), passed through by every wrapper. No database ships (#69).
+
+- **Shape.** `TaskStore` is `save(record)`, `load(key)`, `list(query)`; SDK-free (3.21). A `TaskRecord` is the columns a
+  store needs (`tenant`, `owner`, `id`, `contextId`, `state`, `updatedAt`) and an opaque `data` object: the SDK's
+  `Task.toJSON`, read back with `Task.fromJSON`. Core does not model a task a second time, so no field is dropped when the
+  protocol grows with the SDK, and binary parts travel as base64.
+- **`updatedAt`** is the task's status timestamp normalized to UTC ISO 8601 (`""` when none), so one string column serves
+  ordering, the keyset cursor and `statusTimestampAfter`.
+- **Semantics in core** (`a2a/task-store-adapter.ts`): the owner and tenant derived from the call exactly as the SDK's
+  store derives them, page tokens, the SDK's rule that a cursor whose task moved yields an empty page, artifact omission,
+  a second scope check on what the store returns, and one pending save per task so that a slow store applies writes in call
+  order (one process only).
+- **Default unchanged.** Without the option the SDK's `InMemoryTaskStore` is used directly.
+- **One store for everything.** The request handler (behind the orphan guard, which redacts secrets), the detached store
+  publisher, `endTaskInStore` and the start-up sweep all use the same adapted object.
+- **Orphans, fail closed.** A persisted unfinished task with no run behind it would take a late reply as a new prompt,
+  and nothing would know it answers a secret question. The request handler (`a2a/orphan-request-handler.ts`) therefore
+  reconciles the named task before `message/send`, `message/stream`, `tasks/get` and resubscribe
+  (`OrphanGuardTaskStore.reconcile`, `RunRegistry.recoverOrphan`): live here, leave it; ended here (the store is behind),
+  write nothing and take no message; otherwise apply the sweep's policy to its record (abort or reattach), and end the
+  task `failed` if it is still unfinished. If that write fails the request fails. This is done at the handler and not in
+  `load`, because the SDK also loads while it records a run's last events, when the run is already gone. `tasks/cancel`
+  keeps the path of 3.10. A reply whose save fails the secret check is not stored. If a run ends between the check and the
+  SDK's save, the executor refuses to start a new turn.
+- **Late answers.** With no question open in memory, a new text message is redacted when the pending records hold a secret
+  question that was never answered; a failing read refuses the save.
+- **Order.** The adapter's per-task queue follows the store's own promise, not the caller's 30 s timeout, and drops an
+  unfinished save of a task it has already saved as finished. The failure message of an orphan comes from its run record
+  (final state not saved, interrupted by a restart, or unknown).
+- **Errors.** Store failures reach clients only as `task store unavailable` / `run store unavailable`.
+- **Limits.** Persisted history does not resume work. One server process per task store and run store: records do not say
+  which instance runs a task. A run that ended here is remembered for the last 10000 tasks. A data part with a `null`
+  value and properties outside the protocol's types are not kept (the SDK's JSON form).
+
+---
+
 ## 4. A2A mapping and the run model (core internal)
 
 The SDK calls `execute()` per request and tears the bus down when it returns, except at `input-required` and

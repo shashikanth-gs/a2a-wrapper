@@ -88,7 +88,7 @@ import {
 import { InteractionsRuntime } from "./interactions.js";
 import type { InteractionPolicy } from "./interaction-policy.js";
 import { RunHandle, RunTurn, type QueuedTurn, type TurnOutcome } from "./run-handle.js";
-import { InMemoryRunStore, type RunStore } from "./run-store.js";
+import { guardRunStore, InMemoryRunStore, type RunStore } from "./run-store.js";
 import {
   allowAll,
   DEFAULT_ABORT_TIMEOUT_MS,
@@ -106,6 +106,7 @@ import {
 } from "./types.js";
 
 const NOOP_LOGGER: RuntimeLogger = { warn() {} };
+const MAX_ENDED_HERE = 10_000;
 const MAX_TOMBSTONES = 1000;
 const TERMINAL_WRITE_ATTEMPTS = 3;
 /** Concurrent `abortOrphan` calls during the startup sweep. */
@@ -285,6 +286,12 @@ function causeMessage(e: unknown): string {
 export class RunRegistry {
   readonly provider: ProviderExecutor;
   readonly store: RunStore;
+  /** {@link RunRegistry.store} as core calls it: its errors carry no detail of the database. */
+  private readonly records: RunStore;
+  /** Tasks whose run ended in this process (bounded). Outlives the tombstone: the task store may still be behind. */
+  private readonly endedHere = new Set<string>();
+  /** Restart recoveries in flight, by task: one at a time. */
+  private readonly recovering = new Map<string, Promise<void>>();
 
   private readonly handles = new Map<string, RunHandle>();
   private readonly lanes = new Map<string, ContextLane>();
@@ -321,6 +328,7 @@ export class RunRegistry {
   constructor(options: RunRegistryOptions) {
     this.provider = options.provider;
     this.store = options.store ?? new InMemoryRunStore();
+    this.records = guardRunStore(this.store);
     this.authorize = options.authorize ?? allowAll;
     this.interactions = options.interactions ?? new InteractionsRuntime({ policy: options.interactionPolicy });
     this.detachedFactory = options.detached;
@@ -336,6 +344,7 @@ export class RunRegistry {
     if (options.bindingTtlMs !== undefined && !(options.bindingTtlMs >= 0)) throw new RangeError("bindingTtlMs must be a number >= 0");
     if (options.bindingMaxAgeMs !== undefined && !(options.bindingMaxAgeMs >= 0)) throw new RangeError("bindingMaxAgeMs must be a number >= 0");
     this.bindings = new ContextBindings({
+      // The raw store: bindings catch and log every failure themselves, so none reaches a client.
       store: this.store,
       log: this.log,
       now: () => this.now(),
@@ -355,7 +364,7 @@ export class RunRegistry {
       ...(options.bindingMaxAgeMs !== undefined ? { maxAgeMs: options.bindingMaxAgeMs } : {}),
     });
     this.interactions.bind?.({
-      store: this.store,
+      store: this.records,
       log: this.log,
       now: () => this.now(),
       newId: () => this.newId(),
@@ -377,6 +386,11 @@ export class RunRegistry {
   /** The live handle of a task, if any. A handle is live until its terminal event is out. */
   get(taskId: string): RunInteractionHandle | undefined {
     return this.handles.get(taskId);
+  }
+
+  /** Did this task's run end in this process? The task store may not say so yet. */
+  hasEnded(taskId: string): boolean {
+    return !this.handles.has(taskId) && this.endedHere.has(taskId);
   }
 
   /** Is there a live run for this task? */
@@ -690,7 +704,7 @@ export class RunRegistry {
     const taskId = handle.taskId;
     try {
       // The same message id again (a retry after a restart, a client that re-sent): it is already ours.
-      const prior = (await this.store.listQueued(taskId)).find(
+      const prior = (await this.records.listQueued(taskId)).find(
         (r) => r.message.id === message.id && (r.state === "queued" || r.state === "running" || r.state === "done"),
       );
       if (prior) {
@@ -863,7 +877,7 @@ export class RunRegistry {
   /** Ordering key of the next core-queued record of a run that has none yet: above every stored one. */
   private async maxQueuePosition(taskId: string): Promise<number> {
     try {
-      return (await this.store.listQueued(taskId)).reduce((m, r) => Math.max(m, r.position ?? 0), 0);
+      return (await this.records.listQueued(taskId)).reduce((m, r) => Math.max(m, r.position ?? 0), 0);
     } catch {
       return 0;
     }
@@ -881,7 +895,7 @@ export class RunRegistry {
       handle.queue.push(entry);
     }
     entry.written = this.track(
-      this.store
+      this.records
         .putQueued({
           ...newRecordHeader({ id: init.caller.id, kind: init.caller.kind }, this.now()),
           taskId: handle.taskId,
@@ -923,10 +937,10 @@ export class RunRegistry {
       const prev = q.written ?? Promise.resolve();
       q.written = this.track(
         prev
-          .then(() => this.store.listQueued(handle.taskId))
+          .then(() => this.records.listQueued(handle.taskId))
           .then((records) => {
             const rec = records.find((r) => r.message.id === q.messageId && r.state === "queued");
-            return rec ? this.store.putQueued({ ...rec, position, updatedAt: this.now() }) : undefined;
+            return rec ? this.records.putQueued({ ...rec, position, updatedAt: this.now() }) : undefined;
           })
           .catch((e) => this.log.warn("queued record reorder failed", causeMessage(e))),
       );
@@ -944,7 +958,7 @@ export class RunRegistry {
     });
     if (message) {
       this.track(
-        this.store
+        this.records
           .putQueued({
             ...newRecordHeader({ id: message.from.id, kind: message.from.kind }, this.now()),
             taskId,
@@ -1017,7 +1031,7 @@ export class RunRegistry {
       if (queued) {
         await queued.written;
         // Atomic claim before provider.run: two instances, or a crash in between, cannot start it twice.
-        const won = await this.store.claimQueued(handle.taskId, queued.messageId, "queued", "running");
+        const won = await this.records.claimQueued(handle.taskId, queued.messageId, "queued", "running");
         if (!won && !gone()) {
           turn.state = "ended";
           this.advance(handle);
@@ -1137,7 +1151,7 @@ export class RunRegistry {
     turn.state = "ended";
     if (turn.messageId) {
       this.track(
-        this.store
+        this.records
           .claimQueued(handle.taskId, turn.messageId, "running", "done")
           .catch((e) => this.log.warn("queued record update failed", causeMessage(e))),
       );
@@ -1232,6 +1246,9 @@ export class RunRegistry {
     if (this.handles.get(handle.taskId) === handle) this.handles.delete(handle.taskId);
     this.publisherState.delete(handle.taskId);
     this.settling.add(handle.taskId);
+    this.endedHere.delete(handle.taskId);
+    this.endedHere.add(handle.taskId);
+    if (this.endedHere.size > MAX_ENDED_HERE) this.endedHere.delete(this.endedHere.values().next().value!);
     // In-memory memory of the terminal state, trusted over the store until the terminal write lands:
     // a failed write must not make a finished run look active (a second cancel, an "orphan").
     this.tombstones.delete(handle.taskId);
@@ -1428,7 +1445,7 @@ export class RunRegistry {
     this.placeFront(handle, queued, "requeued");
     const position = queued.position!;
     queued.written = this.track(
-      this.store
+      this.records
         .listQueued(taskId)
         .then((records) => {
           const prior = records.find((r) => r.message.id === messageId);
@@ -1442,7 +1459,7 @@ export class RunRegistry {
           };
           const { handle: _gone, ...rest } = base;
           void _gone;
-          return this.store.putQueued({ ...rest, holder: "core", position, state: "queued", updatedAt: this.now() });
+          return this.records.putQueued({ ...rest, holder: "core", position, state: "queued", updatedAt: this.now() });
         })
         .catch((e) => this.log.warn("requeued record write failed", causeMessage(e))),
     );
@@ -1455,7 +1472,7 @@ export class RunRegistry {
     handle.held.delete(heldHandle);
     if (entry.messageId) {
       this.track(
-        this.store
+        this.records
           .claimQueued(handle.taskId, entry.messageId, "queued", outcome === "inserted" ? "done" : "dropped", outcome === "inserted" ? undefined : "settled as dropped by the provider")
           .catch((e) => this.log.warn("held record update failed", causeMessage(e))),
       );
@@ -1469,7 +1486,7 @@ export class RunRegistry {
     handle.held.delete(heldHandle);
     if (entry.messageId) {
       this.track(
-        this.store
+        this.records
           .claimQueued(handle.taskId, entry.messageId, "queued", "dropped", why)
           .catch((e) => this.log.warn("held record update failed", causeMessage(e))),
       );
@@ -1617,7 +1634,7 @@ export class RunRegistry {
     // The in-memory tombstone wins over a store that may have failed to take the terminal write.
     const tomb = this.tombstones.get(taskId);
     if (tomb) return { claimed: false, reason: tomb.state === "canceled" ? "already-canceled" : "already-terminal" };
-    const rec = await this.store.getRun(taskId);
+    const rec = await this.records.getRun(taskId);
     if (!rec) return { claimed: false, reason: "unknown-task" };
     if (classifyState(rec.state) === "terminal") {
       return { claimed: false, reason: rec.state === "canceled" ? "already-canceled" : "already-terminal" };
@@ -1653,7 +1670,7 @@ export class RunRegistry {
     handle.held.clear();
     for (const id of ids) {
       this.track(
-        this.store
+        this.records
           .claimQueued(handle.taskId, id, "queued", "dropped", why)
           .catch((e) => this.log.warn("queued record update failed", causeMessage(e))),
       );
@@ -1934,7 +1951,7 @@ export class RunRegistry {
     }
     let heldHandles: string[] = [];
     try {
-      heldHandles = (await this.store.listQueued(record.taskId))
+      heldHandles = (await this.records.listQueued(record.taskId))
         .filter((q) => q.holder === "provider" && q.handle !== undefined && q.state === "queued")
         .map((q) => q.handle as string);
     } catch {
@@ -1978,7 +1995,7 @@ export class RunRegistry {
       return (await this.cancel(taskId, { id: "store", kind: "service" })).claimed;
     }
     if (this.settling.has(taskId) || this.tombstones.has(taskId)) return false;
-    const rec = await this.store.getRun(taskId);
+    const rec = await this.records.getRun(taskId);
     if (this.tombstones.has(taskId)) return false;
     if (!rec || classifyState(rec.state) === "terminal") return false;
     if (this.handles.has(taskId) || this.orphanClaims.has(rec.runId)) return false;
@@ -2006,8 +2023,61 @@ export class RunRegistry {
    *   tells the A2A store); its remaining queue is dropped and reported.
    */
   async sweep(options: SweepOptions = {}): Promise<SweepReport> {
+    const report: SweepReport = { entries: await this.sweepRecords(await this.records.listNonTerminalRuns(), options) };
+    if (this.validateBindingsOnStart) report.bindings = await this.bindings.validate();
+    return report;
+  }
+
+  /**
+   * The restart policy for ONE task, applied when a client names a task the store has unfinished (the start-up sweep did
+   * not run, could not end it, or the run records did not survive):
+   *
+   * - `live`: this registry runs it (also: it was just reattached);
+   * - `ended`: its run ended here, so the store is only behind;
+   * - `unknown`: its record has a state core does not know;
+   * - `orphan`: nothing runs it and nothing will. An unfinished record was swept as at start-up. `reason` says why, for the
+   *   stored task.
+   *
+   * Concurrent calls for a task share one recovery. Assumes this process is the only one running tasks of these stores.
+   */
+  async recoverOrphan(
+    taskId: string,
+    options: Pick<SweepOptions, "endTask"> = {},
+  ): Promise<{ status: "live" | "ended" | "unknown" } | { status: "orphan"; reason: string }> {
+    // First: a reattach in flight has a handle before its interactions are back in front of it.
+    await this.recovering.get(taskId);
+    const here = (): "live" | "ended" | undefined =>
+      this.handles.has(taskId) ? "live" : this.endedHere.has(taskId) ? "ended" : undefined;
+    const known = here();
+    if (known) return { status: known };
+    await this.chains.get(taskId);
+    const record = await this.records.getRun(taskId);
+    const meanwhile = here();
+    if (meanwhile && !this.recovering.has(taskId)) return { status: meanwhile };
+    if (record && classifyState(record.state) === "unknown") return { status: "unknown" };
+    if (record && classifyState(record.state) !== "terminal") {
+      await this.once(taskId, async () => void (await this.sweepRecords([record], options)));
+    }
+    if (here() === "live") return { status: "live" };
+    const reason = !record
+      ? "the task was interrupted: nothing is running it"
+      : classifyState(record.state) === "terminal"
+        ? `the run ended (${record.state}) but the task's final state was not saved`
+        : "server restarted";
+    return { status: "orphan", reason };
+  }
+
+  private once(taskId: string, recover: () => Promise<void>): Promise<void> {
+    let running = this.recovering.get(taskId);
+    if (!running) {
+      running = recover().finally(() => this.recovering.delete(taskId));
+      this.recovering.set(taskId, running);
+    }
+    return running;
+  }
+
+  private async sweepRecords(records: readonly RunRecord[], options: SweepOptions): Promise<SweepEntry[]> {
     const entries: SweepEntry[] = [];
-    const records = await this.store.listNonTerminalRuns();
 
     // One abortOrphan per orphaned run, a few at a time (each is bounded by the abort timeout).
     const eligible = records.filter(
@@ -2051,7 +2121,7 @@ export class RunRegistry {
       if (!outcome) continue; // already claimed by another orphan path
       entry.abort = { stopped: outcome.stopped, session: outcome.session };
 
-      const queued = await this.store.listQueued(rec.taskId);
+      const queued = await this.records.listQueued(rec.taskId);
       const coreQueued: QueuedMessageRecord[] = [];
       for (const q of queued) {
         const id = q.message.id;
@@ -2059,11 +2129,11 @@ export class RunRegistry {
           const to = outcome.stopped === "confirmed" ? "dropped" : "unknown";
           const reason =
             to === "dropped" ? "provider confirmed the orphan stopped" : "provider did not confirm; state unknown";
-          await this.store.claimQueued(rec.taskId, id, q.state, to, reason);
+          await this.records.claimQueued(rec.taskId, id, q.state, to, reason);
           (to === "dropped" ? entry.queued.dropped : entry.queued.unknown).push(id);
         } else if (q.holder === "core" && q.state === "running") {
           // An orphaned turn: it may already have had side effects. Never replayed.
-          await this.store.claimQueued(rec.taskId, id, "running", "dropped", "was running at restart; never replayed");
+          await this.records.claimQueued(rec.taskId, id, "running", "dropped", "was running at restart; never replayed");
           entry.queued.dropped.push(id);
         } else if (q.holder === "core" && q.state === "queued") {
           coreQueued.push(q);
@@ -2074,7 +2144,7 @@ export class RunRegistry {
       if (canContinue) {
         entry.action = "turn-failed-queue-continued";
         for (const q of coreQueued) {
-          if (await this.store.claimQueued(rec.taskId, q.message.id, "queued", "running")) {
+          if (await this.records.claimQueued(rec.taskId, q.message.id, "queued", "running")) {
             entry.queued.replayed.push(q.message.id);
             await options.replay!({ ...q, state: "running" });
           }
@@ -2085,7 +2155,7 @@ export class RunRegistry {
       // The task cannot continue: fail it, drop and report the rest of its queue.
       entry.action = "task-failed";
       for (const q of coreQueued) {
-        await this.store.claimQueued(rec.taskId, q.message.id, "queued", "dropped", "task failed by the restart sweep");
+        await this.records.claimQueued(rec.taskId, q.message.id, "queued", "dropped", "task failed by the restart sweep");
         entry.queued.dropped.push(q.message.id);
       }
       const reason = "the run was interrupted by a restart";
@@ -2104,9 +2174,7 @@ export class RunRegistry {
         this.log.warn("endTask failed", causeMessage(e));
       }
     }
-    const report: SweepReport = { entries };
-    if (this.validateBindingsOnStart) report.bindings = await this.bindings.validate();
-    return report;
+    return entries;
   }
 
   /**
@@ -2121,7 +2189,7 @@ export class RunRegistry {
    */
   private async sweepInterrupted(rec: RunRecord, entry: SweepEntry, options: SweepOptions): Promise<void> {
     const reason = "server restarted";
-    const all = await this.store.listPending(rec.taskId).catch((e) => {
+    const all = await this.records.listPending(rec.taskId).catch((e) => {
       this.log.warn("listing pending interactions failed", causeMessage(e));
       return [] as PendingInteraction[];
     });
@@ -2171,7 +2239,7 @@ export class RunRegistry {
 
   /** A pending interaction that can no longer be answered. */
   private async expirePending(p: PendingInteraction): Promise<void> {
-    await this.store
+    await this.records
       .putPending({ ...p, state: "expired", updatedAt: this.now(), result: { outcome: "expired" } })
       .catch((e) => this.log.warn("pending record write failed", causeMessage(e)));
   }
@@ -2226,8 +2294,8 @@ export class RunRegistry {
   private mutateRecord(taskId: string, fn: (r: RunRecord | undefined) => RunRecord | undefined): Promise<boolean> {
     const prev = this.chains.get(taskId) ?? Promise.resolve();
     const next = prev.then(async () => {
-      const updated = fn(await this.store.getRun(taskId));
-      if (updated) await this.store.putRun(updated);
+      const updated = fn(await this.records.getRun(taskId));
+      if (updated) await this.records.putRun(updated);
       return true;
     }).catch((e) => {
       this.log.warn("run record write failed", causeMessage(e));

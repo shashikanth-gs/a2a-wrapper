@@ -10,7 +10,7 @@
 import { createRequire } from "node:module";
 import express from "express";
 import { createProviderServer, buildAgentCard } from "@a2a-wrapper/core";
-import type { ProviderServerHandle, RunStore, EventTransport, EventTransportFn, InteractionPolicy } from "@a2a-wrapper/core";
+import type { ProviderServerHandle, RunStore, TaskStore, EventTransport, EventTransportFn, InteractionPolicy } from "@a2a-wrapper/core";
 
 import type { AgentConfig } from "../config/types.js";
 import { CopilotProvider } from "../copilot/provider.js";
@@ -32,6 +32,11 @@ export interface CopilotServerOptions {
    * forgets which Copilot session belongs to a context. Pass a persistent `RunStore` to resume conversations across restarts.
    */
   runStore?: RunStore;
+  /**
+   * Where A2A tasks (status, history, artifacts: what `tasks/get` and `tasks/list` read) are stored. The default is in memory.
+   * Pass a persistent `TaskStore` to keep them across restarts; work in flight is still lost.
+   */
+  taskStore?: TaskStore;
   /** Custom sideband event transport (Kafka, Redis, ...). */
   eventTransport?: EventTransport | EventTransportFn;
 }
@@ -77,6 +82,7 @@ export async function createA2AServer(config: Required<AgentConfig>, options: Co
     wrapperVersion: WRAPPER_SDK_VERSION,
     ...(options.eventTransport ? { eventTransport: options.eventTransport } : {}),
     registry: registryOptionsOf(config, options.runStore),
+    ...(options.taskStore ? { taskStore: options.taskStore } : {}),
     registerRoutes: (app) => {
       const copilotExecutor = provider;
 

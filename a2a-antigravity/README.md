@@ -280,7 +280,7 @@ console.log("Antigravity A2A server running");
 await handle.shutdown();
 ```
 
-`createA2AServer(config, { runStore?, eventTransport? })` returns core's provider
+`createA2AServer(config, { runStore?, taskStore?, eventTransport? })` returns core's provider
 server handle (`app`, `server`, `provider`, `registry`, `eventTransport`, `shutdown()`).
 `AntigravityProvider` implements core's `ProviderExecutor`, so it can also be
 served with core's own factory.
@@ -323,7 +323,12 @@ a bound context stays open for its next message.
   `conversation "<id>" not found in "<saveDir>" (cannot resume)`. To get an id, run once with `saveDir` and without
   `conversationId`, send a message, and take the name of the `<id>.db` file (32 hexadecimal characters) written to
   `saveDir`. (Checked with `google-antigravity` 0.1.24 on Windows.)
-- In-flight tasks do not survive a restart either way, and the A2A task store (what `tasks/get` reads) is in memory.
+- The A2A task store (what `tasks/get` and `tasks/list` read) is in memory unless you also pass your own `taskStore` (core's
+  `TaskStore` interface, see the [core README](../packages/core/README.md#task-store)): `createA2AServer(config, { runStore,
+  taskStore })`. Task status, history and artifacts then survive a restart. Pass both: with a `taskStore` alone, a task the
+  restart interrupted is only marked failed when a client next asks for it, and its backend run is not stopped. The CLI
+  cannot configure either. One server process per task store.
+- In-flight tasks do not survive a restart either way: the running turn is lost.
 - A built-in persistent store is tracked in [#69](https://github.com/shashikanth-gs/a2a-wrapper/issues/69).
 
 When a bound conversation cannot be resumed because it does not exist, the turn
@@ -367,7 +372,7 @@ The HTTP/A2A surface, config file, CLI and environment variables are compatible.
 | Before | After |
 |---|---|
 | `AntigravityExecutor`, `SessionManager` exports | removed; use `AntigravityProvider` |
-| `createA2AServer(config)` returns a handle with `executor: AntigravityExecutor` | `createA2AServer(config, { runStore?, eventTransport? })` returns `{ app, server, provider, registry, shutdown }` (no `executor`) |
+| `createA2AServer(config)` returns a handle with `executor: AntigravityExecutor` | `createA2AServer(config, { runStore?, taskStore?, eventTransport? })` returns `{ app, server, provider, registry, shutdown }` (no `executor`) |
 | `executor.customTransport` | `createA2AServer(config, { eventTransport })` |
 | `executor.execute` / `cancelTask` | serve through the server or core's `RunRegistry` |
 | `BridgeClient.openSession(sessionId, contextId)` | `openSession(sessionId, { conversationId? })` |

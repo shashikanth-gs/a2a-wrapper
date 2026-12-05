@@ -17,10 +17,23 @@ import { Role } from "@a2a-js/sdk";
 import type { RunRegistry, SweepOptions } from "../runtime/run-registry.js";
 import type { CorePart } from "../model/index.js";
 import { fromA2APart, toA2APart } from "./adapter.js";
+import { createLogger } from "../utils/logger.js";
+import { sanitizedMessage } from "../utils/store-guard.js";
+
+const log = createLogger("orphan-task-store");
 
 type SdkTask = Parameters<TaskStore["save"]>[0];
 
+const FINAL_STATES: readonly (TaskState | undefined)[] = [
+  TaskState.TASK_STATE_COMPLETED,
+  TaskState.TASK_STATE_FAILED,
+  TaskState.TASK_STATE_CANCELED,
+  TaskState.TASK_STATE_REJECTED,
+];
+
 export class OrphanGuardTaskStore implements TaskStore {
+  private readonly reconciling = new Map<string, Promise<boolean>>();
+
   constructor(
     private readonly inner: TaskStore,
     private readonly registry: RunRegistry,
@@ -49,14 +62,50 @@ export class OrphanGuardTaskStore implements TaskStore {
       let redacted: readonly CorePart[] | undefined;
       try {
         redacted = await this.registry.redactReply(task.id, m.messageId, m.parts.map(fromA2APart), n === history.length - 1);
-      } catch {
-        redacted = undefined;
+      } catch (e) {
+        // Fail closed: what could not be checked for a secret is not stored.
+        log.error(`not saving task ${task.id}: checking a reply for secrets failed`, { error: sanitizedMessage(e) });
+        throw new Error("the task could not be saved");
       }
       if (!redacted) continue;
       copy ??= { ...task, history: [...history] };
       copy.history![n] = { ...m, parts: redacted.map(toA2APart) };
     }
     return copy ?? task;
+  }
+
+  /**
+   * Called before a client's request about a task is served (not by `load`: the SDK also loads while it records a run's
+   * last events, when the run is already gone and the store still says `working`). A stored task that is not finished and
+   * that nothing here runs is an orphan: it is ended `failed` first (or reattached), so a late reply is neither stored nor
+   * run as a new prompt. Resolves `false` when the task takes no more messages although the store does not say so yet.
+   * Rejects when the orphan cannot be ended. Concurrent requests share one reconciliation.
+   */
+  reconcile(taskId: string, context: ServerCallContext): Promise<boolean> {
+    const key = JSON.stringify([context.tenant ?? "", context.user?.userName ?? "", taskId]);
+    let running = this.reconciling.get(key);
+    if (!running) {
+      running = this.reconcileOnce(taskId, context).finally(() => this.reconciling.delete(key));
+      this.reconciling.set(key, running);
+    }
+    return running;
+  }
+
+  private async reconcileOnce(taskId: string, context: ServerCallContext): Promise<boolean> {
+    const open = async () => {
+      const task = await this.inner.load(taskId, context);
+      return task && !FINAL_STATES.includes(task.status?.state) ? task : undefined;
+    };
+    // Unknown, or finished: the SDK answers that itself.
+    if (!(await open())) return true;
+    const found = await this.registry.recoverOrphan(taskId, { endTask: endTaskInStore(this.inner) });
+    if (found.status === "live") return true;
+    if (found.status !== "orphan") return false;
+    const task = await open();
+    if (task && !this.registry.isLive(taskId)) {
+      await endTaskInStore(this.inner, context)({ taskId, contextId: task.contextId, state: "failed", reason: found.reason, owner: { id: "anonymous", kind: "user" } });
+    }
+    return true;
   }
 
   load(taskId: string, context: ServerCallContext): ReturnType<TaskStore["load"]> {
