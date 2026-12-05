@@ -803,8 +803,8 @@ For Kafka, Redis, or database sinks, use the programmatic API. See the [`@a2a-wr
 ## Docker
 
 ```bash
-# Build
-docker build -t a2a-opencode:latest .
+# Build (from the monorepo root)
+docker build -f a2a-opencode/Dockerfile -t a2a-opencode:latest .
 
 # Run (OpenCode must be accessible from within the container)
 docker run -p 3000:3000 \
@@ -849,9 +849,10 @@ Example JSON-RPC request (`message/send`, v0.3-shaped — still accepted and aut
   "jsonrpc": "2.0",
   "id": 1,
   "method": "message/send",
-  "messageId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
   "params": {
     "message": {
+      "kind": "message",
+      "messageId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
       "role": "user",
       "parts": [{ "kind": "text", "text": "Hello, agent!" }]
     }
