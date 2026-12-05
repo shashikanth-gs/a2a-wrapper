@@ -22,6 +22,7 @@ For someone running a wrapper who wants to do one specific thing.
 | [Working with a running task](guides/running-tasks.md) | Queue, steer, interrupt, cancel, and answer permission prompts |
 | [Restarts and persistence](guides/restarts-and-persistence.md) | What is kept in memory, what a restart loses, how to plug in your own store |
 | [Security](guides/security.md) | What a wrapper does and does not protect you from |
+| [Docker](guides/docker.md) | Build and run each wrapper in a container, and sign in to each provider |
 | [Observability](guides/observability.md) | OpenTelemetry traces and the A2A sideband events |
 | [Upgrading](guides/upgrading.md) | Migration notes for the breaking changes, per package |
 

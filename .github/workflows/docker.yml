@@ -1,0 +1,33 @@
+name: Docker
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "**/Dockerfile"
+      - "docker/**"
+      - ".dockerignore"
+      - "package-lock.json"
+      - "**/package.json"
+      - "**/src/**"
+      - "a2a-*/agents/**"
+      - "a2a-antigravity/requirements.txt"
+      - ".github/workflows/docker.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: Build and start
+    # Hosted runners only: pull requests from forks run here.
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        wrapper: [copilot, claude, codex, opencode, antigravity]
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash docker/smoke.sh ${{ matrix.wrapper }}

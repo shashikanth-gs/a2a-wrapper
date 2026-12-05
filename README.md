@@ -121,7 +121,7 @@ All five do the same on the outside: streaming, multi-turn conversations by `con
 | If nobody is asked | Approves all | `permissionMode` decides | Allows all | Sandbox decides | Policy rules decide |
 | Cost per task | If reported | Yes | If reported | No | No |
 | JSON-schema output | No | Yes | No | No | Unverified |
-| Dockerfile (untested) | Yes | Yes | Yes | Yes | No |
+| [Docker image](docs/guides/docker.md) (build it yourself) | Yes | Yes | Yes | Yes | Yes |
 | Latest on npm | [![npm](https://img.shields.io/npm/v/a2a-copilot.svg?label=)](https://www.npmjs.com/package/a2a-copilot) | [![npm](https://img.shields.io/npm/v/a2a-claude.svg?label=)](https://www.npmjs.com/package/a2a-claude) | [![npm](https://img.shields.io/npm/v/a2a-opencode.svg?label=)](https://www.npmjs.com/package/a2a-opencode) | [![npm](https://img.shields.io/npm/v/a2a-codex.svg?label=)](https://www.npmjs.com/package/a2a-codex) | [![npm](https://img.shields.io/npm/v/a2a-antigravity.svg?label=)](https://www.npmjs.com/package/a2a-antigravity) |
 
 Two gaps to know before you choose: **Codex and Antigravity cannot ask anyone for permission.** With Codex the sandbox mode is the guardrail, with Antigravity the policy rules are. Details, limits and what was tested for each provider are in [Choose a provider](docs/getting-started/choose-a-provider.md).
@@ -160,7 +160,7 @@ The server speaks A2A v1.0 and v0.3 on the same port and picks one per request f
 
 ## What is tested
 
-CI runs the unit and golden tests on Linux with Node 20 and 22. Live runs against real backends have so far been on Windows. Real backends on macOS and Linux, and the Docker images, are untested. If you try them, an [issue](https://github.com/shashikanth-gs/a2a-wrapper/issues) with the result helps either way.
+CI runs the unit and golden tests on Linux with Node 20 and 22. Live runs against real backends have so far been on Windows. Real backends on macOS and Linux, has not been tested. CI also builds the Docker images and checks that they start; replies from inside a container have not been tested.
 
 Upgrading from an earlier major version? The breaking changes, per package, are in [Upgrading](docs/guides/upgrading.md).
 

@@ -1,0 +1,99 @@
+# Running in Docker
+
+Each wrapper has a `Dockerfile`. No images are published: build them from the repository root.
+
+```bash
+docker build -f a2a-claude/Dockerfile -t a2a-claude .
+docker run -p 127.0.0.1:3030:3030 -e ANTHROPIC_API_KEY -v /path/to/repo:/workspace a2a-claude
+```
+
+[`docker/compose.yml`](../../docker/compose.yml) has one service per wrapper:
+
+```bash
+REPO=/path/to/repo ANTHROPIC_API_KEY=... docker compose -f docker/compose.yml up --build claude
+```
+
+CI builds every image and checks that it starts and reports healthy. **Real sign-ins and replies from inside a container have not been tested yet.**
+
+## What all images share
+
+- Node 22 and `git`. Add other build tools your agent needs in an image of your own (`FROM a2a-claude`).
+- The repository goes in `/workspace`. The process runs as `node` (uid 1000), so the mounted folder must be writable by that user for the agent to edit files.
+- The server listens on `0.0.0.0` inside the container and has **no authentication**. Publish the port on `127.0.0.1`, as above, or put a gateway in front. Set `ADVERTISE_HOST` to the name clients use.
+- A health check on the agent card. If your config changes the port, set `A2A_HEALTH_PORT` to match.
+- Your own config: mount it and pass `--config`, for example `-v /path/agent:/app/agents/mine ... a2a-claude --config agents/mine/config.json`.
+- Behind a TLS-inspecting proxy: mount your CA at `/etc/ssl/certs/corporate-ca.crt`.
+- The optional OpenTelemetry packages are not installed. To use [tracing](observability.md), add them in an image of your own.
+
+## Signing in
+
+### Claude and Antigravity: an API key
+
+```bash
+docker run -p 127.0.0.1:3030:3030 -e ANTHROPIC_API_KEY -v /path/to/repo:/workspace a2a-claude
+docker run -p 127.0.0.1:3040:3040 -e GEMINI_API_KEY   -v /path/to/repo:/workspace a2a-antigravity
+```
+
+Antigravity's SDK runs a native binary that needs a reasonably modern CPU. In a virtual machine with a generic QEMU CPU (no AVX) it stops with `Illegal instruction`; give the VM the host CPU type.
+
+### Copilot: a token
+
+The container has no GitHub CLI and no keychain, so pass a token as `GITHUB_TOKEN`:
+
+1. Create a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new). The resource owner must be your **personal account**, with the account permission **Copilot Requests**. Classic `ghp_` tokens do not work.
+2. Run with it:
+
+```bash
+docker run -p 127.0.0.1:3000:3000 -e GITHUB_TOKEN -v /path/to/repo:/workspace a2a-copilot
+```
+
+Use `GITHUB_TOKEN`: with only `COPILOT_GITHUB_TOKEN` set, the wrapper did not authenticate. The agent's shell commands can read the token, so give it no other permissions. GitHub's own guide: [authenticating Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli).
+
+### Codex: an API key, or your ChatGPT subscription
+
+**API key** (what OpenAI recommends for automation):
+
+```bash
+docker run -p 127.0.0.1:3020:3020 -e CODEX_API_KEY -v /path/to/repo:/workspace a2a-codex
+```
+
+`OPENAI_API_KEY` also works when there is no saved login.
+
+**Subscription:** sign in once into a volume, then run with that volume. Device sign-in is in beta and must first be enabled in your ChatGPT security settings (or by your workspace admin).
+
+```bash
+docker run -it --rm -v a2a-codex-home:/home/node/.codex --entrypoint codex a2a-codex login --device-auth
+docker run -p 127.0.0.1:3020:3020 -v a2a-codex-home:/home/node/.codex -v /path/to/repo:/workspace a2a-codex
+```
+
+With compose, the volume has a different name, so sign in through compose:
+
+```bash
+REPO=/path/to/repo docker compose -f docker/compose.yml run --rm --entrypoint codex codex login --device-auth
+```
+
+- The volume must stay writable: Codex refreshes the login and writes it back. Do not mount `~/.codex` read-only.
+- Use one saved login for one running container, not a copy shared between several.
+- Treat the volume like a password. See [Codex authentication](https://developers.openai.com/codex/auth.md).
+
+### OpenCode: a server you run
+
+The image holds the wrapper only. Point it at an OpenCode server, which has the provider sign-ins:
+
+```bash
+docker run -p 127.0.0.1:3001:3000 --add-host host.docker.internal:host-gateway \
+  -e OPENCODE_URL=http://host.docker.internal:4096 a2a-opencode
+```
+
+The OpenCode server must listen on an address the container can reach.
+
+## The container is the sandbox
+
+Codex's own sandbox cannot start inside Docker, so the Codex image runs [`agents/docker/config.json`](../../a2a-codex/agents/docker/config.json) with `sandboxMode: "danger-full-access"` and network access on. The agent can run any command **inside the container**. That includes reading everything mounted there: your repository, its own API key or saved login, and any other volume.
+
+- Mount only what the agent should have. Never mount your home directory or the Docker socket.
+- Do not add `--privileged`.
+- If you pass your own Codex config, set `sandboxMode` to `danger-full-access` in it too, or its shell commands fail.
+- Do not use that config outside a container.
+
+The other wrappers apply their own tool permissions, which work the same in a container as outside one; see [Security](security.md).
