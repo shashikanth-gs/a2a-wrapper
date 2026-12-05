@@ -142,13 +142,13 @@ npx a2a-opencode --config ./config.json
 
 | Component | Version |
 |---|---|
-| OpenCode server | **1.19.6** (1.x API) and **2.3.2** (2.x API) |
+| OpenCode server | **1.19.6** (1.x API), **2.3.2** and **2.4.5** (2.x API) |
 | `@opencode-ai/sdk` (1.x client) | **^1.19.6** |
-| `@opencode/client` (2.x client) | **2.3.2** |
+| `@opencode/client` (2.x client) | **2.4.5** |
 | A2A protocol | **v1.0 (native) + v0.3.x (backward compatible)** |
 | Node.js | **>=20** |
 
-> Other versions may work, but the above combination is what has been tested end-to-end. The automated test suite runs against fake 1.x and 2.x servers; a live-server contract test exists but only runs when `OPENCODE_TEST_URL` is set.
+> Other versions may work, but the above combinations are what has been tested. Both 2.x servers were tested end-to-end (prompts, streaming, cancel, steering, permissions, questions, MCP, resume); on 1.19.6 only prompts, multi-turn, streaming, cancel and MCP registration were re-tested with this client set. The automated test suite runs against fake 1.x and 2.x servers; a live-server contract test exists but only runs when `OPENCODE_TEST_URL` is set.
 >
 > a2a-opencode 1.7.2 pinned `@opencode-ai/sdk` `^1.15.13` and had no 2.x client.
 

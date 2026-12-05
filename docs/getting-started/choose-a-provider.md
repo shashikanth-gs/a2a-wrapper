@@ -16,7 +16,7 @@ Every row below was checked against the source of the current release. What chan
 
 | | a2a-copilot | a2a-claude | a2a-opencode | a2a-codex | a2a-antigravity |
 |---|---|---|---|---|---|
-| Backend | `@github/copilot-sdk` `^1.0.34` | `@anthropic-ai/claude-agent-sdk` `0.3.330` (exact) | A running OpenCode server; clients `@opencode-ai/sdk` `^1.19.6` and `@opencode/client` `2.3.2` | `@openai/codex-sdk` `^0.171.0` | `google-antigravity` `0.1.24` (Python), through a bridge process |
+| Backend | `@github/copilot-sdk` `^1.0.34` | `@anthropic-ai/claude-agent-sdk` `0.3.330` (exact) | A running OpenCode server; clients `@opencode-ai/sdk` `^1.19.6` and `@opencode/client` `2.4.5` | `@openai/codex-sdk` `^0.171.0` | `google-antigravity` `0.1.24` (Python), through a bridge process |
 | How it runs the agent | The SDK's bundled Copilot runtime, or an external one (`cliUrl`) | A Claude CLI subprocess per query | HTTP to your server | One `codex exec` process per turn | A Python subprocess the wrapper manages |
 | Extra runtime | None | None | `opencode serve` | Codex CLI for `codex login` | Python 3.10+, `a2a-antigravity setup` |
 | Credentials | GitHub login or `GITHUB_TOKEN`; or a BYOK endpoint | `ANTHROPIC_API_KEY` | Held by OpenCode. 2.x server: `OPENCODE_SERVER_PASSWORD` | `codex login`, or an API key the Codex CLI accepts | `GEMINI_API_KEY`; Vertex with ADC is implemented but not verified live |
@@ -81,7 +81,7 @@ Automated tests run against fakes and recorded sessions, on Linux in CI. Live ru
 | Wrapper | Verified live | Not verified live |
 |---|---|---|
 | a2a-antigravity | Send, streaming, multi-turn, resume after restart, cancel, queue and interrupt, one MCP stdio tool call, per-turn usage (model `gemini-3.1-flash-lite`) | Structured output, thought events, built-in tools such as `run_command`, Vertex/ADC, MCP over HTTP, sub-agents |
-| a2a-opencode | Runs against a real OpenCode 2.3.2 server (per its changeset) | |
+| a2a-opencode | OpenCode 2.3.2 and 2.4.5: send, streaming, multi-turn, cancel, steering, permission allow and deny, questions, one MCP stdio tool call, resume with the same run store. OpenCode 1.19.6: send, multi-turn, streaming, cancel, MCP registration | Steering, permissions, questions and resume on 1.19.6 |
 | a2a-copilot, a2a-claude | Both complete real turns against the fake LLM in [`examples/mock-ollama`](../../examples/mock-ollama/) | See each README |
 | a2a-codex | Covered by recorded-scenario (golden) tests | A successful turn on a bare `OPENAI_API_KEY`, without `codex login` |
 | All | | Real backends on macOS and Linux; replies from inside a Docker container |
