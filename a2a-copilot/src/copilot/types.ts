@@ -1,7 +1,7 @@
 /**
  * The Copilot SDK surface this wrapper uses, as narrow structural types.
  *
- * `@github/copilot-sdk` does not publish usable types for the session object, and the provider is tested against
+ * The provider is tested against
  * fakes, so the provider depends on these interfaces and the real client satisfies them structurally.
  */
 

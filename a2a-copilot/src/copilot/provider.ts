@@ -16,7 +16,7 @@
 import { createRequire } from "node:module";
 import { readFile as fsReadFile } from "node:fs/promises";
 import { join } from "node:path";
-import { CopilotClient, approveAll, RuntimeConnection } from "@github/copilot-sdk";
+import { CopilotClient, approveAll, RuntimeConnection, type CopilotClientOptions } from "@microsoft/copilot-sdk";
 import {
   ABORT_FAILED_OUTCOME,
   RunObservability,
@@ -53,11 +53,13 @@ import {
   permissionResult,
   questionAnswer,
   questionInteraction,
+  rejection,
   type CopilotPermissionRequest,
   type CopilotUserInputRequest,
 } from "./interactions.js";
 import { McpEvidenceHooks } from "./mcp-hooks.js";
-import { buildMcpServers, buildProviderOption, buildSessionOptions } from "./session-options.js";
+import { buildByokOptions, buildMcpServers, buildSessionOptions } from "./session-options.js";
+import { parseCliUrl } from "./cli-url.js";
 import { CopilotTurn, describeFailure } from "./turn.js";
 import type { CopilotClientLike, CopilotSession } from "./types.js";
 
@@ -185,7 +187,7 @@ export class CopilotProvider implements ProviderExecutor {
       const isAuth = msg.toLowerCase().includes("auth") || msg.toLowerCase().includes("login") || msg.toLowerCase().includes("token") || msg.toLowerCase().includes("unauthorized");
       if (isNotFound) {
         throw new Error(
-          "GitHub Copilot CLI not found. Ensure @github/copilot is installed.\n" +
+          "GitHub Copilot CLI not found. Reinstall @microsoft/copilot-sdk with its optional platform package.\n" +
           "Then authenticate with: gh auth login"
         );
       }
@@ -207,35 +209,47 @@ export class CopilotProvider implements ProviderExecutor {
     });
   }
 
-  /** The real client: SDK 1.0 uses RuntimeConnection factories instead of the flat options of 0.2.x. */
+  /**
+   * The real client. The runtime stays a child process of this one (or an external server): SDK 2 would otherwise load it
+   * into this process, where a crash of the native runtime takes the A2A server with it.
+   */
   private createClient(): CopilotClientLike {
-    const clientOpts: Record<string, unknown> = {};
+    const { cliUrl, workspaceDirectory, githubToken } = this.config.copilot;
+    const clientOpts: CopilotClientOptions = { mode: "coding-agent" };
+    const observability: NonNullable<CopilotClientOptions["observability"]> = {};
 
-    if (this.config.copilot.cliUrl) {
+    if (cliUrl) {
       // Connect to a pre-running CLI server (Docker, CI, remote)
-      clientOpts.connection = RuntimeConnection.forUri(this.config.copilot.cliUrl);
+      const { host, port } = parseCliUrl(cliUrl);
+      clientOpts.runtime = RuntimeConnection.forTcp(host, port);
     } else {
       // Spawn the CLI binary managed by this process (default path); workingDirectory sets its cwd.
-      if (this.config.copilot.workspaceDirectory) clientOpts.workingDirectory = this.config.copilot.workspaceDirectory;
+      clientOpts.runtime = RuntimeConnection.forSpawnedStdio(
+        workspaceDirectory ? { workingDirectory: workspaceDirectory } : {},
+      );
       // GitHub PAT for auth (required in Docker where `gh` CLI is unavailable)
-      if (this.config.copilot.githubToken) clientOpts.gitHubToken = this.config.copilot.githubToken;
+      if (githubToken) clientOpts.github = { token: githubToken };
     }
 
     // Hook F — Copilot CLI OTel exporter + parent-link into a2a.task.execute.
-    // `telemetry` only affects SDK-spawned CLI env (not external cliUrl servers).
+    // `telemetry` configures a CLI this process spawns; the SDK refuses it for an external (`cliUrl`) server.
     const telemetry = buildCopilotTelemetryOptions(this.config.otel);
     if (telemetry) {
-      clientOpts.telemetry = telemetry;
-      log.info("Copilot CLI OTel telemetry configured", {
-        otlpEndpoint: telemetry.otlpEndpoint,
-        exporterType: telemetry.exporterType,
-        externalCli: Boolean(this.config.copilot.cliUrl),
-      });
+      if (cliUrl) {
+        log.warn("otel.backend.copilot exporter settings are ignored with cliUrl: configure telemetry on that server");
+      } else {
+        observability.telemetry = telemetry;
+        log.info("Copilot CLI OTel telemetry configured", {
+          otlpEndpoint: telemetry.otlpEndpoint,
+          exporterType: telemetry.exporterType,
+        });
+      }
     }
     if (shouldPropagateCopilotTraceContext(this.config.otel)) {
-      clientOpts.onGetTraceContext = createCopilotTraceContextProvider();
+      observability.onGetTraceContext = createCopilotTraceContextProvider();
     }
-    return new CopilotClient(clientOpts as any) as unknown as CopilotClientLike;
+    if (Object.keys(observability).length > 0) clientOpts.observability = observability;
+    return new CopilotClient(clientOpts) as unknown as CopilotClientLike;
   }
 
   async shutdown(): Promise<void> {
@@ -303,14 +317,18 @@ export class CopilotProvider implements ProviderExecutor {
       lastUsed: Date.now(),
     };
     const opts = buildSessionOptions(this.config);
-    opts.hooks = entry.hooks.getHooks();
-    opts.onPermissionRequest = (request: CopilotPermissionRequest, invocation: unknown) => this.onPermission(entry, request, invocation);
+    opts.hooks = { handlers: entry.hooks.getHooks() };
+    opts.permissions = {
+      onRequest: (request: CopilotPermissionRequest, invocation: unknown) => this.onPermission(entry, request, invocation),
+    };
     // `ask_user` is only offered to the model when somebody can answer it.
-    if (this.askMode) opts.onUserInputRequest = (request: CopilotUserInputRequest) => this.onUserInput(entry, request);
+    if (this.askMode) {
+      opts.interaction = { onUserInputRequest: (request: CopilotUserInputRequest) => this.onUserInput(entry, request) };
+    }
 
     log.info(how === "create" ? "Creating Copilot session" : "Resuming Copilot session", {
       model: opts.model,
-      mcpServers: Object.keys((opts.mcpServers ?? {}) as Record<string, unknown>),
+      mcpServers: Object.keys((opts.mcp as { servers?: Record<string, unknown> } | undefined)?.servers ?? {}),
     });
     entry.session = how === "create" ? await client.createSession(opts) : await client.resumeSession(id!, opts);
     const sessionId = entry.session.sessionId ?? `session-${Date.now()}`;
@@ -332,7 +350,7 @@ export class CopilotProvider implements ProviderExecutor {
       return permissionResult(result, !this.askMode);
     } catch (e) {
       log.warn("Permission request failed", { error: (e as Error).message });
-      return this.askMode ? { kind: "reject" } : approve();
+      return this.askMode ? rejection() : approve();
     }
   }
 
@@ -516,14 +534,13 @@ export class CopilotProvider implements ProviderExecutor {
 
     // Include MCP servers for tool access during context building
     const mcpServers = buildMcpServers(this.config.mcp);
-    if (mcpServers) opts.mcpServers = mcpServers;
+    if (mcpServers) opts.mcp = { servers: mcpServers };
 
     // Auto-approve MCP tool permissions for headless context building
-    opts.onPermissionRequest = approveAll;
+    opts.permissions = { onRequest: approveAll };
 
     // Custom LLM provider (BYOK) — must be forwarded here too since buildContext creates its own session directly.
-    const provider = buildProviderOption(copilotCfg);
-    if (provider) opts.provider = provider;
+    Object.assign(opts, buildByokOptions(copilotCfg));
 
     const session = await this.client!.createSession(opts);
     const sessionId = session.sessionId ?? "context-build";

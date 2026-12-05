@@ -139,7 +139,7 @@ describe("unavailable is read by its typed code", () => {
     // a request core refuses (no options): what the provider could never build itself, forced here
     turn.ask = (r: any) => realAsk({ ...r, options: [] });
     const opts = client.createOptions[0] as any;
-    const res = await opts.onPermissionRequest({ kind: "shell", fullCommandText: "x" }, { sessionId: "s" });
+    const res = await opts.permissions.onRequest({ kind: "shell", fullCommandText: "x" }, { sessionId: "s" });
     expect(res.kind).toBe("reject");
     expect(res.feedback).toBe(UNAVAILABLE_FEEDBACK);
     session.emit("session.idle");

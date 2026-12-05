@@ -3,7 +3,7 @@
 /**
  * Postinstall patch for vscode-jsonrpc ESM compatibility (Node 22+).
  *
- * vscode-jsonrpc@8.2.1 (transitive dep of @github/copilot-sdk) ships without
+ * vscode-jsonrpc@8.2.1 (transitive dep of the old Copilot SDK) shipped without
  * an `exports` map.  Node 22's stricter ESM resolver rejects the
  * `vscode-jsonrpc/node` subpath import, crashing a2a-copilot at startup.
  *
@@ -30,7 +30,7 @@ const candidates = [
   join(
     root,
     "node_modules",
-    "@github",
+    "@microsoft",
     "copilot-sdk",
     "node_modules",
     "vscode-jsonrpc",

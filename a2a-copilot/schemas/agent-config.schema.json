@@ -201,7 +201,7 @@
       "description": "Azure-specific provider options. Only relevant when `type` is \"azure\".",
       "properties": {
         "apiVersion": {
-          "description": "Azure OpenAI API version. Default: \"2024-10-21\"",
+          "description": "Azure OpenAI API version. Unset: the versionless v1 route.",
           "type": "string"
         }
       },
