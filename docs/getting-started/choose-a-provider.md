@@ -70,7 +70,7 @@ Codex has no approval flow in the exec SDK the wrapper uses, and the Antigravity
 | Tokens per task (`x-usage`) | Yes | Yes | Yes | Yes | Yes |
 | Cost per task | Only if Copilot reports one | Yes, per turn | OpenCode's own figure | No | No |
 | OpenTelemetry spans from the wrapper | Yes | Yes | Yes | Yes | Yes |
-| Backend's own telemetry joined to the trace | Yes | Yes (see the known issue in the wrapper README) | No | Yes | No |
+| Backend's own telemetry joined to the trace | Yes | Yes | No | Yes | No |
 
 Costs are never estimated by a wrapper: a number is either what the backend reported or absent.
 

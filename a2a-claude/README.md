@@ -346,9 +346,8 @@ by the schema. A top-level `"$comment"` key, as the bundled example configs carr
   `otel.exporter.endpoint` the CLI starts an OTLP exporter itself; the `@opentelemetry/*` SDK packages are optional peers
   and are not installed with `a2a-claude`. `otel.backend.claude` (`enableTelemetry`, `otlpEndpoint`, `otlpProtocol`,
   `propagateTraceContext`) turns on the Claude subprocess's own telemetry by setting `CLAUDE_CODE_ENABLE_TELEMETRY`,
-  `OTEL_EXPORTER_OTLP_*`, `OTEL_SERVICE_NAME` and `TRACEPARENT` in its environment. Known issue (found by reading the code, not reproduced): with `enableTelemetry` on
-  and no `claude.marketplaces` configured, those variables are the subprocess's whole environment (the SDK's `env` option
-  replaces the inherited one), so `ANTHROPIC_API_KEY`, `PATH` and `HOME` do not reach it.
+  `OTEL_EXPORTER_OTLP_*`, `OTEL_SERVICE_NAME` and `TRACEPARENT` in its environment. The rest of the
+  environment (`ANTHROPIC_API_KEY`, `PATH`, `HOME`, ...) is passed on unchanged.
 
 ### Prompt timeout
 
