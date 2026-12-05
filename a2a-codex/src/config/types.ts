@@ -65,13 +65,13 @@ export interface CodexConfig {
   /**
    * Tool approval policy for shell commands and MCP tool calls.
    * - "never"      — auto-approve all (recommended for headless A2A operation)
-   * - "on-failure" — approve only on command failure
-   * - "untrusted"  — approve tools from untrusted sources
+   * - "on-failure" — runs as "never" (deprecated; Codex has always run it that way under `exec`)
    *
-   * Codex's "on-request" is not offered: it needs a person to answer, and the server refuses to start with it.
+   * Codex's "on-request" is not offered (it needs a person to answer), nor is "untrusted" (the Codex CLI no longer
+   * supports it). The server refuses to start with either.
    * @default "never"
    */
-  approvalPolicy?: "never" | "on-failure" | "untrusted";
+  approvalPolicy?: "never" | "on-failure";
   /**
    * Allow Codex to make outbound network requests.
    * Disabled by default for security. Enable only when explicitly required.

@@ -95,6 +95,10 @@ export function buildCodexSdkConfig(config: Required<AgentConfig>): Record<strin
 
   if (Object.keys(mcpServers).length > 0) {
     sdkConfig.mcp_servers = mcpServers;
+    // Since CLI 0.172+ a turn waits only 1 s for an MCP server that is still starting and then runs without its tools. Each
+    // turn is its own process, so a slow server (an `npx` one, the sub-agent bridge) would never be there. 0 waits for the
+    // server, up to its startup timeout, as before.
+    if (sdkConfig.mcp_optional_startup_grace_ms === undefined) sdkConfig.mcp_optional_startup_grace_ms = 0;
   }
   return sdkConfig;
 }

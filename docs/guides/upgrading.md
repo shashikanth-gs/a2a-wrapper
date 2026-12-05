@@ -50,7 +50,7 @@ Config files, CLI flags and environment variables of the previous versions keep 
 | Change | Affects | What to do |
 |---|---|---|
 | The default model is `auto` (unset, empty, `auto` and `default` all mean "let the backend choose") | All; visible in a2a-copilot (was `claude-sonnet-4.5`) and a2a-codex (was Codex's own configured default) | Set the model explicitly if you relied on the old default |
-| `@github/copilot-sdk` `^1.0.34` needs Node `^20.19.0` or `>=22.12.0` | a2a-copilot | Use a current Node 20 or 22 |
+| The Copilot SDK needs Node `^20.19.0` or `>=22.12.0` | a2a-copilot | Use a current Node 20 or 22 |
 | `google-antigravity` pinned to 0.1.24 (was 0.1.5). In that SDK `ASK_QUESTION` is no longer a default tool and `START_SUBAGENT` is now `INVOKE_SUBAGENT` | a2a-antigravity | Run `a2a-antigravity setup` again; update tool names in filters and policies |
 | The bridge protocol is version 2 | a2a-antigravity with a custom `antigravity.bridgePath` | Update the custom bridge |
 | With `antigravity.conversationId` set, every message opens its own SDK session on that conversation | a2a-antigravity | Also set `antigravity.saveDir` (a warning is logged without it) |
@@ -112,6 +112,18 @@ Only core knows A2A and its SDK. The main entry point of `@a2a-wrapper/core` 3.0
 | Peer `@a2a-js/sdk` `^1.0.0` | `^1.3.0` |
 
 Everything in `/legacy` behaves as before and is deprecated. Changing the import path is enough to keep 2.x code compiling. All 23 names that left the main entry point are in `/legacy`; nothing was dropped. The complete table is in the [core README](../../packages/core/README.md#breaking-changes-no-sdk-types-in-the-public-api).
+
+## a2a-copilot 3.0: Copilot SDK 2
+
+`@github/copilot-sdk` is deprecated; a2a-copilot 3.0 uses `@microsoft/copilot-sdk` 2.x. Config files, flags, environment
+variables and stored Copilot sessions keep working.
+
+| Change | Affects | What to do |
+|---|---|---|
+| The runtime speaks SDK protocol 4 | `copilot.cliUrl` / `COPILOT_CLI_URL` | Upgrade the external Copilot CLI server together with the wrapper |
+| `cliUrl` must be `host:port` or a port, optionally with `http://` | the same | Remove any path from the URL |
+| The platform runtime package is `@microsoft/copilot-sdk-<platform>` | Offline mirrors and allow-lists | Add the new package names |
+| A denied permission request lets the model answer the denial. Before, a denial without feedback left the task `working` until `timeouts.prompt` | `interactions` with `mode: "ask"` | Nothing |
 
 ## How these notes were checked
 

@@ -60,7 +60,7 @@
   },
   "dependencies": {
     "@a2a-wrapper/core": "3.0.0",
-    "@github/copilot-sdk": "^1.0.34",
+    "@microsoft/copilot-sdk": "2.0.8",
     "express": "^4.18.2",
     "uuid": "^9.0.0"
   },

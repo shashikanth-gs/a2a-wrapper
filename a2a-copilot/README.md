@@ -17,7 +17,7 @@ GitHub Copilot is a production-grade agent. It already handles multi-step planni
 
 **Features:**
 - Native [A2A v1.0](https://a2a-protocol.org) protocol, backward compatible with v0.3.x clients — Agent Card, JSON-RPC, REST, SSE streaming
-- Powered by GitHub Copilot through `@github/copilot-sdk`. The model defaults to `auto` (Copilot chooses); pin any model your plan offers
+- Powered by GitHub Copilot through `@microsoft/copilot-sdk`. The model defaults to `auto` (Copilot chooses); pin any model your plan offers
 - **Bring Your Own Model (BYOK)** — point at Ollama, OpenAI, Anthropic, Azure, vLLM, or any OpenAI-compatible endpoint. See [Bring Your Own Model (BYOK)](#bring-your-own-model-byok).
 - MCP tool server support — HTTP, SSE and stdio transports
 - Usage, cost and lifecycle telemetry — token/cost summary on every task, plus `agent_started` / `agent_finished` events delivered over the A2A sideband or an HTTP collector. See [Event Transport](#event-transport-observability) and [LLM Usage and Cost Telemetry](#llm-usage-and-cost-telemetry)
@@ -191,7 +191,7 @@ CopilotProvider  (core's provider contract; knows only Copilot)
   │  ├─ streaming        — Copilot events → status text, artifacts, trace events, usage
   │  └─ steering         — native `mode: "immediate"` sends, abort, queue flush
   │
-  │  @github/copilot-sdk
+  │  @microsoft/copilot-sdk
   ▼
 GitHub Copilot
   │  ├─ LLM inference  (model `auto`, a pinned model, or your BYOK endpoint)
@@ -217,8 +217,8 @@ pnpm add a2a-copilot
 
 Requirements:
 
-- Node.js 20 or later. The package declares `>=20.0.0`, but `@github/copilot-sdk` 1.0.34 itself declares `^20.19.0 || >=22.12.0`, so use Node 20.19+ or 22.12+.
-- `@github/copilot-sdk` `^1.0.34` is installed as a dependency. It brings its own Copilot runtime as a platform-specific optional dependency (`@github/copilot-sdk-<platform>`), so do not install with `--omit=optional`.
+- Node.js 20 or later. The package declares `>=20.0.0`, but `@microsoft/copilot-sdk` 2.0.8 itself declares `^20.19.0 || >=22.12.0`, so use Node 20.19+ or 22.12+.
+- `@microsoft/copilot-sdk` `2.0.8` (pinned exactly) is installed as a dependency. It brings its own Copilot runtime as a platform-specific optional dependency (`@microsoft/copilot-sdk-<platform>`), so do not install with `--omit=optional`. The wrapper runs that runtime as a child process; the SDK's in-process hosting is not used.
 - A GitHub account with Copilot access, unless you use a [custom provider](#bring-your-own-model-byok).
 
 ## Release Channels
@@ -570,6 +570,8 @@ When `provider` is omitted, nothing changes: the wrapper uses GitHub Copilot exa
 
 > **The `model` field is required when `provider` is set.** The runtime cannot auto-detect models from custom providers.
 
+With `provider` set, every request goes to that endpoint: Copilot's own models are switched off for the session.
+
 ### Provider fields
 
 | Field | Values | Notes |
@@ -579,7 +581,7 @@ When `provider` is omitted, nothing changes: the wrapper uses GitHub Copilot exa
 | `apiKey` | string | Optional. Not needed for local Ollama. |
 | `bearerToken` | string | Sets the `Authorization` header directly. Takes precedence over `apiKey`. |
 | `wireApi` | `completions` \| `responses` | Defaults to `completions`. See note below. |
-| `azure.apiVersion` | string | Azure only. Defaults to `2024-10-21`. |
+| `azure.apiVersion` | string | Azure only. Unset uses Azure's versionless v1 route. |
 
 ### Provider quick reference
 
@@ -1130,8 +1132,8 @@ Streaming uses SSE for real-time status updates and artifact chunks. Set `--stre
 For debugging or sharing a single CLI instance across multiple agents:
 
 ```bash
-# Start CLI in headless mode. Its protocol version must be one this release's
-# Copilot SDK supports, or the wrapper stops with "SDK protocol version mismatch".
+# Start CLI in headless mode. It must speak the SDK protocol of this release
+# (version 4, @microsoft/copilot-sdk 2.x), or the wrapper stops with a protocol version mismatch.
 copilot --headless --port 4321
 
 # Point the wrapper at it
@@ -1140,13 +1142,15 @@ a2a-copilot --config agents/example/config.json --cli-url localhost:4321
 
 With `--cli-url` (`copilot.cliUrl`, `COPILOT_CLI_URL`) the wrapper does not start a runtime, so `GITHUB_TOKEN`, the runtime's working directory and `otel.backend.copilot` exporter settings are not applied to it: authenticate and configure that process yourself. Session options (model, MCP servers, system prompt, `workingDirectory`) are still sent per session.
 
+`cliUrl` is `host:port`, a bare port, or either with `http://`. The connection is plain TCP, so `https://` is refused.
+
 ## Known Issues
 
 ### Node 22 ESM compatibility
 
-Older versions of `vscode-jsonrpc` (a dependency of `@github/copilot-sdk`) lack an `exports` map in their `package.json`. Node 22's stricter ESM resolver rejects the `vscode-jsonrpc/node` subpath import, causing a startup crash.
+Older versions of `vscode-jsonrpc` (a dependency of the Copilot SDK) lack an `exports` map in their `package.json`. Node 22's stricter ESM resolver rejects the `vscode-jsonrpc/node` subpath import, causing a startup crash.
 
-A `postinstall` script is included that patches `vscode-jsonrpc/package.json` to add the missing `exports` field. It is idempotent and does nothing when the field already exists. `@github/copilot-sdk` 1.0.34 depends on `vscode-jsonrpc` 10.0.0, which has an `exports` map, so with the current dependencies the script has nothing to patch. It only looks in this package's own `node_modules`.
+A `postinstall` script is included that patches `vscode-jsonrpc/package.json` to add the missing `exports` field. It is idempotent and does nothing when the field already exists. `@microsoft/copilot-sdk` 2.0.8 depends on `vscode-jsonrpc` 10.0.0, which has an `exports` map, so with the current dependencies the script has nothing to patch. It only looks in this package's own `node_modules`.
 
 If you see `ERR_MODULE_NOT_FOUND` referencing `vscode-jsonrpc/node`, run `npm install` again to re-apply the patch.
 

@@ -1,0 +1,5 @@
+# Direct dependencies. requirements.txt is generated from this file; see its header.
+google-antigravity==0.1.24
+# Intel macOS: cryptography 49 and later ship no wheel for it. Everywhere else, stay past the advisories fixed in 50.
+cryptography<49 ; sys_platform == "darwin" and platform_machine == "x86_64"
+cryptography>=50 ; sys_platform != "darwin" or platform_machine != "x86_64"
