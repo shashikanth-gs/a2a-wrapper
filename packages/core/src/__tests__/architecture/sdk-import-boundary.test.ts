@@ -15,23 +15,9 @@ import {
  * See docs/design/core-owned-a2a-boundary.md (section 3, "Enforced by tests").
  * Core owns the A2A protocol and the SDK; provider wrappers speak core's types.
  *
- * Wrappers that have not been migrated yet still import the SDK. That debt is
- * recorded in the allowlists below. THE ALLOWLISTS MAY ONLY SHRINK: delete an
- * entry as each wrapper is migrated (issue #111). Adding an entry means adding
- * new SDK coupling outside core, which this test exists to prevent. A stale
- * entry (one that no longer needs to be there) also fails, so the lists cannot
- * quietly rot.
+ * Every wrapper has been migrated (#111), so there are no exceptions: no source
+ * file (tests included) and no package.json outside core may name the SDK.
  */
-
-/** Repo-relative source files (src, tests included) allowed to import the SDK. */
-const ALLOWED_SOURCE_FILES: readonly string[] = [
-  "a2a-antigravity/src/antigravity/executor.ts",
-];
-
-/** Repo-relative package.json files allowed to declare the SDK as a dependency. */
-const ALLOWED_PACKAGE_JSON: readonly string[] = [
-  "a2a-antigravity/package.json",
-];
 
 const SDK = "@a2a-js/sdk";
 const DEP_FIELDS = [
@@ -99,42 +85,17 @@ describe("architecture: only core imports @a2a-js/sdk", () => {
     );
   });
 
-  const importers = packageDirs.flatMap((dir) => {
-    const src = join(REPO_ROOT, dir, "src");
-    return existsSync(src) ? listCodeFiles(src).filter(importsSdk).map(repoRel) : [];
+  it("no source file outside core imports the SDK", () => {
+    const importers = packageDirs.flatMap((dir) => {
+      const src = join(REPO_ROOT, dir, "src");
+      return existsSync(src) ? listCodeFiles(src).filter(importsSdk).map(repoRel) : [];
+    });
+    expect(importers, `${SDK} import outside packages/core. Use core's own types instead.`).toEqual([]);
   });
 
-  it("no source file outside core imports the SDK, except the shrinking allowlist", () => {
-    const unexpected = importers.filter((f) => !ALLOWED_SOURCE_FILES.includes(f));
-    expect(
-      unexpected,
-      `New ${SDK} import outside packages/core. Use core's own types instead.`,
-    ).toEqual([]);
-  });
-
-  it("every source allowlist entry still imports the SDK (the list must shrink)", () => {
-    const stale = ALLOWED_SOURCE_FILES.filter((f) => !importers.includes(f));
-    expect(
-      stale,
-      `These files no longer import ${SDK} (or no longer exist). Remove them from ALLOWED_SOURCE_FILES.`,
-    ).toEqual([]);
-  });
-
-  const declarers = packageDirs
-    .map((d) => `${d}/package.json`)
-    .filter((p) => declaresSdk(join(REPO_ROOT, p)));
-
-  it("no package.json outside core declares the SDK, except the shrinking allowlist", () => {
-    const unexpected = declarers.filter((p) => !ALLOWED_PACKAGE_JSON.includes(p));
-    expect(unexpected, `New ${SDK} dependency outside packages/core.`).toEqual([]);
-  });
-
-  it("every package.json allowlist entry still declares the SDK (the list must shrink)", () => {
-    const stale = ALLOWED_PACKAGE_JSON.filter((p) => !declarers.includes(p));
-    expect(
-      stale,
-      `These package.json files no longer declare ${SDK}. Remove them from ALLOWED_PACKAGE_JSON.`,
-    ).toEqual([]);
+  it("no package.json outside core declares the SDK", () => {
+    const declarers = packageDirs.map((d) => `${d}/package.json`).filter((p) => declaresSdk(join(REPO_ROOT, p)));
+    expect(declarers, `${SDK} dependency outside packages/core.`).toEqual([]);
   });
 
   it("stripComments ignores mentions in comments but sees string imports", () => {
