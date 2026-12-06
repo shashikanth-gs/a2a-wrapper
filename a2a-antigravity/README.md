@@ -190,8 +190,11 @@ npx a2a-antigravity setup
 
 `setup` needs Python 3.10 or newer. It looks for one (`$PYTHON`, `python3.14` down to `python3.10`, `python3`, `python`,
 then common Homebrew and `/usr/local` paths; or exactly the one given with `--python`), creates a managed Python virtual
-environment, upgrades `pip` in it, installs the bundled `requirements.txt` (`google-antigravity==0.1.24`) and checks that
+environment, upgrades `pip` in it, installs the bundled `requirements.txt` (`google-antigravity==0.1.24` with every dependency pinned) and checks that
 `google.antigravity` can be imported. It needs network access to PyPI.
+
+`requirements.txt` is generated from `requirements.in`. To change a version, edit `requirements.in` and run the command
+in the header of `requirements.txt` (needs [uv](https://docs.astral.sh/uv/)); add `--upgrade` to refresh the dependencies.
 
 The managed environment is, most specific first: `$A2A_ANTIGRAVITY_VENV` (the exact directory) if set, else
 `$A2A_ANTIGRAVITY_HOME/venv` if set, else the directory the last `setup --venv-dir` used, else
@@ -219,7 +222,7 @@ If you prefer to manage Python yourself, install the SDK in the Python
 environment used by `antigravity.pythonPath` or `ANTIGRAVITY_PYTHON`:
 
 ```bash
-python3 -m pip install google-antigravity==0.1.24
+python3 -m pip install -r "$(npm root)/a2a-antigravity/requirements.txt"   # the tested versions
 ```
 
 Then run with:

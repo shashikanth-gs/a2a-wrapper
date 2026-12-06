@@ -16,7 +16,7 @@ Every row below was checked against the source of the current release. What chan
 
 | | a2a-copilot | a2a-claude | a2a-opencode | a2a-codex | a2a-antigravity |
 |---|---|---|---|---|---|
-| Backend | `@github/copilot-sdk` `^1.0.34` | `@anthropic-ai/claude-agent-sdk` `0.3.330` (exact) | A running OpenCode server; clients `@opencode-ai/sdk` `^1.19.6` and `@opencode/client` `2.3.2` | `@openai/codex-sdk` `^0.171.0` | `google-antigravity` `0.1.24` (Python), through a bridge process |
+| Backend | `@microsoft/copilot-sdk` `2.0.8` (exact) | `@anthropic-ai/claude-agent-sdk` `0.3.337` (exact) | A running OpenCode server; clients `@opencode-ai/sdk` `^1.19.6` and `@opencode/client` `2.4.5` | `@openai/codex-sdk` `^0.174.0` | `google-antigravity` `0.1.24` (Python), through a bridge process |
 | How it runs the agent | The SDK's bundled Copilot runtime, or an external one (`cliUrl`) | A Claude CLI subprocess per query | HTTP to your server | One `codex exec` process per turn | A Python subprocess the wrapper manages |
 | Extra runtime | None | None | `opencode serve` | Codex CLI for `codex login` | Python 3.10+, `a2a-antigravity setup` |
 | Credentials | GitHub login or `GITHUB_TOKEN`; or a BYOK endpoint | `ANTHROPIC_API_KEY` | Held by OpenCode. 2.x server: `OPENCODE_SERVER_PASSWORD` | `codex login`, or an API key the Codex CLI accepts | `GEMINI_API_KEY`; Vertex with ADC is implemented but not verified live |

@@ -324,6 +324,7 @@ describe("start-up", () => {
     await expect(mk((c) => (c.codex.workingDirectory = ""))).rejects.toThrow(/workingDirectory is required/);
     await expect(mk((c) => (c.codex.workingDirectory = "/no/such/dir-a2a"))).rejects.toThrow(/does not exist/);
     await expect(mk((c) => (c.codex.approvalPolicy = "on-request"))).rejects.toThrow(/on-request/);
+    await expect(mk((c) => (c.codex.approvalPolicy = "untrusted"))).rejects.toThrow(/untrusted/);
     await expect(mk((c) => (c.codex.sandboxMode = "nope" as never))).rejects.toThrow(/Invalid sandboxMode/);
   });
 

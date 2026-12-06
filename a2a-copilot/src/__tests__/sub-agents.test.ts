@@ -210,7 +210,7 @@ describe("sub-agents wrapper integration", () => {
     const run = { progress() {}, event() {}, artifact() {}, bind() {}, complete() {}, fail() {}, ask: async () => ({ outcome: "unavailable" }), signal: { aborted: true, addEventListener() {} } } as never;
     await provider.run({ taskId: "t", contextId: "c", turnId: "u", runId: "r", input: [], history: [], caller: { id: "a", kind: "anonymous" }, correlation: { eventId: "e", metadata: {} }, extensions: new Map() } as never, run);
 
-    const servers = client.createOptions[0].mcpServers as Record<string, any>;
+    const servers = (client.createOptions[0].mcp as { servers: Record<string, any> }).servers;
     expect(Object.keys(servers).sort()).toEqual([SUBAGENTS_MCP_KEY, "existing"].sort());
     expect(servers[SUBAGENTS_MCP_KEY]).toMatchObject({ type: "stdio", command: "npx", tools: ["*"] });
     expect(servers["existing"]).toMatchObject({ type: "http", url: "http://example.com/mcp" });

@@ -127,8 +127,8 @@ describe("binding", () => {
     // the resumed session has the same setup as a new one (model, MCP servers, hooks, handlers)
     const opts = client2.createOptions[0];
     expect(opts.model).toBe("gpt-4.1");
-    expect(Object.keys(opts.mcpServers as object)).toEqual(["probe"]);
-    expect(typeof opts.onPermissionRequest).toBe("function");
+    expect(Object.keys((opts.mcp as { servers: object }).servers)).toEqual(["probe"]);
+    expect(typeof opts.permissions.onRequest).toBe("function");
     expect(opts.hooks).toBeDefined();
     expect(task.artifacts.find((a) => a.name === "response")?.text).toBe("i remember");
   });

@@ -208,7 +208,7 @@ export function buildQueryOptions(
     persistSession: true,
     includePartialMessages: config.features.streamArtifactChunks === true,
     mcpServers: Object.keys(mcpServers).length > 0 ? mcpServers : undefined,
-    // Bundled CLI: send servers in the initialize request (argv delivery is deprecated).
+    // Bundled CLI: send servers in the initialize request (the SDK's default since 0.3.333; set so it stays explicit).
     // A custom executable may predate 'initialize', so it explicitly stays on argv.
     mcpServersDelivery:
       Object.keys(mcpServers).length > 0

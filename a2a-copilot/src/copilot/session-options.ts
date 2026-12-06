@@ -3,6 +3,7 @@
  * and custom agents. Used for `createSession` and `resumeSession` alike, so a resumed session has the same setup.
  */
 
+import type { NamedProviderConfig, SessionOptionsBase } from "@microsoft/copilot-sdk";
 import type { AgentConfig, McpServerConfig } from "../config/types.js";
 
 /** MCP servers in the shape the Copilot SDK takes, skipping disabled ones. `undefined` when there are none. */
@@ -42,17 +43,56 @@ export function buildMcpServers(
   return Object.keys(servers).length > 0 ? servers : undefined;
 }
 
-/** The BYOK provider option, or `undefined` for the default GitHub Copilot API. */
-export function buildProviderOption(copilot: AgentConfig["copilot"] | undefined): Record<string, unknown> | undefined {
+/** The name of the one BYOK connection the config describes. */
+const BYOK_PROVIDER = "byok";
+
+/**
+ * The session options for BYOK, or `{}` for the default GitHub Copilot API.
+ *
+ * SDK 2 has no single `provider` option: connections are named, and with `capi` (Copilot's own models) switched off the
+ * configured model runs on the default connection. A model name with a `/` (`meta-llama/Llama-3`) would be read as
+ * `connection/model` and refused, so such a model is registered on the connection and selected by its qualified id.
+ */
+export function buildByokOptions(
+  copilot: AgentConfig["copilot"] | undefined,
+): Record<string, unknown> {
+  type Byok = Pick<SessionOptionsBase, "model" | "inference" | "github">;
   const p = copilot?.provider;
-  if (!p) return undefined;
-  const providerOpt: Record<string, unknown> = { baseUrl: p.baseUrl };
-  if (p.type) providerOpt.type = p.type;
-  if (p.apiKey) providerOpt.apiKey = p.apiKey;
-  if (p.bearerToken) providerOpt.bearerToken = p.bearerToken;
-  if (p.wireApi) providerOpt.wireApi = p.wireApi;
-  if (p.azure) providerOpt.azure = p.azure;
-  return providerOpt;
+  if (!p) return {};
+  const connection: NamedProviderConfig = {
+    name: BYOK_PROVIDER,
+    baseUrl: p.baseUrl,
+    ...(p.type ? { type: p.type } : {}),
+    ...(p.apiKey ? { apiKey: p.apiKey } : {}),
+    ...(p.bearerToken ? { bearerToken: p.bearerToken } : {}),
+    ...(p.wireApi ? { wireApi: p.wireApi } : {}),
+    ...(p.azure ? { azure: p.azure } : {}),
+  };
+  const github = { capi: { enabled: false } };
+  const model = copilot.model;
+  if (model?.includes("/")) {
+    return {
+      model: `${BYOK_PROVIDER}/${model}`,
+      inference: { providers: [connection], models: [{ provider: BYOK_PROVIDER, id: model }] },
+      github,
+    } satisfies Byok;
+  }
+  return {
+    ...(model ? { model } : {}),
+    inference: { providers: [connection], defaultProvider: BYOK_PROVIDER },
+    github,
+  } satisfies Byok;
+}
+
+/**
+ * Routing to add when resuming without BYOK. The runtime keeps a session's provider routing, so a session created with
+ * BYOK would otherwise fail to resume (`Default BYOK provider "byok" is not registered`) once `provider` is removed.
+ */
+export function resumeRoutingOptions(
+  copilot: AgentConfig["copilot"] | undefined,
+): Pick<SessionOptionsBase, "inference" | "github"> {
+  if (copilot?.provider) return {};
+  return { inference: { defaultProvider: null }, github: { capi: { enabled: true } } };
 }
 
 /**
@@ -78,18 +118,19 @@ function replacePreamble(systemPrompt: string): string {
 }
 
 /**
- * Session options from config. The caller adds what depends on the session itself: `hooks`, `onPermissionRequest` and,
- * where the operator asks to be asked, `onUserInputRequest`.
+ * Session options from config. The caller adds what depends on the session itself: `hooks`, `permissions` and, where the
+ * operator asks to be asked, `interaction`.
  */
 export function buildSessionOptions(config: Required<AgentConfig>): Record<string, unknown> {
   const copilotCfg = config.copilot;
-  const opts: Record<string, unknown> = {};
+  // Typed against the SDK so that a renamed or moved option fails the typecheck; the SDK type stays out of the .d.ts.
+  const opts: SessionOptionsBase = {};
 
   if (copilotCfg.model) opts.model = copilotCfg.model;
-  if (copilotCfg.streaming !== undefined) opts.streaming = copilotCfg.streaming;
+  if (copilotCfg.streaming !== undefined) opts.events = { streaming: copilotCfg.streaming };
 
   const mcpServers = buildMcpServers(config.mcp);
-  if (mcpServers) opts.mcpServers = mcpServers;
+  if (mcpServers) opts.mcp = { servers: mcpServers as NonNullable<SessionOptionsBase["mcp"]>["servers"] };
 
   // Working directory for tool operations
   if (copilotCfg.workspaceDirectory) opts.workingDirectory = copilotCfg.workspaceDirectory;
@@ -105,19 +146,21 @@ export function buildSessionOptions(config: Required<AgentConfig>): Record<strin
   }
 
   // Custom LLM provider (BYOK). When absent, the SDK uses the default GitHub Copilot API.
-  const provider = buildProviderOption(copilotCfg);
-  if (provider) opts.provider = provider;
+  Object.assign(opts, buildByokOptions(copilotCfg));
 
   // Custom agents
   const customAgents = config.customAgents;
   if (customAgents && customAgents.length > 0) {
-    opts.customAgents = customAgents.map((a) => ({
-      name: a.name,
-      ...(a.displayName ? { displayName: a.displayName } : {}),
-      ...(a.description ? { description: a.description } : {}),
-      ...(a.prompt ? { prompt: a.prompt } : {}),
-    }));
+    opts.agents = {
+      definitions: customAgents.map((a) => ({
+        name: a.name,
+        ...(a.displayName ? { displayName: a.displayName } : {}),
+        ...(a.description ? { description: a.description } : {}),
+        // The config has always allowed an agent without a prompt; the SDK type requires one.
+        ...(a.prompt ? { prompt: a.prompt } : {}),
+      })) as NonNullable<SessionOptionsBase["agents"]>["definitions"],
+    };
   }
 
-  return opts;
+  return opts as Record<string, unknown>;
 }

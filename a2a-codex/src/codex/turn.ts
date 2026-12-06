@@ -102,6 +102,10 @@ export interface CodexTurnOptions {
   customTransport?: EventTransport | EventTransportFn;
   /** The thread id this turn resumes (`request.session.ref`), if it resumes one. */
   resumeRef?: string;
+  /** The extra writable directories to keep with the binding (see `resumeDirs`). */
+  dirs?: string[];
+  /** The resumed thread's binding must be stored again: its directories changed. */
+  rebind?: boolean;
   /** Persist contextId to thread (session reuse on). */
   bindThread: boolean;
 }
@@ -181,9 +185,11 @@ export class CodexTurn {
           }
           // Persist contextId -> thread before the first output, so a restart mid-turn can resume it.
           annotateSessionOnTaskSpan({ reused: Boolean(resumeRef), sessionId: threadId });
-          if (this.opts.bindThread && threadId !== resumeRef) {
+          if (this.opts.bindThread && (threadId !== resumeRef || this.opts.rebind)) {
             const model = this.cfg.codex.model;
-            const bound = await run.bind({ ref: threadId, ...(model ? { meta: { model } } : {}) });
+            const dirs = this.opts.dirs;
+            const meta = { ...(model ? { model } : {}), ...(dirs ? { writableDirs: dirs } : {}) };
+            const bound = await run.bind({ ref: threadId, meta });
             if (bound === "dropped") log.debug("Thread binding was not stored", { contextId: req.contextId });
           }
           continue;

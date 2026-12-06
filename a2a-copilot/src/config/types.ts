@@ -48,7 +48,7 @@ export interface ServerConfig {
 export interface AzureProviderOptions {
   /**
    * Azure OpenAI API version.
-   * Default: "2024-10-21"
+   * Unset: the versionless v1 route.
    */
   apiVersion?: string;
 }
