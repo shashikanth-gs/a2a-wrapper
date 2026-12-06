@@ -33,15 +33,15 @@ One command or one JSON file per agent. A standard [A2A](https://a2a-protocol.or
 - **Releases.** Stable releases on npm, listed below. Merges to `main` with pending changes are published under the `canary` tag.
 - **Approvals.** `interactions.mode`: `auto` (the backend's own policy decides), `ask` (permission requests and questions go to the A2A client) or `allow-all` (for containers and VMs).
 - **Observability.** OpenTelemetry traces, and token usage on every finished task.
-- **Built on** [`@a2a-wrapper/core`](packages/core/) 3.1.0 and the official `@a2a-js/sdk`. TypeScript, Node.js >=20.0.0, MIT license.
+- **Built on** [`@a2a-wrapper/core`](packages/core/) 3.1.1 and the official `@a2a-js/sdk`. TypeScript, Node.js >=20.0.0, MIT license.
 
 | Package | Stable version | Drives | Backend SDK |
 |---|---|---|---|
-| [`a2a-copilot`](a2a-copilot/) | 3.0.0 | GitHub Copilot | `@microsoft/copilot-sdk` 2.0.8 |
-| [`a2a-claude`](a2a-claude/) | 1.1.0 | Claude | `@anthropic-ai/claude-agent-sdk` 0.3.337 |
-| [`a2a-opencode`](a2a-opencode/) | 2.1.0 | OpenCode | `@opencode-ai/sdk` 1.19.6 |
-| [`a2a-codex`](a2a-codex/) | 2.1.0 | OpenAI Codex | `@openai/codex-sdk` 0.174.0 |
-| [`a2a-antigravity`](a2a-antigravity/) | 1.1.0 | Google Antigravity (Gemini) | `google-antigravity` 0.1.24 |
+| [`a2a-copilot`](a2a-copilot/) | 3.0.1 | GitHub Copilot | `@microsoft/copilot-sdk` 2.0.8 |
+| [`a2a-claude`](a2a-claude/) | 1.1.1 | Claude | `@anthropic-ai/claude-agent-sdk` 0.3.337 |
+| [`a2a-opencode`](a2a-opencode/) | 2.1.1 | OpenCode | `@opencode-ai/sdk` 1.19.6 |
+| [`a2a-codex`](a2a-codex/) | 2.1.1 | OpenAI Codex | `@openai/codex-sdk` 0.174.0 |
+| [`a2a-antigravity`](a2a-antigravity/) | 1.1.1 | Google Antigravity (Gemini) | `google-antigravity` 0.1.24 |
 <!-- at-a-glance:end -->
 
 ## The problem
