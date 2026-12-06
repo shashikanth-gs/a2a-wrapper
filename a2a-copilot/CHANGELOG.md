@@ -1,5 +1,45 @@
 # Changelog
 
+## 3.0.0
+
+### Major Changes
+
+- 81b280f: Move to `@microsoft/copilot-sdk` 2.0.8. `@github/copilot-sdk` is deprecated.
+
+  Config files, flags, environment variables and stored Copilot sessions keep working. What changes:
+
+  - An external Copilot CLI server (`copilot.cliUrl`) must speak SDK protocol 4: upgrade it together with the wrapper.
+  - `cliUrl` accepts `host:port` or a port, optionally with `http://`; anything else is refused at start-up.
+  - With `cliUrl`, `otel.backend.copilot` exporter settings are not passed on (they never reached that server); a warning says so.
+  - The platform runtime package is now `@microsoft/copilot-sdk-<platform>`.
+  - BYOK is sent as a named provider with Copilot's own models switched off. The config is unchanged.
+
+  Fixed: with `interactions.mode: "ask"`, denying a permission request without feedback left the task `working` until
+  `timeouts.prompt`. The model is now told of the denial and answers it.
+
+  Fixed: a session created with a BYOK `copilot.provider` can be resumed after the provider is removed from the config.
+
+### Minor Changes
+
+- 3fb8dc4: `interactions.mode: "allow-all"` (`--interactions allow-all`, `INTERACTIONS_MODE=allow-all`): every permission request is
+  approved, `ask_user` is not offered, nobody is ever asked. Explicit `autoAnswer` decline rules are honoured in this mode
+  (the pre-tool hook then leaves the decision to the permission handler, as it now does in `auto` mode with rules too). Logs a warning and the effective access at start-up: use it only in a
+  container or VM. The default (`auto`) behaves as before.
+- 95c07be: An MCP permission request carries `mcpServer` and `mcpTool` in its subject, so `autoAnswer` rules can match
+  `{ "action": "mcp", "mcpServer": "<server>" }` the same way on every wrapper. The `risk` of an MCP call is always `medium`;
+  `subject.detail.readOnly` carries what the backend says about the tool.
+
+  **Behaviour change:** `autoAnswer` decline rules were silently ignored in `interactions.mode: "auto"` (the pre-tool hook approved
+  every call before the rules could be consulted). They now deny: with rules the hook leaves the decision to the permission handler,
+  core answers them, and what no rule answers is still approved. If core cannot evaluate a request while rules exist, the call is
+  denied. Without rules nothing changes.
+
+### Patch Changes
+
+- Updated dependencies [3fb8dc4]
+- Updated dependencies [95c07be]
+  - @a2a-wrapper/core@3.1.0
+
 ## 2.0.0
 
 ### Major Changes

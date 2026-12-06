@@ -1,5 +1,49 @@
 # Changelog
 
+## 2.1.0
+
+### Minor Changes
+
+- 3fb8dc4: `interactions.mode: "allow-all"` (`--interactions allow-all`, `INTERACTIONS_MODE=allow-all`): `autoApprovePermissions` and
+  `autoAnswerQuestions` are effectively on and new sessions get the allow-all ruleset, so nobody is ever asked. With `autoAnswer`
+  rules, sessions get the ask ruleset and core answers each request (a decline denies, the rest is accepted). An explicit
+  `autoApprovePermissions: false` or `autoAnswerQuestions: false` is refused at start-up. Logs a warning and the effective access
+  at start-up: use it only in a container or VM. The default (`auto`) behaves as before.
+- 95c07be: An MCP permission request carries `mcpServer` and `mcpTool` in its subject, so `autoAnswer` rules can match
+  `{ "action": "mcp", "mcpServer": "<server>" }` the same way on every wrapper. Risk labels follow the common table of core.
+
+### Patch Changes
+
+- ffa7da2: Security fix: with `interactions.mode: "ask"`, MCP tool calls, web fetches and (on OpenCode 2.x) sub-agent launches ran **without
+  asking**. The session rules named permissions OpenCode never uses (`mcp`, `fetch`; `task` is `subagent` on 2.x), so the calls fell
+  through to the agent default, which allows everything not listed. This affected OpenCode 1.x and 2.x. Shell commands and edits were not
+  affected.
+
+  Behaviour changes in `ask` mode (the default `auto` mode is unchanged):
+
+  - New sessions fail closed: they start from `*: ask` and allow only `read` (`*.env` files still ask), `glob`, `grep`, `list`,
+    `todowrite`/`todoread`, `lsp`, `skill` and `question`. Every MCP tool (also of servers only the OpenCode server knows), web fetch,
+    search and sub-agent launch now stops the task at `input-required`. If your client or `autoAnswer` rules did not expect these requests,
+    tasks that use them will wait for an answer.
+  - An MCP request reads "Allow <server>_<tool>?" and has `action: "mcp"` for `autoAnswer` (`match.tool` is the full `<server>_<tool>`name). A rule on`action: "mcp"`only applies in`ask`mode: in`auto` mode MCP calls are not asked at all.
+  - A context bound to a session that was created without these rules (in `auto` mode, or by an earlier release) gets a new OpenCode
+    session on its next message instead of resuming the old one.
+  - `POST /context/build` is refused with HTTP 403 in `ask` mode: its session allowed every tool and answered its own requests, on an
+    unauthenticated route.
+  - On a 1.x server the sub-agent's own tools are not asked (1.x gives sub-sessions none of the parent's rules); the "Allow task?"
+    question now says so. 2.x sub-agents ask. Tools that never ask OpenCode for a permission (custom or plugin tools) cannot be gated.
+
+- d8b8913: Update the OpenCode 2.x client `@opencode/client` from 2.3.2 to 2.4.5. The calls and events the wrapper uses are unchanged, so there
+  is no code or configuration change, and OpenCode 1.x and 2.x servers are both still supported. `@opencode-ai/sdk` (1.x client,
+  1.19.6) is already the latest release; `effect` stays at 4.1.0 because the 2.x client's packages require exactly that version.
+
+  Remove the unused dependencies `swagger-ui-express` and `@types/swagger-ui-express`. Nothing in the package imported them. If your
+  own code relied on getting `swagger-ui-express` through `a2a-opencode`, add it to your project.
+
+- Updated dependencies [3fb8dc4]
+- Updated dependencies [95c07be]
+  - @a2a-wrapper/core@3.1.0
+
 ## 2.0.0
 
 ### Major Changes

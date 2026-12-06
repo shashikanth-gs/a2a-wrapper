@@ -1,5 +1,38 @@
 # a2a-claude
 
+## 1.1.0
+
+### Minor Changes
+
+- 3fb8dc4: `interactions.mode: "allow-all"` (`--interactions allow-all`, `INTERACTIONS_MODE=allow-all`): runs with
+  `permissionMode: "bypassPermissions"` (`dangerouslyAllowBypassPermissions` is implied) and without the `AskUserQuestion` tool,
+  so nobody is ever asked; `allowedTools` / `disallowedTools` still apply. An explicit `claude.permissionMode` other than
+  `bypassPermissions`, an explicit `dangerouslyAllowBypassPermissions: false`, or an `autoAnswer` rule that is not an explicit approval (bypass never asks, so a decline could not be honoured; use
+  `disallowedTools`) is refused at
+  start-up with a message naming both settings. Logs a warning and the effective access at start-up: use it only in a container
+  or VM. The default (`auto`) behaves as before.
+- 95c07be: An MCP permission request carries `mcpServer` and `mcpTool` in its subject, so `autoAnswer` rules can match
+  `{ "action": "mcp", "mcpServer": "<server>" }` the same way on every wrapper. Risk labels follow the common table of core.
+
+### Patch Changes
+
+- 2f93a78: Upgrade `@anthropic-ai/claude-agent-sdk` from `0.3.330` to `0.3.337` (bundled Claude Code `2.1.337`). No config or API
+  change in the wrapper; a patch release because only the backend moved.
+
+  Behaviour that comes with the new bundled Claude Code (from the SDK changelog):
+
+  - Auto-compact's default on most current 1M-context models is now near 400K tokens. It is rolling out, and is already on
+    with third-party providers.
+  - The `tool_call_end` output of the built-in sub-agent (`Agent`) tool no longer opens with the list of tools the sub-agent
+    called.
+
+  If you set `claude.executablePathOverride`, nothing changes: MCP servers are still passed to your executable on its command
+  line, although the SDK's own default is now to send them in the initialize request.
+
+- Updated dependencies [3fb8dc4]
+- Updated dependencies [95c07be]
+  - @a2a-wrapper/core@3.1.0
+
 ## 1.0.0
 
 ### Major Changes

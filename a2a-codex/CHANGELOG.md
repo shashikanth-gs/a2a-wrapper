@@ -1,5 +1,39 @@
 # a2a-codex
 
+## 2.1.0
+
+### Minor Changes
+
+- 3fb8dc4: New `interactions` config section with `mode: "allow-all"` (`--interactions allow-all`, `INTERACTIONS_MODE=allow-all`): runs
+  with `sandboxMode: "danger-full-access"`, `approvalPolicy: "never"`, `networkAccessEnabled: true`, and every enabled MCP server that sets no approval mode gets
+  `defaultToolsApprovalMode: "approve"` (an explicit mode is kept; one other than `approve` is refused). The Docker image config
+  still spells the three codex settings out and adds `interactions.mode: "allow-all"`. An explicit `read-only` or `workspace-write`
+  sandbox, `networkAccessEnabled: false`, a non-`approve` MCP approval mode or an `autoAnswer` rule that is not an explicit
+  approval is refused at
+  start-up with a message naming both settings. Codex never asks anybody, so `mode: "ask"` runs as `auto` with a warning. Logs a
+  warning and the effective access at start-up: use it only in a container or VM. The default behaves as before.
+- 1a27b75: Upgrade `@openai/codex-sdk` to `^0.174.0` (Codex CLI 0.174.0, from 0.171.0). The CLI changed behaviour that the wrapper compensates for:
+
+  - A resumed thread now restores its saved writable directories. A directory removed from `codex.additionalDirectories` is still dropped: the wrapper resets `sandbox_workspace_write.writable_roots` on that resume (and on the first resume of a thread bound by an older release), so `writable_roots` from `~/.codex/config.toml` does not apply to that turn.
+  - Codex no longer waits for an MCP server that takes more than 1 s to start. With MCP servers configured, the wrapper sets `mcp_optional_startup_grace_ms = 0` (override it in `codex.configOverrides`).
+  - `approvalPolicy: "on-failure"` is now honored by `codex exec` as `on-request`; the wrapper passes `never`, which is how it ran before.
+  - `approvalPolicy: "untrusted"` is no longer supported by Codex (every task already failed with it on 0.171). The server now
+    refuses to start with it, and it is gone from the config type and schema.
+  - `POST /context/build` passes `approvalPolicy: "never"`, so `~/.codex/config.toml` cannot change it.
+
+  Also fixed: a thread whose rollout Codex has compressed (`.jsonl.zst`) is no longer reported as gone.
+
+  Minor, not patch: the bundled Codex CLI moves three releases and its behaviour changes (see the Codex release notes).
+
+- 95c07be: The `interactions.autoAnswer` config type and schema accept the new `mcpServer` and `mcpTool` match fields (from core). Codex never asks, so
+  there is nothing to match on it; the fields matter for configs shared with the other wrappers.
+
+### Patch Changes
+
+- Updated dependencies [3fb8dc4]
+- Updated dependencies [95c07be]
+  - @a2a-wrapper/core@3.1.0
+
 ## 2.0.0
 
 ### Major Changes

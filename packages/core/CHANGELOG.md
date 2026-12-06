@@ -1,5 +1,32 @@
 # Changelog
 
+## 3.1.0
+
+### Minor Changes
+
+- 3fb8dc4: New interaction mode `interactions.mode: "allow-all"` ("no permissions, accept everything, nobody is ever asked"). In this
+  mode the run runtime never presents an interaction: `autoAnswer` rules are evaluated first (an explicit `decline` still
+  denies), a permission or confirm interaction no rule answers is answered `allow_once` by core, and anything that cannot be
+  accepted (a question, a form, a sign-in) is `unavailable` with the new code `policy-allow-all`. `CoreRequest.interactionMode`
+  and `InteractionPolicy.mode` can now be `"allow-all"`. New helpers for wrappers: `INTERACTION_MODES`, `parseInteractionMode`,
+  `allowAllAnswer`, `ALLOW_ALL_WARNING`, `logAllowAll` (the start-up warning and effective-access line) and
+  `assertNoAllowAllConflict` (refuse a provider setting that contradicts the mode, naming both settings), `isAllowAll`, and
+  `isApprovingRule` / `nonApprovingRuleConflicts` (for a backend that cannot ask: refuse an `autoAnswer` rule that is not an
+  explicit approval). `CoreRequest.autoAnswerRules` reports how many rules the runtime's policy has, next to `interactionMode`.
+  Wrappers parse `INTERACTIONS_MODE` and `--interactions` with `parseInteractionMode`, so a typo (`allow_all`) is an error, not
+  ignored. The default stays `auto`.
+- 95c07be: The interaction subject has `mcpServer` and `mcpTool` for an MCP call, the same on every provider (`tool` stays
+  provider-native), and `autoAnswer` rules can `match` on them: one rule `{ "match": { "action": "mcp", "mcpServer": "vault" },
+"answer": { "decline": true } }` works across wrappers. New `ACTION_RISK`, the one `risk` label per `action` (read `low`,
+  fetch and MCP `medium`; execute, edit, sub-agent and schedule `high`) that wrappers use so labels agree. A subject's
+  `mcpServer` / `mcpTool` must be non-empty strings.
+
+  `mcpServer` / `mcpTool` of a rule and of a subject are compared after turning every character outside `[A-Za-z0-9_-]` into `_`
+  on both sides (new `normalizeMcpName`), so `my.vault` matches however a provider spells it. A subject's `mcpServer` / `mcpTool`
+  needs `action: "mcp"` and a non-blank name. An `autoAnswer` rule with an unknown `match` key (a typo such as `mcpserver`
+  used to be an empty match, which matches everything) or a value that is not a string or a list of strings is now refused at
+  start-up with an error naming the rule.
+
 ## 3.0.0
 
 ### Major Changes
