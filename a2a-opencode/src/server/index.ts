@@ -14,7 +14,7 @@ import type { ProviderServerHandle, RunStore, TaskStore, EventTransport, EventTr
 
 import type { AgentConfig } from "../config/types.js";
 import { getMcpStatus } from "../opencode/mcp-manager.js";
-import { OpenCodeProvider } from "../opencode/provider.js";
+import { ContextBuildRefusedError, OpenCodeProvider } from "../opencode/provider.js";
 import { logger } from "../utils/logger.js";
 
 const log = logger.child("server");
@@ -138,6 +138,10 @@ export async function createA2AServer(config: Required<AgentConfig>, options: Op
             context: content,
           });
         } catch (e) {
+          if (e instanceof ContextBuildRefusedError) {
+            res.status(403).json({ error: e.message });
+            return;
+          }
           log.error("Context build failed", { error: (e as Error).message });
           res.status(500).json({ error: (e as Error).message });
         }

@@ -23,6 +23,16 @@ describe("toV2Permissions", () => {
     const out = toV2Permissions([{ permission: "bash", pattern: "*", action: "allow" }])!;
     expect(out.map((r) => r.action)).toEqual(["bash", "shell"]);
   });
+  it("also emits the 2.x `subagent` name for 1.x `task` rules (the sub-agent tool)", () => {
+    const out = toV2Permissions([{ permission: "task", pattern: "*", action: "ask" }])!;
+    expect(out).toEqual([
+      { action: "task", resource: "*", effect: "ask" },
+      { action: "subagent", resource: "*", effect: "ask" },
+    ]);
+  });
+  it("passes an MCP server rule (`<server>_*`) through as it is", () => {
+    expect(toV2Permissions([{ permission: "vault_*", pattern: "*", action: "ask" }])).toEqual([{ action: "vault_*", resource: "*", effect: "ask" }]);
+  });
   it("returns undefined for an empty ruleset", () => {
     expect(toV2Permissions([])).toBeUndefined();
     expect(toV2Permissions(undefined)).toBeUndefined();

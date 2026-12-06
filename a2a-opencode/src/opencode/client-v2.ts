@@ -91,8 +91,10 @@ export function toV2Permissions(
   if (!rules || rules.length === 0) return undefined;
   return rules.flatMap((r) => {
     const rule = { action: r.permission, resource: r.pattern, effect: r.action as "allow" | "deny" | "ask" };
-    // 1.x calls the shell tool "bash"; 2.x calls it "shell". Emit both so one ruleset works on either.
-    return r.permission === "bash" ? [rule, { ...rule, action: "shell" }] : [rule];
+    // The two generations name two tools differently: the shell tool is "bash" on 1.x and "shell" on 2.x, the sub-agent tool "task"
+    // on 1.x and "subagent" on 2.x. Emit both so one ruleset works on either.
+    const alias = r.permission === "bash" ? "shell" : r.permission === "task" ? "subagent" : undefined;
+    return alias ? [rule, { ...rule, action: alias }] : [rule];
   });
 }
 

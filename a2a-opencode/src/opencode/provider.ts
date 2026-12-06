@@ -54,7 +54,7 @@ import { OpenCodeVersionError } from "./client.js";
 import { attachAutoReplies, autoReplyPending } from "./auto-replies.js";
 import { EventStreamManager, type ReconnectConfig } from "./event-stream.js";
 import { registerMcpServers } from "./mcp-manager.js";
-import { sessionPermissions } from "./sessions.js";
+import { ASK_RULES_VERSION, sessionPermissions } from "./sessions.js";
 import { ABORT_IDLE_WAIT_MS, OpenCodeTurn, describeFailure, extractResponseText } from "./turn.js";
 import type { OpenCodeEvent, Part as OpenCodePart } from "./types.js";
 import { createDeferred } from "../utils/deferred.js";
@@ -64,6 +64,18 @@ const { version: PACKAGE_VERSION } = createRequire(import.meta.url)("../../packa
 
 /** What the session ref in a context binding means. Bump only if a stored ref or meta of the old shape cannot be resumed. */
 export const SESSION_FORMAT = "1";
+
+/** `buildContext` is not available under `interactions.mode: "ask"` (see its doc). */
+export class ContextBuildRefusedError extends Error {
+  constructor() {
+    super(
+      "POST /context/build is disabled while interactions.mode is \"ask\": the context session would run shell commands, edits and MCP tools " +
+        "without asking anybody. Build the context with a normal task through the A2A client (where each request is asked), or run a " +
+        "separate instance with interactions.mode \"auto\".",
+    );
+    this.name = "ContextBuildRefusedError";
+  }
+}
 
 /** Options for tests and embedding; production code passes none. */
 export interface OpenCodeProviderOptions {
@@ -122,6 +134,30 @@ export class OpenCodeProvider implements ProviderExecutor {
       inputModes: ["text/plain"],
       outputModes: ["text/plain"],
     };
+  }
+
+  /**
+   * The MCP servers sessions can reach: the configured ones, plus any the OpenCode server reports (its own configuration). Their tools
+   * are asked as `<server>_<tool>`; the names only label the interaction's subject (the session's `*: ask` rule is what asks).
+   */
+  private readonly mcpServers = new Set<string>();
+
+  /** The configured servers (cheap, no server call): enough to name an MCP tool in a question. */
+  private configuredMcpServers(): Set<string> {
+    for (const name of Object.keys(this.config.mcp ?? {})) this.mcpServers.add(name);
+    return this.mcpServers;
+  }
+
+  /** Also the servers the OpenCode server reports (its own configuration). Only when a session is created. */
+  private async refreshMcpServers(): Promise<Set<string>> {
+    this.configuredMcpServers();
+    try {
+      const status = await this.client?.mcpStatus(this.config.opencode.projectDirectory || undefined);
+      if (status && typeof status === "object") for (const name of Object.keys(status)) this.mcpServers.add(name);
+    } catch (e) {
+      log.warn("Could not list the OpenCode server's MCP servers; they are still asked, but named only when configured here", { error: (e as Error).message });
+    }
+    return this.mcpServers;
   }
 
   /** `ask`: permission requests and questions reach the A2A client. Otherwise the headless default. */
@@ -299,14 +335,23 @@ export class OpenCodeProvider implements ProviderExecutor {
     const client = this.client;
     if (!client) throw new Error("OpenCode client is not initialized");
     const ref = this.reuseSessions ? req.session?.ref : undefined;
-    if (ref) {
+    // Under `ask` a session is only resumed when it was created with the current ask rules: one made in `auto` mode, or by an earlier
+    // release, allows tools that must ask (MCP tools, fetches) and its rules cannot be changed afterwards, so a fresh session takes its place.
+    const stale = !!ref && interactionMode === "ask" && req.session?.meta?.["permissions"] !== ASK_RULES_VERSION;
+    if (stale) log.info("Not resuming a session created without the current ask rules", { contextId: req.contextId, sessionId: ref });
+    if (ref && !stale) {
       await client.sessionGet(ref, this.directory); // throws a not-found error for a session the server does not have
       log.debug("Reusing session", { contextId: req.contextId, sessionId: ref });
       return { sessionId: ref, reused: true };
     }
+    const ask = interactionMode === "ask";
+    if (ask) await this.refreshMcpServers();
     const session = await client.sessionCreate(this.directory, {
       title: this.sessionTitle(req.contextId),
-      permission: sessionPermissions({ ask: interactionMode === "ask", autoApprove: this.config.features.autoApprovePermissions !== false }),
+      permission: sessionPermissions({
+        ask,
+        autoApprove: this.config.features.autoApprovePermissions !== false,
+      }),
       ...this.sessionDefaults(),
     });
     log.info("Session ready", { sessionId: session.id, contextId: req.contextId });
@@ -340,11 +385,11 @@ export class OpenCodeProvider implements ProviderExecutor {
     const { sessionId, reused } = opened;
 
     // The system prompt goes into the first message of a session (a resumed one that already got it keeps its flag in the binding).
-    const sent = req.session?.meta?.["systemPromptSent"] === true;
+    const sent = reused && req.session?.meta?.["systemPromptSent"] === true;
     const injectSystemPrompt = !!this.config.opencode.systemPrompt && !(reused && sent);
 
     // Persist contextId -> session before the first output, so a restart mid-turn can resume it.
-    if (this.reuseSessions && (req.session?.ref !== sessionId || (injectSystemPrompt && !sent))) {
+    if (this.reuseSessions && (!reused || req.session?.ref !== sessionId || (injectSystemPrompt && !sent))) {
       try {
         void run.bind({
           ref: sessionId,
@@ -352,6 +397,7 @@ export class OpenCodeProvider implements ProviderExecutor {
             api: this.client!.kind,
             ...(this.config.opencode.model ? { model: this.config.opencode.model } : {}),
             ...(injectSystemPrompt || sent ? { systemPromptSent: true } : {}),
+            ...(interactionMode === "ask" ? { permissions: ASK_RULES_VERSION } : {}),
           },
         });
       } catch (e) {
@@ -374,6 +420,7 @@ export class OpenCodeProvider implements ProviderExecutor {
       ...(this.streamReconnect ? { reconnect: this.streamReconnect } : {}),
       ...(this.config.timeouts.steerAck !== undefined ? { steerAckMs: this.config.timeouts.steerAck } : {}),
       reused,
+      ...(interactionMode === "ask" ? { mcpServers: this.configuredMcpServers() } : {}),
     });
     this.turns.set(req.taskId, turn);
     try {
@@ -536,9 +583,14 @@ export class OpenCodeProvider implements ProviderExecutor {
   /**
    * Build (or refresh) the domain context file by sending a prompt to OpenCode. OpenCode writes the context.md file in the
    * workspace; we just wait for completion. Returns the assistant's response text.
+   *
+   * The session allows every tool and the wrapper answers its requests itself, so under `interactions.mode: "ask"` this refuses
+   * ({@link ContextBuildRefusedError}, HTTP 403 on the route): the route is not authenticated and must not be a way around the gate.
    */
   async buildContext(prompt?: string): Promise<string> {
     await this.initialize();
+    // The context session allows every tool and answers every request itself, which `ask` is there to prevent: not under `ask`.
+    if (this.askMode) throw new ContextBuildRefusedError();
     const client = this.client!;
 
     const oc = this.config.opencode;

@@ -563,13 +563,28 @@ OpenCode's `question` tool through the A2A client instead:
   "once" | "always" | "reject", "feedback": "..." }`. Only an explicit allow approves; a timeout, a cancel or any unusable reply
   rejects, and the model is told (the `feedback` is what it sees). **"Always allow" saves the proposed patterns as project rules in
   OpenCode** and is offered with the patterns it would save; a **deny rejects every other pending request of that session too**
-  (OpenCode's own behaviour: the other asks are withdrawn). Sessions that already exist keep the rules they were created with.
+  (OpenCode's own behaviour: the other asks are withdrawn).
+- **What asks (fail closed).** A new `ask` session starts from `*: ask` and allows only by exception: `read` (but `*.env` and `*.env.*`
+  still ask, as in OpenCode), `glob`, `grep`, `list`, `todowrite`/`todoread`, `lsp`, `skill` and `question` (the question itself goes to the
+  client). Everything else asks: edits, shell, sub-agents, `webfetch`/`websearch`/`codesearch`, `external_directory`, and **every MCP tool**,
+  including those of an MCP server that only the OpenCode server's own configuration knows. OpenCode names an MCP tool `<server>_<tool>`
+  (the server name with every character outside `A-Za-z0-9_-` turned into `_`; on 2.x the `execute` tool asks once per MCP tool it calls,
+  under that name), so the status message reads "Allow vault_vault_code?". For `autoAnswer` it is `action: "mcp"`, `risk: "medium"`,
+  `tool` the full name (`subject.detail` has `mcpServer` and `mcpTool` for the servers in `mcp` or reported by OpenCode). Allow runs the
+  call once; a deny, a timeout or a cancel blocks it and the model is told. **Limits:** a tool that never asks OpenCode for a permission (a
+  custom or plugin tool that does not call the permission check) cannot be gated by any rule, here or anywhere.
+- **Existing sessions.** Under `ask` a session is resumed only when it was created with the current ask rules (the binding records
+  `permissions: "2"`). A context bound to a session from `auto` mode, or from a release before this fix, gets a **new** OpenCode session on
+  its next message (the old one stays on the server, unused; the conversation history of the old session is not carried over).
+- **`POST /context/build` is refused under `ask`** (HTTP 403): its session allows every tool and answers its requests itself, and the route
+  is not authenticated. Build the context with a normal task instead, or use `mode: "auto"`.
 - **Questions** (the `question` tool, 2.x forms) arrive as a `question` interaction (header, options with descriptions, `multi`,
   free text accepted). Reply `{ "interactionId": "...", "answers": { "q0": { "optionIds": ["1"] } } }` (or free text); a declined
   question is rejected on the server.
 - **`autoAnswer`**: rules answered without a person, first match wins, in both modes (with `mode: "auto"`, what no rule answers
-  keeps the wrapper's own answer above). `match` fields are `kind`, `risk` (`low` for reads, `medium` for fetches and MCP tools,
-  `high` for shell and edits), `tool` (OpenCode's permission name, for example `bash`, `shell`, `edit`, `webfetch`, `mcp`) and
+  keeps the wrapper's own answer above). A rule on MCP tools (`action: "mcp"`) only ever applies in `ask` mode: in `auto` mode MCP
+  calls are not asked at all. `match` fields are `kind`, `risk` (`low` for reads, `medium` for fetches and MCP tools,
+  `high` for shell and edits), `tool` (OpenCode's permission name, for example `bash`, `shell`, `edit`, `webfetch`, `subagent`, or an MCP tool's `<server>_<tool>`) and
   `action` (`execute`, `edit`, `read`, `fetch`, `mcp`).
 - `timeoutMs` (default 10 minutes) and `onTimeout`: `fail` (default) ends the task, `deny` lets the run go on with the request
   rejected. The prompt timeout (`timeouts.prompt`) does not run while a person decides, and starts again afterwards.
@@ -579,7 +594,11 @@ OpenCode's `question` tool through the A2A client instead:
   and, when it leads to the task's session, routes the request exactly like the task's own: through `interactions`, tagged
   ("Allow bash? (sub-agent: Explore ...)", `subject.detail.subSession`), and answered on the child's request id. A chain that cannot be
   resolved (the lookup fails, or it is deeper than 5) is **denied** in `ask` mode and gets the wrapper's own answer in `auto` mode
-  (as before); requests of unrelated sessions are ignored. Usage of sub-sessions is not counted (see Usage and cost).
+  (as before); requests of unrelated sessions are ignored. **OpenCode 1.x limit:** a 1.x server does not give a sub-session the rules of
+  its parent, so once the `task` request is allowed the sub-agent runs its shell commands, edits and MCP tools **without asking** (2.x
+  sub-sessions inherit the rules and ask, verified). The "Allow task?" question says so on a 1.x server. `task` still asks by default
+  (denying it by default would switch sub-agents off); decline it with an `autoAnswer` rule `{ "match": { "tool": "task" }, "answer": { "decline": true } }`
+  if sub-agents must not run on 1.x. Usage of sub-sessions is not counted (see Usage and cost).
 - After a wrapper restart a task waiting for an answer fails with "server restarted" and its session is stopped by `abortOrphan`.
 
 ## Usage and cost

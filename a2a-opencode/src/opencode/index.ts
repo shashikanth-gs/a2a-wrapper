@@ -26,7 +26,7 @@ export type { BackendOptions, DetectedVersion } from "./backend-factory.js";
 export { EventStreamManager } from "./event-stream.js";
 export type { ReconnectConfig, EventStreamOptions } from "./event-stream.js";
 
-export { OpenCodeProvider, SESSION_FORMAT, toOpencodeMcpEntry } from "./provider.js";
+export { ContextBuildRefusedError, OpenCodeProvider, SESSION_FORMAT, toOpencodeMcpEntry } from "./provider.js";
 export type { OpenCodeProviderOptions } from "./provider.js";
 export { OpenCodeTurn } from "./turn.js";
 export { usageRecordFromMessage } from "./usage.js";
