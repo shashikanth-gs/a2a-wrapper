@@ -30,7 +30,7 @@ No LLM, no API keys, no external services required. Everything runs locally.
 │  The parent's LLM runtime (Copilot SDK / OpenCode) then sees:  │
 │   • coding__review    • coding__explain                         │
 │   • research__search  • research__summarize                     │
-│   • task_status       • task_result  • task_cancel              │
+│   • task_status  • task_result  • task_cancel  • task_reply     │
 └─────────────────────────────────────────────────────────────────┘
          │                              │
          ▼                              ▼
@@ -247,7 +247,7 @@ Key fields:
 
 | Field | What it does |
 |---|---|
-| `name` | Prefix for MCP tool names: `coding__review`, `coding__explain` |
+| `name` | Prefix for MCP tool names: `coding__review`, `coding__explain`. 1 to 32 letters, digits, hyphens or underscores. The bridge uses this name, not the name in the agent card |
 | `agentCardUrl` | Where the bridge fetches the agent's skill card |
 | `responseMode` | How the bridge shapes A2A responses into MCP content blocks. `"artifact"` (default) unwraps each A2A artifact part into a native MCP content block |
 | `probeTimeoutMs` | How long the parent waits for each agent's card URL to respond at startup |
@@ -267,12 +267,75 @@ After bootstrap, the parent's LLM runtime sees these tools:
 | `research__summarize` | research-agent | Summarize a document into key points |
 | `task_status` | bridge | Poll the state of a long-running task |
 | `task_result` | bridge | Retrieve the result of a completed task |
-| `task_cancel` | bridge | Cancel a running task |
+| `task_cancel` | bridge | Cancel a running or waiting task |
+| `task_reply` | bridge | Answer a sub-agent that is waiting for input or approval |
 
 The `task_*` tools are provided by `a2a-mcp-skillmap` automatically. They
 handle the async case: if an A2A agent takes longer than `syncBudgetMs` to
 respond, the bridge returns a `taskId` immediately and the LLM can poll via
 `task_result` / `task_status` rather than blocking.
+
+### What a tool call returns
+
+Calling `coding__review` in this scenario returns:
+
+```json
+{
+  "content": [
+    { "type": "text", "text": "[coding-agent / review] Reviewed: …" },
+    { "type": "text", "text": "{\"sessionId\":\"ctx-coding-task-1796593987437\"}" }
+  ],
+  "structuredContent": { "sessionId": "ctx-coding-task-1796593987437" }
+}
+```
+
+The answer is in `content`. `structuredContent` carries the identifiers, and
+the last text block repeats them as JSON for runtimes that only hand text to
+the model:
+
+| Field | Meaning |
+|---|---|
+| `sessionId` | The conversation with that sub-agent. Pass it as the `sessionId` argument of the next call to the same agent to continue it |
+| `taskId`, `taskState` | Present when the call became a task: it outlived `syncBudgetMs`, or the sub-agent paused |
+| `a2aTaskId` | The task's id at the sub-agent |
+| `waiting` | What the sub-agent asks for when `taskState` is `input-required` or `auth-required` |
+
+### When a sub-agent needs input or approval
+
+The stub agents here always answer at once. A real sub-agent can pause, for
+example to have a shell command approved. The tool result then has
+`taskState: "input-required"` and a `waiting` object with `interactionId`,
+`kind`, `title`, `options` (each with `id`, `label` and `kind`), `risk` and
+`expiresAt`. The parent answers with `task_reply`:
+
+```json
+{ "taskId": "<taskId>", "interactionId": "<waiting.interactionId>", "optionId": "<one of waiting.options[].id>" }
+```
+
+or, for a question without options, `{ "taskId": "<taskId>", "message": "<answer>" }`.
+
+The bridge never answers an approval on its own. When the parent's MCP client
+supports form elicitation over stdio, the bridge asks the person at that
+client directly; otherwise the parent's model decides and calls `task_reply`.
+A task in `auth-required` is completed by signing in with the sub-agent
+itself, outside the bridge.
+
+[Sub-agents: let one agent call others](../../docs/guides/sub-agents.md#when-a-sub-agent-asks-for-input-or-approval)
+has the full description.
+
+### When the sub-agents are not running
+
+The parent's own probe only warns. The bridge then fetches every agent card
+itself, three attempts per agent, before it answers the parent:
+
+| At start-up | What happens |
+|---|---|
+| One agent is down | The bridge serves the tools of the other and keeps retrying the missing one in the background. Its tools appear when it answers |
+| One agent is down and `options.requireAllAgents` is `true` | The bridge exits. The parent has no sub-agent tools |
+| Both agents are down | The bridge exits with `No configured agents resolved`. The parent has no sub-agent tools, and nothing retries: start an agent, then restart the parent |
+
+[When a sub-agent is unreachable](../../docs/guides/sub-agents.md#when-a-sub-agent-is-unreachable)
+has the retry timing and `options.cardRefreshMs`.
 
 ---
 
@@ -327,6 +390,10 @@ One of the sub-agents isn't running. Start it first:
 node agents/coding-agent.mjs    # terminal 1
 node agents/research-agent.mjs  # terminal 2
 ```
+
+**Bridge exits with `Fatal: No configured agents resolved`**
+None of the sub-agents answered when the bridge started. Start them, then run
+the test again. See [When the sub-agents are not running](#when-the-sub-agents-are-not-running).
 
 **Bridge exits immediately with code 0**
 This was a bug in `a2a-mcp-skillmap@0.1.0` on macOS (the `/tmp → /private/tmp`
