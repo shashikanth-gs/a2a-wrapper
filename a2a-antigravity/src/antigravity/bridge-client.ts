@@ -42,7 +42,7 @@ export interface BridgeLike {
   /** Halt a turn (the SDK's halt request). Idempotent; a task that is not running is ignored. */
   cancel(taskId: string): Promise<void>;
   /** Answer a `permission_request` or `question_request` of a running turn. Ignored when it no longer waits. */
-  answer(taskId: string, askId: string, answer: BridgeAnswer): Promise<void>;
+  answer?(taskId: string, askId: string, answer: BridgeAnswer): Promise<void>;
   closeSession(sessionId: string): Promise<void>;
   shutdown(): Promise<void>;
 }
@@ -405,7 +405,11 @@ export class BridgeClient implements BridgeLike {
   private interactionsForBridge(): Pick<BridgeConfig, "interactions"> {
     const i = this.config.interactions;
     const ask = i?.mode === "ask";
-    return ask || (i?.autoAnswer?.length ?? 0) > 0 ? { interactions: { permissions: true, questions: ask } } : {};
+    if (!ask && (i?.autoAnswer?.length ?? 0) === 0) return {};
+    // Core expires a request after `timeoutMs` (default 10 minutes); the backstop leaves it a margin to say so.
+    const timeoutMs = i?.timeoutMs ?? 600_000;
+    const askTimeoutMs = timeoutMs + Math.max(5_000, Math.min(60_000, timeoutMs));
+    return { interactions: { permissions: true, questions: ask, askTimeoutMs } };
   }
 
   private sendAndWait(request: BridgeRequest): Promise<BridgeAck> {
@@ -455,9 +459,7 @@ export class BridgeClient implements BridgeLike {
       const active = this.activeRuns.get(msg.taskId);
       if (!active || active.broken) {
         // Nobody is there to ask: the bridge must not wait.
-        if (msg.kind === "permission_request" || msg.kind === "question_request") {
-          void this.answer(msg.taskId, msg.askId, { approved: false }).catch(() => undefined);
-        }
+        this.denyIfAsked(msg);
         return;
       }
       const terminal = isTerminal(msg);
@@ -465,13 +467,14 @@ export class BridgeClient implements BridgeLike {
       const event = msg;
       // One event at a time, in order: a handler may await (a binding is stored before the first output is published).
       active.chain = active.chain
-        .then(() => (active.broken ? undefined : active.onEvent(event)))
+        .then(() => (active.broken ? this.denyIfAsked(event) : active.onEvent(event)))
         .then(
           () => {
             if (terminal && !active.broken) active.resolve(event);
           },
           (err: unknown) => {
             active.broken = true;
+            this.denyIfAsked(event);
             active.reject(err instanceof Error ? err : new Error(String(err)));
           },
         );
@@ -491,6 +494,11 @@ export class BridgeClient implements BridgeLike {
       // A failure of the bridge itself (a request it could not parse): it belongs to no task.
       log.error("Bridge reported an error", { code: msg.code, message: snippet(msg.message) });
     }
+  }
+
+  private denyIfAsked(event: BridgeRunEvent): void {
+    if (event.kind !== "permission_request" && event.kind !== "question_request") return;
+    void this.answer(event.taskId, event.askId, { approved: false }).catch(() => undefined);
   }
 
   private rejectAll(error: Error): void {

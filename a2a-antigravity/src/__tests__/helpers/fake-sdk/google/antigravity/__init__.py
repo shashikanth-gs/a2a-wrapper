@@ -150,7 +150,7 @@ class Agent:
       return False
     for p in policies:
       if p[0] == "ask_user":
-        return await p[2](types.ToolCall(name=name, args={"command_line": "do it", "path": pathlib.Path(path).as_uri()}, server_name=server))
+        return await p[2](types.ToolCall(name=name, args=json.loads(os.environ["FAKE_SDK_ARGS"]) if "FAKE_SDK_ARGS" in os.environ else {"command_line": "do it", "path": pathlib.Path(path).as_uri()}, server_name=server))
     return True
 
   async def _question(self):

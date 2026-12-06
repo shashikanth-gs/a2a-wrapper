@@ -331,6 +331,12 @@ export class AntigravityTurn {
 
   /** Put one request of the bridge to core and send the answer back. Never rejects. */
   private async ask(event: BridgeAsk): Promise<void> {
+    if (!this.opts.bridge.answer) {
+      // No way to send an answer back, so nothing can be approved: halt the turn rather than leave it waiting.
+      log.warn("The bridge asks but has no answer(); canceling the turn", { taskId: this.request.taskId });
+      this.requestCancel();
+      return;
+    }
     if (this.cancelRequested) return this.reply(event.askId, denial());
     this.pausedAsks++;
     this.clearTimer();
@@ -347,7 +353,7 @@ export class AntigravityTurn {
   }
 
   private reply(askId: string, answer: BridgeAnswer): void {
-    this.opts.bridge.answer(this.request.taskId, askId, answer).catch((e: unknown) => {
+    this.opts.bridge.answer?.(this.request.taskId, askId, answer).catch((e: unknown) => {
       log.warn("Failed to answer the bridge", { taskId: this.request.taskId, error: e instanceof Error ? e.message : String(e) });
     });
   }

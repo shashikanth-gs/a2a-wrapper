@@ -24,7 +24,12 @@ export interface BridgeConfig {
   mcp?: Record<string, McpServerConfig>;
   logLevel?: string;
   /** Present when a person or a rule answers: hold every tool call that could act (`permissions`); `questions` in ask mode. */
-  interactions?: { permissions: boolean; questions: boolean };
+  interactions?: {
+    permissions: boolean;
+    questions: boolean;
+    /** The bridge's own backstop: a request unanswered this long is denied. Longer than the interaction timeout. */
+    askTimeoutMs?: number;
+  };
 }
 
 /** The answer to a `permission_request` (`approved`) or a `question_request` (`answers`, one per question; absent: not answered). */

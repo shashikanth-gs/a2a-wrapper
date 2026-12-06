@@ -196,6 +196,13 @@ describe("mapping", () => {
     expect(of("something_new")).toMatchObject({ tool: "something_new", risk: "medium" });
   });
 
+  it("marks a cut description as truncated", () => {
+    const of = (content: string) =>
+      toInteraction({ kind: "permission_request", taskId: "t", askId: "a", tool: "create_file", args: { content } }).description!;
+    expect(of("short")).not.toContain("truncated");
+    expect(of("x".repeat(5000))).toMatch(/\[truncated: \d+ more characters not shown\]$/);
+  });
+
   it("INTERACTIONS_MODE sets the mode", () => {
     process.env["INTERACTIONS_MODE"] = "ask";
     try {

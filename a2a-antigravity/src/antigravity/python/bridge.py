@@ -49,6 +49,8 @@ sessions: dict[str, dict[str, Any]] = {}
 active_tasks: dict[str, dict[str, Any]] = {}
 # askId -> {"future", "taskId"}: requests waiting for Node's `answer`.
 pending_asks: dict[str, dict[str, Any]] = {}
+# sessionId -> seconds a request may go without any answer for its turn before the bridge gives up on Node.
+ask_limits: dict[str, float] = {}
 
 # Builtin tools that talk to the caller, and tools that only read. The latter are not asked about while every path they
 # name is inside the workspace. Everything else (shell, file edits, MCP, sub-agents, workflows, web access, images,
@@ -191,17 +193,58 @@ def _workspaces(ag: dict[str, Any]) -> list[str] | None:
   return workspaces
 
 
+# Two characters at least, so that a drive letter is not taken for a scheme.
+_SCHEME = re.compile(r"^\s*[A-Za-z][A-Za-z0-9+.-]+:")
+
+
+def _local_path(value: str) -> str | None:
+  """The absolute local path a string names, or `None` when that is not certain: a scheme other than `file`, a `file` URI
+  with a host other than localhost, a query or fragment, a UNC or relative path, or anything unparseable."""
+  try:
+    if _SCHEME.match(value):
+      uri = urlparse(value)
+      if uri.scheme.lower() != "file" or uri.netloc.lower() not in ("", "localhost") or uri.query or uri.fragment:
+        return None
+      value = url2pathname(uri.path)
+    if "\0" in value or value.startswith(("//", "\\\\")) or not os.path.isabs(value):
+      return None
+    return value
+  except (ValueError, OSError):
+    return None
+
+
+def _named_paths(value: Any, path_like: bool = False) -> list[Any]:
+  """Every value under a path-like key, and every `file:` URI, however deeply nested."""
+  if isinstance(value, dict):
+    return [p for k, v in value.items() for p in _named_paths(v, path_like or bool(_PATH_KEY.search(str(k))))]
+  if isinstance(value, (list, tuple)):
+    return [p for v in value for p in _named_paths(v, path_like)]
+  if value is None or value == "" or isinstance(value, bool):
+    return []
+  if path_like or (isinstance(value, str) and value.lstrip().lower().startswith("file:")):
+    return [value]
+  return []
+
+
 def _reads_inside(args: dict[str, Any], roots: list[str]) -> bool:
-  """Whether the call names at least one path and all of them are in a workspace. The harness itself does not contain
-  reads (seen live), so a read that leaves the workspace, or one whose target is unknown, is asked about."""
-  paths = [v for k, v in args.items() if isinstance(v, str) and v and _PATH_KEY.search(k)]
+  """Whether the call names at least one path and all of them are certainly in a configured workspace. The harness itself
+  does not contain reads (seen live), so anything else is asked about."""
+  named = _named_paths(args)
+  if not roots or not named:
+    return False
   real_roots = [os.path.normcase(os.path.realpath(r)) for r in roots]
 
-  def inside(path: str) -> bool:
-    real = os.path.normcase(os.path.realpath(os.path.join(real_roots[0], path)))
+  def inside(value: Any) -> bool:
+    path = _local_path(value) if isinstance(value, str) else None
+    if path is None:
+      return False
+    try:
+      real = os.path.normcase(os.path.realpath(path))
+    except (ValueError, OSError):
+      return False
     return any(real == root or real.startswith(root.rstrip(os.sep) + os.sep) for root in real_roots)
 
-  return bool(paths) and all(inside(p) for p in paths)
+  return all(inside(v) for v in named)
 
 
 def _gated_policies(policy: Any, cfg: dict[str, Any] | None, session_id: str, roots: list[str]) -> list[Any]:
@@ -230,14 +273,14 @@ def _gated_policies(policy: Any, cfg: dict[str, Any] | None, session_id: str, ro
       return False
     if server is None and tool in UNASKED_TOOLS:
       return True
-    args = _display_args(_dump(getattr(tool_call, "args", None) or {}))
+    args = _dump(getattr(tool_call, "args", None) or {})
     if server is None and tool in READ_TOOLS and isinstance(args, dict) and _reads_inside(args, roots):
       return True
     answer = await _ask(session_id, {
         "kind": "permission_request",
         "tool": tool,
         "server": server,
-        "args": args,
+        "args": _display_args(args),
     })
     return answer is not None and answer.get("approved") is True
 
@@ -250,8 +293,9 @@ def _display_args(args: Any) -> Any:
     return {k: _display_args(v) for k, v in args.items()}
   if isinstance(args, list):
     return [_display_args(v) for v in args]
-  if isinstance(args, str) and args.startswith("file://"):
-    return url2pathname(urlparse(args).path)
+  if isinstance(args, str) and args.lower().startswith("file:"):
+    # Only a URI that certainly names a local file is shortened; anything else is shown as it came.
+    return _local_path(args) or args
   return args
 
 
@@ -268,9 +312,24 @@ async def _ask(session_id: str, request: dict[str, Any]) -> dict[str, Any] | Non
   try:
     await _announce_conversation(session, task_id, session_id, state)
     await emit({**request, "taskId": task_id, "askId": ask_id})
-    return await future
+    return await _answer_or_give_up(future, state, ask_limits.get(session_id))
   finally:
     pending_asks.pop(ask_id, None)
+
+
+async def _answer_or_give_up(future: asyncio.Future, state: dict[str, Any], limit: float | None) -> dict[str, Any] | None:
+  """A backstop: Node answers or expires every request itself. Requests are presented one at a time, so the limit runs
+  again from each answer the turn gets."""
+  asked_at = time.monotonic()
+  while limit is not None:
+    remaining = max(asked_at, state.get("answered_at", asked_at)) + limit - time.monotonic()
+    if remaining <= 0:
+      logging.getLogger("a2a-antigravity-bridge").warning("No answer to a request in time; denied")
+      return None
+    done, _ = await asyncio.wait({future}, timeout=remaining)
+    if done:
+      break
+  return await future
 
 
 def _drop_asks(task_id: str) -> None:
@@ -386,8 +445,9 @@ def _build_local_config(bridge_config: dict[str, Any], conversation_id: str | No
   capabilities = ag.get("capabilities")
   hooks = None
   if interactions.get("permissions"):
-    # Without configured workspaces the SDK works in the current directory.
-    policies = _gated_policies(policy, ag.get("policies"), session_id, _workspaces(ag) or [os.getcwd()])
+    if interactions.get("askTimeoutMs"):
+      ask_limits[session_id] = interactions["askTimeoutMs"] / 1000
+    policies = _gated_policies(policy, ag.get("policies"), session_id, _workspaces(ag) or [])
     if interactions.get("questions") and not _denied_by_rules(_gate_rules(ag.get("policies")), "ask_question", None):
       capabilities = _with_question_tool(types, capabilities)
       hooks = [_question_hook(types, session_id)]
@@ -645,12 +705,16 @@ async def handle_answer(msg: dict[str, Any]) -> None:
   """Node's answer to a request. An unknown or already resolved one is ignored."""
   pending = pending_asks.get(msg.get("askId"))
   if pending and pending["taskId"] == msg.get("taskId") and not pending["future"].done():
+    state = active_tasks.get(pending["taskId"])
+    if state is not None:
+      state["answered_at"] = time.monotonic()
     pending["future"].set_result(msg)
   await ack(msg["id"])
 
 
 async def _close_session(session_id: str) -> None:
   session = sessions.pop(session_id, None)
+  ask_limits.pop(session_id, None)
   for task_id, active in list(active_tasks.items()):
     if active.get("sessionId") == session_id and active.get("task") is not None:
       active["canceled"] = True

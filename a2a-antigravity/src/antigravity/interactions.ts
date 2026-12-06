@@ -46,6 +46,15 @@ const RESOURCE_KEYS = ["path", "file_path", "directory_path", "TargetFile", "out
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
 
+const MAX_DESCRIPTION = 4000;
+
+/** The arguments as text; a cut one says so, so that nobody approves believing they saw all of it. */
+function describe(args: Record<string, unknown>): string {
+  const text = JSON.stringify(args);
+  if (text.length <= MAX_DESCRIPTION) return text;
+  return `${text.slice(0, MAX_DESCRIPTION)} [truncated: ${text.length - MAX_DESCRIPTION} more characters not shown]`;
+}
+
 function permissionInteraction(event: Extract<BridgeAsk, { kind: "permission_request" }>): CoreInteractionRequest {
   const args = (sanitizeData(event.args ?? {}) ?? {}) as Record<string, unknown>;
   // `server/tool` is also how a policy rule names an MCP tool.
@@ -65,7 +74,7 @@ function permissionInteraction(event: Extract<BridgeAsk, { kind: "permission_req
     kind: "permission",
     title: `Use ${tool}`,
     // The approver sees the arguments: what is written, or what the tool is called with.
-    description: JSON.stringify(args).slice(0, 4000),
+    description: describe(args),
     subject,
     options: [ALLOW_ONCE, REJECT_ONCE],
   };

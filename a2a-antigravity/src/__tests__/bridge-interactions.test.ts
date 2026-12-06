@@ -7,9 +7,10 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createProviderTestServer, stateName, summarizeTask } from "@a2a-wrapper/core";
+import { BridgeClient } from "../antigravity/bridge-client.js";
 import { AntigravityProvider } from "../antigravity/provider.js";
 import { registryOptionsOf } from "../server/index.js";
 import type { AntigravityPolicyConfig, InteractionsConfig } from "../config/types.js";
@@ -89,6 +90,77 @@ describe.skipIf(!python)("interactions through the real bridge, fake SDK", { tim
     expect(await response(serve(denyAsked), "tool view_file,list_directory,view_file^,find_file^")).toBe(
       "view_file=ran;list_directory=ran;view_file^=blocked;find_file^=blocked;",
     );
+  });
+
+  const inWs = () => join(ctx.config.antigravity.workspaces![0]!, "a");
+  const outside = process.platform === "win32" ? "C:/Windows/win.ini" : "/etc/passwd";
+  const uriPath = () => pathToFileURL(inWs()).pathname;
+
+  it.each([
+    ["a plain absolute path", () => ({ AbsolutePath: inWs() }), "ran"],
+    ["a file URI", () => ({ AbsolutePath: pathToFileURL(inWs()).href }), "ran"],
+    ["an upper-case localhost URI", () => ({ AbsolutePath: `FILE://localhost${uriPath()}` }), "ran"],
+    ["a list inside", () => ({ SearchPaths: [inWs(), inWs()] }), "ran"],
+    ["a single-slash URI outside", () => ({ AbsolutePath: `file:/${outside.replace(/^\//, "")}` }), "blocked"],
+    ["an upper-case URI outside", () => ({ AbsolutePath: `FILE:///${outside.replace(/^\//, "")}` }), "blocked"],
+    ["another host", () => ({ AbsolutePath: `file://evilhost${uriPath()}` }), "blocked"],
+    ["another scheme", () => ({ AbsolutePath: `https://example.com${uriPath()}` }), "blocked"],
+    ["a UNC path", () => ({ AbsolutePath: "//evilhost/share/a" }), "blocked"],
+    ["a relative path", () => ({ AbsolutePath: "a" }), "blocked"],
+    ["a list with one outside", () => ({ SearchPaths: [inWs(), outside] }), "blocked"],
+    ["a second argument outside", () => ({ AbsolutePath: inWs(), DirectoryPath: outside }), "blocked"],
+    ["a URI under another key", () => ({ AbsolutePath: inWs(), Other: ["file://evilhost/a"] }), "blocked"],
+    ["no path", () => ({ Query: "x" }), "blocked"],
+  ])("a read naming %s: %s", async (_name, args, outcome) => {
+    ctx.config.antigravity.workspaces = [dir];
+    process.env["FAKE_SDK_ARGS"] = JSON.stringify(args());
+    try {
+      expect(await response(serve(denyAsked), "tool view_file")).toBe(`view_file=${outcome};`);
+    } finally {
+      delete process.env["FAKE_SDK_ARGS"];
+    }
+  });
+
+  it("with no configured workspace every read is asked about", async () => {
+    delete ctx.config.antigravity.workspaces;
+    delete ctx.config.antigravity.workingDirectory;
+    process.env["FAKE_SDK_ARGS"] = JSON.stringify({ AbsolutePath: join(process.cwd(), "package.json") });
+    try {
+      expect(await response(serve(denyAsked), "tool view_file")).toBe("view_file=blocked;");
+    } finally {
+      delete process.env["FAKE_SDK_ARGS"];
+    }
+  });
+
+  it("a request nobody answers is denied by the bridge's own backstop", { timeout: 30_000 }, async () => {
+    ctx.config.interactions = { mode: "ask", timeoutMs: 100 };
+    const bridge = new BridgeClient(ctx.config);
+    try {
+      await bridge.openSession("s");
+      let text = "";
+      await bridge.run("s", "t", "tool run_command", (e) => {
+        if (e.kind === "text_delta") text += e.text;
+      });
+      expect(text).toContain("run_command=blocked;");
+    } finally {
+      await bridge.shutdown();
+    }
+  });
+
+  it("a handler that throws does not leave later requests waiting", async () => {
+    ctx.config.interactions = { mode: "ask" };
+    const bridge = new BridgeClient(ctx.config);
+    try {
+      await bridge.openSession("s");
+      const run = bridge.run("s", "t", "tool run_command,create_file", (e) => {
+        if (e.kind === "permission_request") throw new Error("boom");
+      });
+      await expect(run).rejects.toThrow("boom");
+      await until(() => acted().length === 2);
+      expect(acted()).toEqual(["blocked create_file", "blocked run_command"]);
+    } finally {
+      await bridge.shutdown();
+    }
   });
 
   it("an explicit deny stays a deny, whatever the client would allow", async () => {

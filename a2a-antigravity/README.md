@@ -441,11 +441,14 @@ Also `--interactions ask` and `INTERACTIONS_MODE=ask`.
 
 - **What is asked.** Every tool call that could act: shell commands, file edits, MCP tools (including `subAgents`), the
   SDK's sub-agents and the tools they call, workflows, web access, images, schedules and any tool the wrapper does not
-  know. Not asked: `finish`, `ask_question`, and the read tools (`view_file`, `list_directory`, `search_directory`,
-  `find_file`) while every path they name is inside the workspace. A read that leaves the workspace is asked about.
+  know. Not asked: `finish` and `ask_question`; and the read tools (`view_file`, `list_directory`, `search_directory`,
+  `find_file`) only when a workspace is configured and every path the call names is an absolute local path (or a `file:`
+  URI with no host or `localhost`) inside it. Any other read is asked about: outside the workspace, relative, UNC,
+  another URI scheme or host, no path at all, or no configured workspace.
 - **Policies still apply.** What `antigravity.policies` explicitly denies stays denied and is not asked about
   (`denyAll` asks nothing and turns questions off). An `allow` rule does **not** skip the question: `allowAll` and custom
   allows are asked too. With `sdkDefault`, `run_command` is asked about, not denied.
+- A long argument description is cut at 4000 characters and marked `[truncated: ...]`.
 - The task goes to `input-required`; the status message names the call ("Use run_command", "Use server/tool"), shows its
   arguments and lists `1. Allow`, `2. Deny` with a short reply code. Reply on the same task: `1 K7M2` (the code is required
   to approve), `no`, or `{ "interactionId": "...", "optionId": "allow" | "reject" }`. **Only an explicit allow approves**; a
