@@ -14,6 +14,27 @@ import { serve, sleep, states, streamText, useConfig } from "./helpers/harness.j
 
 const ctx = useConfig();
 
+describe("sessions and the ask rules", () => {
+  it("under `ask` a session created without the current ask rules is not resumed: a fresh one takes its place; one with them is", async () => {
+    const store = new InMemoryRunStore();
+    const first = serve(ctx.config, { scripts: [reply("one")] }, { runStore: store }); // auto mode: its session allows every tool
+    await streamText(first.server, "hi", "ctx-ask");
+    await first.server.registry.drain();
+    expect((await store.getBinding("ctx-ask"))?.session.meta).not.toHaveProperty("permissions");
+
+    ctx.config.interactions = { mode: "ask", timeoutMs: 60_000 };
+    const second = serve(ctx.config, { scripts: [reply("two"), reply("three")], existingSessions: ["ses_1"] }, { runStore: store });
+    await streamText(second.server, "again", "ctx-ask");
+    await second.server.registry.drain();
+    expect(second.backend.calls.filter((c) => c === "sessionCreate")).toHaveLength(1);
+    expect(second.backend.calls).not.toContain("sessionGet:ses_1"); // the old session was never even looked at
+    expect((await store.getBinding("ctx-ask"))?.session.meta).toMatchObject({ permissions: "2" });
+
+    await streamText(second.server, "and again", "ctx-ask");
+    expect(second.backend.calls.filter((c) => c === "sessionCreate")).toHaveLength(1); // now resumed
+  });
+});
+
 describe("bind and resume", () => {
   it("creates a titled session, binds it to the contextId with the provider's identity, and reuses it for the next message", async () => {
     const store = new InMemoryRunStore();

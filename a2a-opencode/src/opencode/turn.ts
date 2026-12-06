@@ -682,7 +682,7 @@ export class OpenCodeTurn {
     this.pendingAsks.set(req.id, ac);
     let reply: { reply: ReturnType<typeof legacyPermissionReply>; message?: string };
     try {
-      const result = await this.ask(permissionInteraction(req, origin, this.opts.mcpServers), { signal: ac.signal });
+      const result = await this.ask(permissionInteraction(req, origin, this.opts.mcpServers, this.backend.kind), { signal: ac.signal });
       if (this.opts.interactions !== "ask" && nobodyWasAsked(result)) reply = { reply: legacyPermissionReply(this.autoApprove) };
       else reply = permissionReply(result);
     } catch (e) {

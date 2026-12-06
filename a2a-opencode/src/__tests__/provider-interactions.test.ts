@@ -11,7 +11,9 @@ import { describe, expect, it } from "vitest";
 import { stateName, summarizeEvent, summarizeTask } from "@a2a-wrapper/core";
 import { FakeBackend, assistant, idle, text, type Script } from "./helpers/fake-backend.js";
 import { serve, sleep, until, useConfig } from "./helpers/harness.js";
-import { ASK_PERMISSIONS, AUTO_ALLOW_PERMISSIONS, mcpPermissionPrefix, mcpServerOf, mcpServerRules, sessionPermissions } from "../opencode/sessions.js";
+import { ASK_PERMISSIONS, AUTO_ALLOW_PERMISSIONS, mcpPermissionPrefix, mcpServerOf, sessionPermissions } from "../opencode/sessions.js";
+import { toV2Permissions } from "../opencode/client-v2.js";
+import { ContextBuildRefusedError } from "../opencode/provider.js";
 import {
   ALWAYS,
   ONCE,
@@ -20,6 +22,7 @@ import {
   legacyPermissionReply,
   legacyQuestionAnswers,
   nobodyWasAsked,
+  SUBAGENT_V1_WARNING,
   permissionInteraction,
   permissionReply,
   questionAnswers,
@@ -134,9 +137,9 @@ describe("ask mode: permission requests reach the client", () => {
     const h = boot({ interactions: ask, script: asking([], 0) });
     await h.server.stream({ text: "x", contextId: "ctx" });
     expect(h.backend.sessions.get("ses_1")?.opts?.permission).toEqual(ASK_PERMISSIONS);
-    // OpenCode's own permission names: there is no `mcp` or `fetch` permission, so rules of those names would ask for nothing.
-    expect(ASK_PERMISSIONS.filter((r) => r.action === "ask").map((r) => r.permission)).toEqual(["edit", "bash", "task", "webfetch", "websearch", "codesearch"]);
-    expect(ASK_PERMISSIONS.filter((r) => r.action === "allow").map((r) => r.permission)).toEqual(["read", "glob", "grep", "list"]);
+    // Fails closed: everything asks first, then what is harmless is allowed (see the matcher test below for what that decides).
+    expect(ASK_PERMISSIONS[0]).toEqual({ permission: "*", pattern: "*", action: "ask" });
+    expect(ASK_PERMISSIONS.filter((r) => r.action === "allow" && r.pattern === "*").map((r) => r.permission)).toEqual(["read", "glob", "grep", "list", "todowrite", "todoread", "lsp", "skill", "question"]);
   });
 
   it("parks the task as input-required (stream ends), and an allow-once reply resumes the server request", async () => {
@@ -284,19 +287,41 @@ describe("ask mode: MCP tools ask like every other tool", () => {
   const ask = { mode: "ask", timeoutMs: 60_000 } as const;
   const asked = (rules: Array<{ permission: string; action: string }> | undefined) => (rules ?? []).filter((r) => r.action === "ask").map((r) => r.permission);
 
-  it("a new session asks for every tool of every MCP server it can reach (`<server>_*`), the wrapper's and the OpenCode server's own", async () => {
+  it("a new session gets the fail-closed ask ruleset, with no per-server rules (a server nobody listed asks too)", async () => {
     const h = bootMcp({ interactions: ask, script: asking([], 0), servers: { vault, "my.ware house": vault }, reported: ["from-opencode-config"] });
     await h.server.stream({ text: "x", contextId: "ctx" });
-    const rules = h.backend.sessions.get("ses_1")?.opts?.permission as Array<{ permission: string; pattern: string; action: string }>;
-    expect(rules.slice(0, ASK_PERMISSIONS.length)).toEqual(ASK_PERMISSIONS);
-    expect(asked(rules).slice(ASK_PERMISSIONS.filter((r) => r.action === "ask").length)).toEqual(["vault_*", "my_ware_house_*", "from-opencode-config_*"]);
-    expect(rules.filter((r) => r.permission.endsWith("_*")).every((r) => r.pattern === "*")).toBe(true);
+    expect(h.backend.sessions.get("ses_1")?.opts?.permission).toEqual(ASK_PERMISSIONS);
+  });
+
+  it("when the OpenCode server cannot list its MCP servers the session is created all the same, with the same rules", async () => {
+    const h = bootMcp({ interactions: ask, script: asking([mcpPerm()]) });
+    // registration (at start-up) still sees the server; the listing a new session asks for fails
+    const status = h.backend.mcpStatus;
+    const create = h.backend.sessionCreate.bind(h.backend);
+    let failing = false;
+    h.backend.mcpStatus = async () => { if (failing) throw new Error("mcp.list: HTTP 500"); return status.call(h.backend); };
+    h.backend.sessionCreate = async (...a: Parameters<typeof create>) => { failing = true; return create(...a); };
+    const { events } = await h.server.stream({ text: "x", contextId: "ctx" });
+    expect(h.backend.sessions.get("ses_1")?.opts?.permission).toEqual(ASK_PERMISSIONS);
+    // the configured server is still named; one only OpenCode knows is still asked, just as a plain tool
+    expect(inputRequired(events)!.data.interaction.subject).toMatchObject({ action: "mcp", tool: "vault_vault_code" });
+  });
+
+  it("the server list is read when a session is created, not on every turn", async () => {
+    let listed = 0;
+    const h = bootMcp({ interactions: ask, script: asking([], 0) });
+    const status = h.backend.mcpStatus;
+    h.backend.mcpStatus = async () => { listed++; return status.call(h.backend); };
+    await h.server.stream({ text: "x", contextId: "ctx" });
+    const afterFirst = listed;
+    await h.server.stream({ text: "y", contextId: "ctx" });
+    expect(listed).toBe(afterFirst);
   });
 
   it("the same against a 2.x backend", async () => {
     const h = bootMcp({ kind: "v2", interactions: ask, script: asking([], 0) });
     await h.server.stream({ text: "x", contextId: "ctx" });
-    expect(asked(h.backend.sessions.get("ses_1")?.opts?.permission as never)).toContain("vault_*");
+    expect(asked(h.backend.sessions.get("ses_1")?.opts?.permission as never)).toContain("*");
   });
 
   it("auto mode is untouched: the same allow-everything ruleset, no per-server rules", async () => {
@@ -373,10 +398,6 @@ describe("MCP permission names", () => {
   it("OpenCode names an MCP tool `<server>_<tool>`, the server with anything but [A-Za-z0-9_-] as `_`", () => {
     expect(mcpPermissionPrefix("vault")).toBe("vault");
     expect(mcpPermissionPrefix("my.va ult-2")).toBe("my_va_ult-2");
-    expect(mcpServerRules(["a", "a", "b.c", ""], "ask")).toEqual([
-      { permission: "a_*", pattern: "*", action: "ask" },
-      { permission: "b_c_*", pattern: "*", action: "ask" },
-    ]);
   });
 
   it("mcpServerOf finds the server of a tool, the longest one when names overlap, and nothing for other tools", () => {
@@ -386,13 +407,19 @@ describe("MCP permission names", () => {
     expect(mcpServerOf("bash", ["vault"])).toBeUndefined();
     expect(mcpServerOf("vault_", ["vault"])).toBeUndefined();
     expect(mcpServerOf("vault_x", undefined)).toBeUndefined();
+    // OpenCode's own names are never an MCP tool, whatever the servers are called
+    expect(mcpServerOf("external_directory", ["external"])).toBeUndefined();
+    expect(mcpServerOf("doom_loop", ["doom"])).toBeUndefined();
+    expect(mcpServerOf("experimental_image_generate", ["experimental"])).toBeUndefined();
+    expect(mcpServerOf("opencode_watch_mcp_event", ["opencode"])).toBeUndefined();
+    expect(mcpServerOf("plan_enter", ["plan"])).toBeUndefined();
   });
 
-  it("sessionPermissions: servers only under `ask`; the other policies are what they were", () => {
-    expect(sessionPermissions({ ask: true, autoApprove: true, mcpServers: ["vault"] })).toEqual([...ASK_PERMISSIONS, { permission: "vault_*", pattern: "*", action: "ask" }]);
+  it("sessionPermissions: the ask ruleset under `ask`; the other policies are what they were", () => {
+    expect(sessionPermissions({ ask: true, autoApprove: true })).toEqual(ASK_PERMISSIONS);
     expect(sessionPermissions({ ask: true, autoApprove: false })).toEqual(ASK_PERMISSIONS);
-    expect(sessionPermissions({ ask: false, autoApprove: true, mcpServers: ["vault"] })).toEqual(AUTO_ALLOW_PERMISSIONS);
-    expect(sessionPermissions({ ask: false, autoApprove: false, mcpServers: ["vault"] })).toBeUndefined();
+    expect(sessionPermissions({ ask: false, autoApprove: true })).toEqual(AUTO_ALLOW_PERMISSIONS);
+    expect(sessionPermissions({ ask: false, autoApprove: false })).toBeUndefined();
   });
 
   it("an MCP request is only recognised for a known server (a name that is no server's stays a plain tool)", () => {
@@ -400,6 +427,75 @@ describe("MCP permission names", () => {
     expect((permissionInteraction(req, undefined, ["vault"]) as any).subject).toMatchObject({ action: "mcp", risk: "medium" });
     expect((permissionInteraction(req) as any).subject.action).toBeUndefined();
     expect((permissionInteraction(req, undefined, ["other"]) as any).subject.action).toBeUndefined();
+  });
+});
+
+/**
+ * OpenCode's matcher as the 1.19.6 and 2.3.2 binaries have it: `*` matches anything, `?` one character, a trailing ` *` is optional,
+ * case-insensitive, and the LAST matching rule decides (no match asks). The agent's own rules come first and start with `*: allow`.
+ */
+function decide(permission: string, pattern: string, ...rulesets: Array<ReadonlyArray<{ permission: string; pattern: string; action: string }>>): string {
+  const match = (value: string, glob: string) => {
+    let r = glob.replaceAll("\\", "/").replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".");
+    if (r.endsWith(" .*")) r = r.slice(0, -3) + "( .*)?";
+    return new RegExp("^" + r + "$", "si").test(value.replaceAll("\\", "/"));
+  };
+  return rulesets.flat().findLast((r) => match(permission, r.permission) && match(pattern, r.pattern))?.action ?? "ask";
+}
+const AGENT_DEFAULTS = [
+  { permission: "*", pattern: "*", action: "allow" },
+  { permission: "doom_loop", pattern: "*", action: "ask" },
+  { permission: "external_directory", pattern: "*", action: "ask" },
+  { permission: "question", pattern: "*", action: "deny" },
+  { permission: "read", pattern: "*", action: "allow" },
+  { permission: "read", pattern: "*.env", action: "ask" },
+  { permission: "read", pattern: "*.env.*", action: "ask" },
+  { permission: "read", pattern: "*.env.example", action: "allow" },
+  { permission: "question", pattern: "*", action: "allow" },
+];
+
+describe("the ask ruleset against OpenCode's matcher (the agent's `*: allow` default, last match wins)", () => {
+  const verdict = (permission: string, pattern = "*") => decide(permission, pattern, AGENT_DEFAULTS, ASK_PERMISSIONS);
+
+  it("asks for everything with a side effect, and for every name nobody listed (fail closed)", () => {
+    for (const name of ["bash", "shell", "edit", "task", "subagent", "webfetch", "websearch", "codesearch", "vault_vault_code", "Vault_x", "github_create_issue",
+      "external_directory", "doom_loop", "experimental_image_generate", "opencode_watch_mcp_event", "mycustomtool", "plan_enter"]) {
+      expect(verdict(name), name).toBe("ask");
+    }
+  });
+
+  it("allows reading and what has nothing to decide", () => {
+    for (const name of ["read", "glob", "grep", "list", "todowrite", "todoread", "lsp", "skill", "question"]) expect(verdict(name, "src/a.ts"), name).toBe("allow");
+  });
+
+  it("keeps OpenCode's own protection of .env files, which the read allow would otherwise hide", () => {
+    expect(verdict("read", "src/a.ts")).toBe("allow");
+    expect(verdict("read", ".env")).toBe("ask");
+    expect(verdict("read", "app/.env.local")).toBe("ask");
+    expect(verdict("read", ".env.example")).toBe("allow");
+  });
+
+  it("the rules the wrapper sends 2.x give the same verdicts (`shell` and `subagent` included)", () => {
+    const v2 = toV2Permissions(ASK_PERMISSIONS)!.map((r) => ({ permission: r.action, pattern: r.resource, action: r.effect }));
+    expect(v2.filter((r) => r.permission === "shell" || r.permission === "subagent").map((r) => r.permission)).toEqual(["shell", "subagent"]);
+    for (const [name, pattern] of [["shell", "*"], ["subagent", "general"], ["vault_vault_code", "*"], ["read", "a.ts"], ["read", ".env"], ["lsp", "*"], ["something_new", "*"]] as const) {
+      expect(decide(name, pattern, AGENT_DEFAULTS, v2), name).toBe(decide(name, pattern, AGENT_DEFAULTS, ASK_PERMISSIONS));
+    }
+  });
+});
+
+describe("OpenCode 1.x: the sub-agent limit is said where the decision is made", () => {
+  const req = { id: "p", sessionID: "s", permission: "task", patterns: ["general"], metadata: {}, always: ["*"] } as never;
+  it("\"Allow task?\" on a 1.x server warns that the sub-agent's tools will not ask; on 2.x (which inherits the rules) it does not", () => {
+    expect((permissionInteraction(req, undefined, [], "v1") as any).description).toContain(SUBAGENT_V1_WARNING);
+    expect((permissionInteraction(req, undefined, [], "v2") as any).description).not.toContain("WITHOUT asking");
+    expect((permissionInteraction({ ...(req as any), permission: "bash" } as never, undefined, [], "v1") as any).description).not.toContain("WITHOUT asking");
+  });
+
+  it("the turn passes the backend generation (a v1 fake: the question carries the warning)", async () => {
+    const h = boot({ kind: "v1", interactions: { mode: "ask", timeoutMs: 60_000 }, script: asking([perm("p1", { permission: "task", patterns: ["general"], metadata: {} })]) });
+    const { events } = await h.server.stream({ text: "x", contextId: "ctx" });
+    expect(inputRequired(events)!.data.interaction.description).toContain("WITHOUT asking");
   });
 });
 
@@ -450,5 +546,13 @@ describe("the mapping", () => {
     expect(interactionPolicyOf(ctx.config)).toEqual({ mode: "ask", timeoutMs: 5, onTimeout: "deny", autoAnswer: [{ match: { tool: "read" }, answer: { kind: "allow_once" } }] });
     ctx.config.interactions = undefined as never;
     expect(interactionPolicyOf(ctx.config)).toEqual({});
+  });
+});
+
+describe("POST /context/build under ask", () => {
+  it("is refused (its session allows every tool and answers every request itself); in auto mode it is still allowed to run", async () => {
+    const h = boot({ interactions: { mode: "ask", timeoutMs: 60_000 }, script: asking([], 0) });
+    await expect(h.provider.buildContext("write the context")).rejects.toBeInstanceOf(ContextBuildRefusedError);
+    expect(h.backend.calls).not.toContain("sessionCreate");
   });
 });

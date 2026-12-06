@@ -32,6 +32,9 @@ export const UNAVAILABLE_MESSAGE = "The permission request could not be put to a
 export const DENIED_MESSAGE = "The user denied this request.";
 export const TIMED_OUT_MESSAGE = "Nobody answered this request in time, so it was denied.";
 export const CANCELED_MESSAGE = "The task was canceled.";
+/** Said in the "Allow task?" question on a 1.x server. */
+export const SUBAGENT_V1_WARNING =
+  "Warning: this OpenCode server (1.x) does not apply this session's permission rules to the sub-agent, so once you allow it, its shell commands, edits and MCP tools run WITHOUT asking.";
 export const WITHDRAWN_MESSAGE = "The request was withdrawn.";
 
 const READ_TOOLS = new Set(["read", "glob", "grep", "list", "ls"]);
@@ -76,13 +79,15 @@ export interface SubSessionOrigin {
 
 const originMeta = (o: SubSessionOrigin): JsonObject => json({ subSession: { id: o.sessionId, title: o.title } });
 
-export function permissionInteraction(req: PermissionRequest, origin?: SubSessionOrigin, mcpServers?: Iterable<string>): CoreInteractionRequest {
+export function permissionInteraction(req: PermissionRequest, origin?: SubSessionOrigin, mcpServers?: Iterable<string>, backendKind?: "v1" | "v2"): CoreInteractionRequest {
   const name = String(req.permission ?? "a tool");
   const always = (Array.isArray(req.always) ? req.always : []).filter((p): p is string => typeof p === "string");
   const message = str((req as unknown as { message?: unknown }).message);
   const lines = [
     ...(message ? [message] : []),
     ...(always.length > 0 ? [`"Always allow" saves these as project rules: ${always.join(", ")}`] : []),
+    // A 1.x server gives a sub-agent's session none of this session's rules: what it does after this is allowed runs unasked.
+    ...(backendKind === "v1" && name === "task" ? [SUBAGENT_V1_WARNING] : []),
     "Denying rejects every other pending permission request of this session too.",
   ];
   return {
