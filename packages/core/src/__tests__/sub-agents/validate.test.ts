@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import {
+  SUB_AGENT_NAME_MAX_LENGTH,
   SubAgentValidationError,
   validateSubAgents,
 } from "../../sub-agents/validate.js";
@@ -67,6 +68,31 @@ describe("validateSubAgents — fail-fast errors", () => {
     expect(err.details.index).toBe(0);
     expect(err.details.subAgentName).toBe(badName);
     expect(err.message).toContain(badName);
+  });
+
+  // a2a-mcp-skillmap accepts agent names of 1 to 32 characters; a longer
+  // name would make the bridge reject its whole config at start-up.
+  it("throws invalid_name when name is longer than 32 characters, stating both lengths", () => {
+    const longName = "a".repeat(33);
+    const agents: SubAgentConfig[] = [
+      { name: "ok", agentCardUrl: "https://a.example.com/" },
+      { name: longName, agentCardUrl: "https://b.example.com/" },
+    ];
+    const err = expectReason(() => validateSubAgents(agents, NO_RESERVED), "invalid_name");
+    expect(err.details.index).toBe(1);
+    expect(err.details.subAgentName).toBe(longName);
+    expect(err.message).toContain("33 characters");
+    expect(err.message).toContain("limit is 32");
+  });
+
+  it("accepts a name of exactly 32 characters", () => {
+    const name = "a".repeat(SUB_AGENT_NAME_MAX_LENGTH);
+    expect(SUB_AGENT_NAME_MAX_LENGTH).toBe(32);
+    const result = validateSubAgents(
+      [{ name, agentCardUrl: "https://a.example.com/" }],
+      NO_RESERVED,
+    );
+    expect(result.agents[0].name).toBe(name);
   });
 
   // Requirement 1.5: duplicate names throw and list every duplicate.

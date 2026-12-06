@@ -40,7 +40,7 @@ flowchart LR
 
 | Field | Meaning |
 |---|---|
-| `agents[].name` | Prefix of the tool names. Must be unique |
+| `agents[].name` | Prefix of the tool names. 1 to 32 letters, digits, hyphens or underscores. Must be unique |
 | `agents[].agentCardUrl` | Where the agent card is |
 | `agents[].endpointUrlOverride` | Use this URL instead, for example an internal address |
 | `agents[].auth` | `{ "mode": "none" }` (default), `{ "mode": "bearer", "token" }` or `{ "mode": "api_key", "token", "headerName"? }`. `${VAR}` is substituted in `token` |

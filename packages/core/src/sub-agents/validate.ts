@@ -106,11 +106,20 @@ export interface ValidationOutcome {
 // ─── Internal Constants ─────────────────────────────────────────────────────
 
 /**
- * Permitted shape for a sub-agent `name`: ASCII letters, digits,
+ * Permitted characters for a sub-agent `name`: ASCII letters, digits,
  * hyphens, and underscores. Matches the rule documented on
  * {@link SubAgentConfig.name}.
  */
 const NAME_PATTERN = /^[A-Za-z0-9_-]+$/;
+
+/**
+ * Longest permitted sub-agent `name`. Together with
+ * {@link NAME_PATTERN} this is exactly the agent-name rule of
+ * `a2a-mcp-skillmap` (`^[a-zA-Z0-9_-]{1,32}$`): the name is sent to the
+ * bridge as the tool-name prefix, and the bridge rejects its whole
+ * config when one name does not match.
+ */
+export const SUB_AGENT_NAME_MAX_LENGTH = 32;
 
 /**
  * Matches `${VAR_NAME}` references in `auth.token`. Variable names
@@ -131,7 +140,7 @@ const ENV_VAR_PATTERN = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
  * as much identifying context as possible:
  *
  *   1. Reserved MCP key collision (whole-map check).
- *   2. Per-entry `name` shape (so subsequent errors can name the
+ *   2. Per-entry `name` characters and length (so subsequent errors can name the
  *      offending entry by name rather than only by index).
  *   3. `name` uniqueness across all entries.
  *   4. Per-entry `agentCardUrl`, `endpointUrlOverride`, and `auth`.
@@ -188,7 +197,18 @@ export function validateSubAgents(
     if (!NAME_PATTERN.test(agent.name)) {
       throw new SubAgentValidationError(
         `Sub-agent at index ${i} has invalid name "${agent.name}" — names must match ` +
-          `/^[A-Za-z0-9_-]+$/ (letters, digits, hyphens, and underscores only).`,
+          `/^[A-Za-z0-9_-]{1,${SUB_AGENT_NAME_MAX_LENGTH}}$/ (1 to ${SUB_AGENT_NAME_MAX_LENGTH} ` +
+          `letters, digits, hyphens, and underscores only).`,
+        { reason: "invalid_name", index: i, subAgentName: agent.name },
+      );
+    }
+
+    if (agent.name.length > SUB_AGENT_NAME_MAX_LENGTH) {
+      throw new SubAgentValidationError(
+        `Sub-agent at index ${i} has invalid name "${agent.name}" — the name is ` +
+          `${agent.name.length} characters long and the limit is ${SUB_AGENT_NAME_MAX_LENGTH}. ` +
+          `The name is the prefix of every tool name of this sub-agent ("{name}__{skillId}"); ` +
+          `choose a shorter one.`,
         { reason: "invalid_name", index: i, subAgentName: agent.name },
       );
     }

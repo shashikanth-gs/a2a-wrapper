@@ -73,9 +73,10 @@ export interface SubAgentConfig {
    * Stable identifier for this sub-agent. Becomes the prefix on
    * generated MCP tool names (`{name}__{skillId}`). Required.
    *
-   * Allowed characters: ASCII letters, digits, hyphens, and underscores
-   * (must match `/^[A-Za-z0-9_-]+$/`). Must be unique across all
-   * entries in the `subAgents.agents` array.
+   * 1 to 32 characters: ASCII letters, digits, hyphens, and underscores
+   * (must match `/^[A-Za-z0-9_-]{1,32}$/`, the agent-name rule of
+   * `a2a-mcp-skillmap`). Must be unique across all entries in the
+   * `subAgents.agents` array.
    */
   name: string;
 
