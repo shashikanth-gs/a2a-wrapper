@@ -281,7 +281,8 @@ export function buildLegacyAgentCard(
     defaultOutputModes: agentCard.defaultOutputModes ?? ["text"],
     additionalInterfaces: [
       { transport: "JSONRPC", url: jsonRpcUrl },
-      { transport: "REST", url: restUrl },
+      // The v0.3 name of the REST binding (TransportProtocol.HTTP_JSON). Clients match on this string.
+      { transport: "HTTP+JSON", url: restUrl },
     ],
     supportsAuthenticatedExtendedCard: false,
   };

@@ -7,6 +7,10 @@
  * every task completes with the stub's reply text and the stub saw the LLM traffic.
  *
  *   node examples/mock-ollama/smoke.mjs
+ *   node examples/mock-ollama/smoke.mjs --also "node scripts/interop/js-client.mjs"
+ *
+ * Each --also command is run once per agent while that agent is up, with the agent's base URL added
+ * as the last argument, and must exit with 0. scripts/interop uses this to run other A2A clients.
  *
  * CI runs this on Linux, macOS and Windows (job "e2e-os" in .github/workflows/ci.yml).
  *
@@ -30,6 +34,8 @@ const CLAUDE_PORT = Number(process.env.MOCK_SMOKE_CLAUDE_PORT || 3102);
 const MODEL = process.env.MOCK_OLLAMA_MODEL || "mock-ollama";
 // One scratch directory per run, in the OS temp directory (a fixed /tmp path does not exist on Windows).
 const scratch = mkdtempSync(join(tmpdir(), "a2a-mock-ollama-"));
+
+const alsoCommands = process.argv.flatMap((arg, i, all) => (arg === "--also" && all[i + 1] ? [all[i + 1]] : []));
 
 const children = [];
 const agentChildren = [];
@@ -117,8 +123,18 @@ function writePatchedConfig(agentFile, port, mockBase) {
 /** Card, blocking task and streamed task against one agent. Returns the error, or null when all passed. */
 async function runCheck(label, port) {
   console.log(`Checking ${label} over A2A…`);
+  const baseUrl = `http://127.0.0.1:${port}`;
   try {
-    await checkAgent(`http://127.0.0.1:${port}`);
+    await checkAgent(baseUrl);
+    for (const command of alsoCommands) {
+      console.log(`Running against ${label}: ${command}`);
+      const code = await new Promise((resolve) => {
+        const child = spawn(`${command} ${baseUrl}`, { shell: true, stdio: "inherit", cwd: root });
+        child.once("error", () => resolve(1));
+        child.once("exit", (exitCode) => resolve(exitCode ?? 1));
+      });
+      if (code !== 0) throw new Error(`"${command}" exited with ${code}`);
+    }
     return null;
   } catch (err) {
     return err;
@@ -226,7 +242,8 @@ async function main() {
   else {
     console.log(
       `\nOK — ${process.platform}/${process.arch}, Node ${process.version}: a2a-copilot and a2a-claude each served the agent card, ` +
-        "completed a blocking task and completed a streamed task against mock-ollama",
+        "completed a blocking task and completed a streamed task against mock-ollama" +
+        (alsoCommands.length ? `, and passed: ${alsoCommands.join("; ")}` : ""),
     );
   }
 

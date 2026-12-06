@@ -197,7 +197,7 @@ describe("Property 16: Dynamic agent card URL rewriting", () => {
             (i: any) => i.transport === "JSONRPC",
           );
           const restEntry = body.additionalInterfaces.find(
-            (i: any) => i.transport === "REST",
+            (i: any) => i.transport === "HTTP+JSON",
           );
           expect(jsonrpcEntry.url).toBe(expectedJsonRpc);
           expect(restEntry.url).toBe(expectedRest);
