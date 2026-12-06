@@ -204,9 +204,12 @@ Each agent is a plain Node.js HTTP server with three endpoints:
 | `/health` | GET | Health check — used by the startup probe |
 | `/a2a/jsonrpc` | POST | A2A JSON-RPC — handles `message/send` calls from the bridge |
 
-The bridge sends each tool call as a data part,
+The agent cards declare `application/json` among their `defaultInputModes`. For
+such an agent the bridge sends each tool call as a data part,
 `{ "kind": "data", "data": { "skillId": "review", "args": { "message": "..." } } }`,
-and the agents pick the skill from `skillId`.
+and the agents pick the skill from `skillId`. An agent that declares only text
+input receives the `message` argument as a plain text part instead, as any
+other A2A caller would send it.
 
 The responses are deterministic stubs (no LLM). In a real deployment you'd
 replace the `handleSkill()` function with an actual LLM call.

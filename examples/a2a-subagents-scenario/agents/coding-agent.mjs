@@ -41,7 +41,10 @@ const AGENT_CARD = {
   version: "1.0.0",
   url: `${BASE_URL}/a2a/jsonrpc`,
   preferredTransport: "JSONRPC",
-  defaultInputModes: ["text"],
+  // A structured input mode makes the bridge send { skillId, args } as a data
+  // part. An agent that only declares text input gets the message as a plain
+  // text part, without the skill id.
+  defaultInputModes: ["application/json", "text/plain"],
   defaultOutputModes: ["text"],
   capabilities: { streaming: false, pushNotifications: false },
   skills: [
