@@ -11,6 +11,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 env:
   TURBO_TELEMETRY_DISABLED: 1
 
@@ -40,6 +43,9 @@ jobs:
 
       - name: Check examples, samples and documentation snippets
         run: npm run check:examples
+
+      - name: Check documentation wording and the generated README block
+        run: npm run check:claims
 
   antigravity-python-smoke:
     name: Antigravity Python Setup Smoke

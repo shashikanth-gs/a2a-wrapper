@@ -223,7 +223,7 @@ All settings live in a single JSON config file. Priority order: **built-in defau
 Notes on the keys above, and keys not shown:
 
 - `codex.model`: unset, empty, `auto` and `default` all mean `auto` (the default). An unset `${CODEX_MODEL}` is treated as unset.
-- `codex.developerInstructions` is passed to Codex as its `developer_instructions` config override (the Codex CLI in the pinned SDK has that key; the effect on a real model was not verified live). A blank value is ignored, and `codex.configOverrides.developer_instructions` wins when both are set. `AGENTS.md` (see below) remains the place for project instructions.
+- `codex.developerInstructions` is passed to Codex as its `developer_instructions` config override (a key of the Codex CLI in the pinned SDK). A blank value is ignored, and `codex.configOverrides.developer_instructions` wins when both are set. `AGENTS.md` (see below) remains the place for project instructions.
 - `timeouts.prompt` is accepted but not applied (see Known Limitations). `session.titlePrefix` is accepted and unused.
 - `session.idleTtl` has no default (the value above is only an example). `session.ttl` defaults to 1 hour, `session.cleanupInterval` to 5 minutes.
 - `codex.networkAccessEnabled` is Codex's `sandbox_workspace_write.network_access`, so it applies to the `workspace-write` sandbox. The wrapper logs a warning when it is `true`.

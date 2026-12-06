@@ -15,8 +15,10 @@ You need Node 20 or later (Node 20.19+ or 22.12+ for a2a-copilot, the Copilot SD
 
 Pick one. No config file is needed for a first run: every wrapper has built-in defaults.
 
-> [!WARNING]
-> There is no authentication on the endpoint, and without `--hostname` a wrapper listens on all interfaces. The agents below can read and change files in the directory you give them, and most can run commands. Keep `--hostname 127.0.0.1` and use a scratch directory until you have read the [Security Guide](../guides/security.md).
+The commands below pass `--hostname 127.0.0.1`, so the agent is reachable only from your own machine. To put an agent on a network, follow the [production checklist](../guides/security.md#production-checklist) in the Security Guide.
+
+> [!TIP]
+> Run it from a scratch directory: the agent can change files and run commands there (a2a-copilot approves every request by default).
 
 ### GitHub Copilot
 
@@ -203,4 +205,4 @@ Checked on Windows 11 with Node, against `a2a-copilot` 1.8.2 from npm and agains
 - On the build of `main`: the same over v1.0 JSON-RPC, REST and `message/stream`, a second message on the same `contextId` (it reused the backend session), and the PowerShell request.
 - All three commands under [No account at all](#no-account-at-all).
 
-Not run for this page: any real model backend (Copilot's own service, Claude, OpenCode, Codex, Gemini) and anything on macOS or Linux. The start commands for Claude, OpenCode, Codex and Antigravity were checked against each CLI's source, not executed against the real service.
+The same flow (agent card, `message/send`, `message/stream`) runs in CI on Linux, macOS and Windows for `a2a-copilot` and `a2a-claude`. What has been run against each provider's real service is listed in [Compatibility](../reference/compatibility.md).

@@ -110,11 +110,14 @@ See each package README for the exact options.
 
 In a planner → implementer → tester chain, each agent is another entry point. Give every agent its own workspace or branch, bind them all to loopback or a private network, and remember that an injected instruction in one agent's output becomes input to the next.
 
-## Checklist before you expose an agent
+## Production checklist
+
+Before an agent is reachable from another machine:
 
 - [ ] Bound to `127.0.0.1` or behind an authenticating proxy
 - [ ] Runs in a container or disposable workspace
 - [ ] Narrowest permission / sandbox mode that works; `interactions.mode: "allow-all"` only in a container or VM you can throw away
 - [ ] For a2a-copilot: not left on the default bind address and `auto` mode with a reachable port
 - [ ] No secrets in the workspace or config files
+- [ ] `POST /context/build` (experimental, for internal testing) is not reachable from outside: blocked at the gateway
 - [ ] Model-provider key has a spending limit

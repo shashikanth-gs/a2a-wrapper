@@ -1,0 +1,2 @@
+# The official A2A Python SDK, for scripts/interop/py_client.py. CI installs exactly this version.
+a2a-sdk==1.4.0

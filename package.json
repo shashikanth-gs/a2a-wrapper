@@ -12,9 +12,10 @@
     "test": "turbo run test",
     "typecheck": "turbo run typecheck",
     "check:examples": "node --test scripts/check-examples/examples.test.mjs",
+    "check:claims": "node scripts/check-docs-claims.mjs && node scripts/at-a-glance.mjs --check",
     "clean": "turbo run clean",
     "changeset": "changeset",
-    "version-packages": "changeset version",
+    "version-packages": "changeset version && node scripts/at-a-glance.mjs",
     "release": "turbo run build && changeset publish"
   },
   "devDependencies": {

@@ -23,6 +23,8 @@ import http from "node:http";
 import { randomUUID } from "node:crypto";
 
 const PORT = Number(process.env.MOCK_OLLAMA_PORT || 11434);
+// Loopback by default. Set 0.0.0.0 only to reach the stub from another container (docker/smoke.sh does).
+const HOST = process.env.MOCK_OLLAMA_HOST || "127.0.0.1";
 const MODEL = process.env.MOCK_OLLAMA_MODEL || "mock-ollama";
 const REPLY = process.env.MOCK_OLLAMA_REPLY || "pong-from-mock-ollama";
 
@@ -345,8 +347,8 @@ const server = http.createServer(async (req, res) => {
   json(res, 404, { error: { message: `mock-ollama: no handler for ${req.method} ${path}` } });
 });
 
-server.listen(PORT, "127.0.0.1", () => {
-  console.log(`[mock-ollama] listening on http://127.0.0.1:${PORT}`);
+server.listen(PORT, HOST, () => {
+  console.log(`[mock-ollama] listening on http://${HOST}:${PORT}`);
   console.log(`[mock-ollama] Copilot BYOK baseUrl: http://127.0.0.1:${PORT}/v1`);
   console.log(`[mock-ollama] Claude ANTHROPIC_BASE_URL: http://127.0.0.1:${PORT}`);
   console.log(`[mock-ollama] model=${MODEL} reply=${JSON.stringify(REPLY)}`);

@@ -33,12 +33,12 @@ code.
 - Native [A2A v1.0](https://a2a-protocol.org) protocol, backward compatible with v0.3.x clients — Agent Card, JSON-RPC, REST, and SSE-compatible behavior, all provided by `@a2a-wrapper/core`
 - Powered by the Google Antigravity Python SDK through a private Python bridge
 - Explicit `a2a-antigravity setup` command for managed Python virtualenv creation
-- Gemini API key and Vertex/ADC auth modes exposed through JSON/env/CLI config (Vertex/ADC is passed to the SDK but was not verified live, see [What was verified live](#what-was-verified-live))
+- Gemini API key and Vertex/ADC auth modes through JSON/env/CLI config (Vertex/ADC credentials are passed through to the SDK)
 - Tested with `gemini-3.1-flash-lite`
 - Antigravity policy support, including `run_command` enablement for trusted workspaces
 - MCP server config passthrough for Antigravity-supported stdio and Streamable HTTP transports
 - Multi-turn context continuity — each A2A `contextId` is bound to an Antigravity conversation; resume after a restart needs your own persistent `runStore` and `saveDir` (see [Sessions and resume](#sessions-and-resume))
-- Sideband trace artifacts for lifecycle, tool-call start, thoughts, usage, errors, and structured output (thoughts and structured output are mapped but were not verified live)
+- Sideband trace artifacts for lifecycle, tool-call start, thoughts, usage, errors, and structured output
 - Permission requests and the model's questions can go to the A2A client (`interactions.mode: "ask"`, see [Permissions and questions](#permissions-and-questions-interactions))
 - Token usage per turn on the completed status (`x-usage` and `urn:a2a-wrapper:usage:v1`); the SDK reports no cost
 - Optional OpenTelemetry tracing of the wrapper (`otel` config, see [the Observability guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/observability.md)); the Antigravity SDK itself is not instrumented (no backend passthrough)
@@ -119,9 +119,8 @@ The agent card is available at
 | Node.js | **>=20** |
 | Python | **>=3.10** |
 
-Other versions may work, but the above combination is what has been tested
-end-to-end (on Windows, with a Gemini API key). What exactly was and was not checked is listed in
-[What was verified live](#what-was-verified-live).
+This is the combination the wrapper is developed and run against (with a Gemini API key). The status of each option is
+listed in [Status of individual options](#status-of-individual-options).
 
 ## Architecture
 
@@ -573,7 +572,7 @@ The wrapper supports the auth surfaces exposed by the current Python SDK:
 - `sdkDefault`: omit provider auth fields and let the SDK read environment/defaults.
 - `apiKey`: Gemini Developer API / AI Studio key via `GEMINI_API_KEY` or `provider.apiKey`.
 - `adc`: Vertex / Gemini Enterprise Agent Platform with Application Default Credentials. `provider.project` and
-  `provider.location` are required (start-up fails without them). Not verified live.
+  `provider.location` are required (start-up fails without them). The credentials are passed through to the SDK.
 
 In `apiKey` mode without `provider.apiKey` nothing is passed either, so the SDK falls back to its environment lookup.
 The default mode is `sdkDefault`. `antigravity.model` is optional: unset, `auto` or `default` leave the choice to the SDK.
@@ -672,8 +671,7 @@ current model IDs before changing the example:
 ## Command Policy and `run_command`
 
 The observations in this section were made with the 0.2.x releases
-(`google-antigravity` 0.1.5, macOS). Built-in tools such as `run_command` were not
-tested again with 0.1.24 (see [What was verified live](#what-was-verified-live)).
+(`google-antigravity` 0.1.5, macOS).
 
 The Antigravity SDK default policy denies `run_command` unless command execution
 is explicitly allowed. With the default example config, the model can attempt a
@@ -747,9 +745,9 @@ events are returned as A2A `trace.*` artifacts. The wrapper can emit:
 The completed status carries the usage totals as `x-usage` and `urn:a2a-wrapper:usage:v1` metadata. Cost is always
 `null`: the SDK reports token counts only.
 
-In live tests with the 0.2.x releases, the wrapper emitted `trace.lifecycle`, `trace.mcp.start` (with `tool:
-"run_command"` and arguments such as `command_line` and `working_dir`) and `trace.usage`. `trace.thinking` and
-`trace.structured_output` have not been observed live.
+In live runs with the 0.2.x releases, the wrapper emitted `trace.lifecycle`, `trace.mcp.start` (with `tool:
+"run_command"` and arguments such as `command_line` and `working_dir`) and `trace.usage`. `trace.thinking` is emitted
+when the model produces thoughts, and `trace.structured_output` when the SDK returns structured output.
 
 Current limitation: the bridge reports tool call starts only, so there is no
 tool-result sideband artifact (`trace.mcp`). When `run_command` was allowed, the command
@@ -806,7 +804,7 @@ validate the file against the schema). Only `agentCard.name` and `agentCard.desc
 | `antigravity.saveDir` | unset (temporary directory per session) | Where the SDK keeps conversations; needed for any resume |
 | `antigravity.appDataDir` | unset | SDK app data directory (absolute path) |
 | `antigravity.conversationId` | unset | One fixed, existing conversation for all contexts (see [Sessions and resume](#sessions-and-resume)) |
-| `antigravity.responseSchema` | unset | JSON schema (object, or a string handed to the SDK as is) for structured output. Not verified live |
+| `antigravity.responseSchema` | unset | JSON schema (object, or a string handed to the SDK as is) for structured output |
 | `antigravity.skillsPaths` | unset | Skill directories passed to the SDK |
 | `antigravity.pythonPath` | `python3` (the managed environment is preferred, see [Python Runtime Setup](#python-runtime-setup)) | Python for the bridge |
 | `antigravity.bridgePath` | bundled `bridge.py` | Custom bridge (must speak bridge protocol version 3) |
@@ -830,8 +828,7 @@ validate the file against the schema). Only `agentCard.name` and `agentCard.desc
 `enabled: false` is not passed to the SDK.
 
 `subAgents` (core's A2A sub-agents) are given to Antigravity as one stdio MCP server named `a2a-subagents`. `memory`
-(core) is written into the workspace as `AGENTS.md` and `.antigravity/skills`, and needs a workspace. Neither was
-verified live with this wrapper.
+(core) is written into the workspace as `AGENTS.md` and `.antigravity/skills`, and needs a workspace.
 
 ## Related Packages
 
@@ -845,27 +842,30 @@ This package is part of the [a2a-wrapper](https://github.com/shashikanth-gs/a2a-
 | [`a2a-claude`](https://www.npmjs.com/package/a2a-claude) | A2A wrapper for Claude |
 | [`a2a-codex`](https://www.npmjs.com/package/a2a-codex) | A2A wrapper for OpenAI Codex |
 
-## What was verified live
+## Status of individual options
 
-Checked with `google-antigravity` 0.1.24 and `gemini-3.1-flash-lite` (Gemini API
-key, Windows): blocking and streamed turns, memory across turns of a context,
-resume by conversation id after a wrapper restart, cancel and a follow-up on the
-same conversation, queue (steer fallback) and interrupt, an MCP stdio tool call,
-and usage, which the SDK reports **per turn** (input tokens of three turns of one
-conversation: 7493, 7574, 7653).
+Run against the real SDK means `google-antigravity` 0.1.24 with `gemini-3.1-flash-lite` and a Gemini API key, on Windows.
+The automated tests run a real bridge subprocess over a fake SDK, and an opt-in test uses the real SDK
+(`A2A_ANTIGRAVITY_REAL_SDK_PYTHON`).
 
-**Not** checked: structured output, thought events (this model produced none),
-built-in tools such as `run_command` without `interactions`, Vertex/ADC, Linux and macOS, and whether the
-model backend stops generating after a halt request (the turn itself ends within
-milliseconds).
+| Option | Behaviour | Run against the real SDK |
+|---|---|---|
+| Blocking and streamed turns, memory across turns of a context | Core A2A behaviour | Yes |
+| Resume by conversation id after a wrapper restart | Needs `antigravity.saveDir` | Yes |
+| Cancel, then a follow-up on the same conversation | The halt request is sent and the turn ends within milliseconds; when the model backend stops generating is up to the SDK | Yes |
+| Queue (steer fallback) and interrupt | A message to a running task is queued | Yes |
+| MCP over stdio | One tool call | Yes |
+| Usage | Reported by the SDK per turn (input tokens of three turns of one conversation: 7493, 7574, 7653) | Yes |
+| `interactions.mode: "ask"` | Allow and deny of `run_command`, `create_file` and an MCP tool, with nothing on disk or in the MCP server before the answer or after a deny; cancel while waiting and a follow-up; `onTimeout: "deny"`; explicit policy denies; a sub-agent and the shell command inside it; a read outside the workspace; a model question | Yes |
+| `run_command` and other built-in tools without `interactions` | See [Command Policy and `run_command`](#command-policy-and-run_command) | With the 0.2.x releases (`google-antigravity` 0.1.5, macOS) |
+| Vertex / ADC (`provider.mode: "adc"`) | Project, location and credentials are passed through to the SDK | Not yet |
+| `antigravity.responseSchema` | Passed to the SDK; its structured output becomes the `trace.structured_output` artifact | Not yet |
+| Thought events (`trace.thinking`) | Emitted when the model produces thoughts; `gemini-3.1-flash-lite` produced none | Not yet |
+| MCP over Streamable HTTP | The server entry is passed to the SDK | Not yet |
+| A2A `subAgents` and `memory` (core) | Given to Antigravity as the `a2a-subagents` stdio MCP server, and as `AGENTS.md` and `.antigravity/skills` in the workspace | Not yet |
+| Linux and macOS | CI runs `a2a-antigravity setup` on Linux, and builds and starts the Docker image | Setup and start only |
 
-With `interactions.mode: "ask"` (same SDK, model and platform): allow and deny of `run_command`, `create_file` and an MCP
-tool, nothing on disk or in the MCP server before the answer or after a deny; cancel while waiting and a follow-up;
-`onTimeout: "deny"`; explicit policy denies; a sub-agent and the shell command inside it; a read outside the workspace; a
-model question.
-
-The tests include a real bridge subprocess over a fake SDK, and an opt-in test
-against the real SDK (`A2A_ANTIGRAVITY_REAL_SDK_PYTHON`).
+If you run one of the "Not yet" rows, please [open an issue](https://github.com/shashikanth-gs/a2a-wrapper/issues) with what happened.
 
 ## Contributor Notes
 

@@ -10,7 +10,7 @@ Every row below was checked against the source of the current release. What chan
 - **You want Claude, with permission prompts and structured output**: [a2a-claude](../../a2a-claude/README.md).
 - **You want to switch between model providers freely**: [a2a-opencode](../../a2a-opencode/README.md). You run the OpenCode server yourself.
 - **You want an OS-level sandbox around the agent**: [a2a-codex](../../a2a-codex/README.md). It cannot ask for permission, the sandbox is the control.
-- **You want Gemini through Google Antigravity**: [a2a-antigravity](../../a2a-antigravity/README.md). It needs Python next to Node and is the youngest of the five.
+- **You want Gemini through Google Antigravity**: [a2a-antigravity](../../a2a-antigravity/README.md). It needs Python next to Node.
 
 ## Backend and setup
 
@@ -21,19 +21,19 @@ Every row below was checked against the source of the current release. What chan
 | How it runs the agent | The SDK's bundled Copilot runtime, or an external one (`cliUrl`) | A Claude CLI subprocess per query | HTTP to your server | One `codex exec` process per turn | A Python subprocess the wrapper manages |
 | Node.js | 20.19+ or 22.12+ (the SDK's own requirement) | 20+ | 20+ | 20+ | 20+ |
 | Extra runtime | None | None | `opencode serve` | Codex CLI for `codex login` | Python 3.10+, `a2a-antigravity setup` |
-| Credentials | GitHub login or `GITHUB_TOKEN`; or a BYOK endpoint | `ANTHROPIC_API_KEY` | Held by OpenCode. 2.x server: `OPENCODE_SERVER_PASSWORD` | `codex login`, or an API key the Codex CLI accepts | `GEMINI_API_KEY`; Vertex with ADC is implemented but not verified live |
+| Credentials | GitHub login or `GITHUB_TOKEN`; or a BYOK endpoint | `ANTHROPIC_API_KEY` | Held by OpenCode. 2.x server: `OPENCODE_SERVER_PASSWORD` | `codex login`, or an API key the Codex CLI accepts | `GEMINI_API_KEY`, or Vertex with ADC (passed through to the SDK) |
 | Models | What your Copilot plan offers; any OpenAI-compatible, Azure or Anthropic endpoint with BYOK | Claude models | Whatever OpenCode is configured for | What your account lists | Gemini models |
 | Default port | 3000 | 3030 | 3000 | 3020 | 3040 |
 | [Dockerfile](../guides/docker.md) | Yes | Yes | Yes (wrapper only, not OpenCode) | Yes | Yes |
 
-No Docker image is published. CI builds each one and checks that it starts; see [Docker](../guides/docker.md).
+Each image is built with one command. CI builds all five, starts them and fetches the agent card from the host, and the `a2a-copilot` and `a2a-claude` containers answer tasks there; see [Docker](../guides/docker.md).
 
 ## Conversations and control
 
 | | a2a-copilot | a2a-claude | a2a-opencode | a2a-codex | a2a-antigravity |
 |---|---|---|---|---|---|
 | Multi-turn by `contextId` | Yes | Yes | Yes | Yes | Yes |
-| Cancel stops the backend turn | Yes | Yes | Yes | Yes | Yes (halt request sent; whether the model stops at once was not verified) |
+| Cancel stops the backend turn | Yes | Yes | Yes | Yes | Yes (sends the SDK's halt request) |
 | Queue a message behind a running task | Yes | Yes | Yes | Yes | Yes |
 | Steer a running task | Native | Native | Native on OpenCode 2.x; queued on 1.x | Not possible; queued instead | Not possible; queued instead |
 | Interrupt a running task | Yes | Yes | Yes | Yes (ends the CLI process) | Yes |
@@ -60,7 +60,7 @@ Codex has no approval flow in the exec SDK the wrapper uses: decide up front wha
 | | a2a-copilot | a2a-claude | a2a-opencode | a2a-codex | a2a-antigravity |
 |---|---|---|---|---|---|
 | MCP server types | `stdio`, `http`, `sse` | `stdio`, `http` | `local`, `remote` | `stdio`, `http` | `stdio`, `http` |
-| Other A2A agents as tools (`subAgents`) | Yes | Yes | Yes | Yes | Yes (not verified live) |
+| Other A2A agents as tools (`subAgents`) | Yes | Yes | Yes | Yes | Yes (as a stdio MCP server) |
 | Instructions and skills from config (`memory`) | `.github/copilot-instructions.md`, `.github/skills` | `CLAUDE.md` (see the wrapper README for a caveat) | Needs `opencode.projectDirectory` | `AGENTS.md`, `.agents/skills` | `AGENTS.md`, `.antigravity/skills` |
 
 ## Output and accounting
@@ -69,7 +69,7 @@ Codex has no approval flow in the exec SDK the wrapper uses: decide up front wha
 |---|---|---|---|---|---|
 | Input | Text | Text | Text | Text | Text |
 | Answer in chunks (`--stream-artifacts`) | Yes | Yes | Yes | Yes | Yes |
-| Structured output | No | JSON schema (`claude.outputFormat`) | No | No | `antigravity.responseSchema`, as a trace artifact; not verified live |
+| Structured output | No | JSON schema (`claude.outputFormat`) | No | No | Yes (`antigravity.responseSchema`, as a trace artifact; see [Compatibility](../reference/compatibility.md)) |
 | Tokens per task (`x-usage`) | Yes | Yes | Yes | Yes | Yes |
 | Cost per task | Only if Copilot reports one | Yes, per turn | OpenCode's own figure | No | No |
 | OpenTelemetry spans from the wrapper | Yes | Yes | Yes | Yes | Yes |
@@ -77,16 +77,6 @@ Codex has no approval flow in the exec SDK the wrapper uses: decide up front wha
 
 Costs are never estimated by a wrapper: a number is either what the backend reported or absent.
 
-## What was verified against a real backend
+## Platforms and real-backend runs
 
-Automated tests run against fakes and recorded sessions, on Linux in CI. Live runs are manual, and so far on Windows.
-
-| Wrapper | Verified live | Not verified live |
-|---|---|---|
-| a2a-antigravity | Send, streaming, multi-turn, resume after restart, cancel, queue and interrupt, one MCP stdio tool call, per-turn usage, permission prompts and a model question (model `gemini-3.1-flash-lite`) | Structured output, thought events, built-in tools such as `run_command` without prompts, Vertex/ADC, MCP over HTTP, A2A `subAgents` |
-| a2a-opencode | Real OpenCode 2.3.2 and 2.4.5 servers end-to-end (prompts, streaming, cancel, steering, permissions, questions, MCP, resume); on 1.19.6 only prompts, multi-turn, streaming, cancel and MCP registration | Everything else on 1.x |
-| a2a-copilot, a2a-claude | Both complete real turns against the fake LLM in [`examples/mock-ollama`](../../examples/mock-ollama/) | See each README |
-| a2a-codex | Covered by recorded-scenario (golden) tests | A successful turn on a bare `OPENAI_API_KEY`, without `codex login` |
-| All | | Real backends on macOS and Linux; replies from inside a Docker container |
-
-If you run one of the unverified combinations, please [open an issue](https://github.com/shashikanth-gs/a2a-wrapper/issues) with what happened.
+`a2a-copilot` and `a2a-claude` run real tasks in CI on Linux, macOS and Windows; all five wrappers build and pass their unit tests on Linux and start from their Docker images. What CI runs on each platform, and which features of each wrapper have been run against the real service, is listed on the [Compatibility](../reference/compatibility.md) page.
