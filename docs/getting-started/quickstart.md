@@ -15,7 +15,10 @@ You need Node 20 or later (Node 20.19+ or 22.12+ for a2a-copilot, the Copilot SD
 
 Pick one. No config file is needed for a first run: every wrapper has built-in defaults.
 
-The commands below pass `--hostname 127.0.0.1`, so the agent is reachable only from your own machine, and it works in the directory you give it. To put an agent on a network, follow the [production checklist](../guides/security.md#production-checklist) in the Security Guide.
+The commands below pass `--hostname 127.0.0.1`, so the agent is reachable only from your own machine. To put an agent on a network, follow the [production checklist](../guides/security.md#production-checklist) in the Security Guide.
+
+> [!TIP]
+> Run it from a scratch directory: the agent can change files and run commands there (a2a-copilot approves every request by default).
 
 ### GitHub Copilot
 

@@ -12,7 +12,7 @@
  * Each --also command is run once per agent while that agent is up, with the agent's base URL added
  * as the last argument, and must exit with 0. scripts/interop uses this to run other A2A clients.
  *
- * CI runs this on Linux, macOS and Windows (job "e2e-os" in .github/workflows/ci.yml).
+ * CI runs this on Linux, macOS and Windows (job "e2e-os" in .github/workflows/compat.yml).
  *
  * Reuse this pattern for any feature you want to exercise with real CLIs
  * without cloud credentials.

@@ -69,7 +69,7 @@ Codex has no approval flow in the exec SDK the wrapper uses: decide up front wha
 |---|---|---|---|---|---|
 | Input | Text | Text | Text | Text | Text |
 | Answer in chunks (`--stream-artifacts`) | Yes | Yes | Yes | Yes | Yes |
-| Structured output | No | JSON schema (`claude.outputFormat`) | No | No | `antigravity.responseSchema`, as a trace artifact (set via config) |
+| Structured output | No | JSON schema (`claude.outputFormat`) | No | No | Yes (`antigravity.responseSchema`, as a trace artifact; see [Compatibility](../reference/compatibility.md)) |
 | Tokens per task (`x-usage`) | Yes | Yes | Yes | Yes | Yes |
 | Cost per task | Only if Copilot reports one | Yes, per turn | OpenCode's own figure | No | No |
 | OpenTelemetry spans from the wrapper | Yes | Yes | Yes | Yes | Yes |
@@ -79,4 +79,4 @@ Costs are never estimated by a wrapper: a number is either what the backend repo
 
 ## Platforms and real-backend runs
 
-All five wrappers run on Linux, macOS and Windows with Node.js 20 or 22, and in Docker. What CI runs on each platform, and which features of each wrapper have been run against the real service, is listed on the [Compatibility](../reference/compatibility.md) page.
+`a2a-copilot` and `a2a-claude` run real tasks in CI on Linux, macOS and Windows; all five wrappers build and pass their unit tests on Linux and start from their Docker images. What CI runs on each platform, and which features of each wrapper have been run against the real service, is listed on the [Compatibility](../reference/compatibility.md) page.

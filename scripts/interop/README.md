@@ -19,4 +19,4 @@ pip install -r scripts/interop/requirements.txt
 node examples/mock-ollama/smoke.mjs --also "node scripts/interop/js-client.mjs" --also "python scripts/interop/py_client.py"
 ```
 
-CI runs this in the `interop` job of [`ci.yml`](../../.github/workflows/ci.yml).
+CI runs this in the `interop` job of [`compat.yml`](../../.github/workflows/compat.yml).

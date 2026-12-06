@@ -6,7 +6,8 @@
 
 One command or one JSON file per agent. A standard [A2A](https://a2a-protocol.org) endpoint comes out.
 
-[![CI: Linux, macOS, Windows](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml)
+[![CI](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/ci.yml)
+[![Linux, macOS, Windows](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/compat.yml/badge.svg?branch=main)](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/compat.yml)
 [![Docker images](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/docker.yml/badge.svg?branch=main)](https://github.com/shashikanth-gs/a2a-wrapper/actions/workflows/docker.yml)
 [![Total Downloads](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/shashikanth-gs/a2a-wrapper/badges/.github/badges/downloads.json)](https://github.com/shashikanth-gs/a2a-wrapper/blob/badges/.github/badges/downloads-detail.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -27,9 +28,9 @@ One command or one JSON file per agent. A standard [A2A](https://a2a-protocol.or
 
 - **What it is.** Five small servers, one per coding agent, that expose the agent over the open [A2A](https://a2a-protocol.org) (Agent2Agent) protocol. One command or one JSON file per agent.
 - **Protocol.** A2A v1.0 and v0.3 on the same port, over JSON-RPC and REST, with streaming over SSE.
-- **Interoperable.** CI runs the official A2A SDK clients for JavaScript (`@a2a-js/sdk`) and Python (`a2a-sdk`) against the wrappers: JSON-RPC and REST, A2A v1.0 and v0.3, with and without streaming.
-- **Runs on** Linux, macOS and Windows with Node.js 20 or 22, and in Docker. CI sends real tasks to a wrapper on all three operating systems and inside the containers.
-- **Stable releases** on npm, listed below. Every merge to `main` is also published under the `canary` tag.
+- **Interoperable.** CI runs the official A2A SDK clients for JavaScript (`@a2a-js/sdk`) and Python (`a2a-sdk`) against `a2a-copilot` and `a2a-claude`: JSON-RPC and REST, A2A v1.0 and v0.3, with and without streaming. The A2A layer is the shared `@a2a-wrapper/core`, the same code in all five wrappers.
+- **Proven in CI.** `a2a-copilot` and `a2a-claude` run real tasks on Linux, macOS and Windows, on Node.js 20, 22 and 24, and inside their Docker containers. All five wrappers build and pass their unit tests on Linux, and start from their Docker images.
+- **Releases.** Stable releases on npm, listed below. Merges to `main` with pending changes are published under the `canary` tag.
 - **Approvals.** `interactions.mode`: `auto` (the backend's own policy decides), `ask` (permission requests and questions go to the A2A client) or `allow-all` (for containers and VMs).
 - **Observability.** OpenTelemetry traces, and token usage on every finished task.
 - **Built on** [`@a2a-wrapper/core`](packages/core/) 3.1.0 and the official `@a2a-js/sdk`. TypeScript, Node.js >=20.0.0, MIT license.
@@ -141,7 +142,7 @@ All five do the same on the outside: streaming, multi-turn conversations by `con
 | Can ask the client for permission | Yes | Yes | Yes | **No** | Yes |
 | If nobody is asked | Approves all | `permissionMode` decides | Allows all | Sandbox decides | Policy rules decide |
 | Cost per task | If reported | Yes | If reported | No | No |
-| JSON-schema output | No | Yes | No | No | Set via config |
+| JSON-schema output | No | Yes | No | No | Yes (`responseSchema`) |
 | [Docker image](docs/guides/docker.md) (one build command) | Yes | Yes | Yes | Yes | Yes |
 | Latest on npm | [![npm](https://img.shields.io/npm/v/a2a-copilot.svg?label=)](https://www.npmjs.com/package/a2a-copilot) | [![npm](https://img.shields.io/npm/v/a2a-claude.svg?label=)](https://www.npmjs.com/package/a2a-claude) | [![npm](https://img.shields.io/npm/v/a2a-opencode.svg?label=)](https://www.npmjs.com/package/a2a-opencode) | [![npm](https://img.shields.io/npm/v/a2a-codex.svg?label=)](https://www.npmjs.com/package/a2a-codex) | [![npm](https://img.shields.io/npm/v/a2a-antigravity.svg?label=)](https://www.npmjs.com/package/a2a-antigravity) |
 
@@ -202,11 +203,11 @@ Everything is indexed in [docs/](docs/README.md).
 
 ## Works on
 
-**Linux, macOS and Windows, on Node.js 20 and 22, and in Docker.** CI checks this on every code change:
+**`a2a-copilot` and `a2a-claude` run real tasks in CI on Linux, macOS and Windows, on Node.js 20, 22 and 24. All five wrappers build and pass their unit tests on Linux, and start from their Docker images.** On every code change:
 
-- **All three operating systems.** CI starts `a2a-copilot` and `a2a-claude` on Linux, macOS and Windows, on Node 20 and on Node 22, and sends each one real tasks over A2A: it fetches the agent card, sends a blocking task and a streamed task, and requires both to complete with the expected answer.
+- **All three operating systems.** CI starts `a2a-copilot` and `a2a-claude` on Linux, macOS and Windows, on Node 20, 22 and 24, and sends each one real tasks over A2A: it fetches the agent card, sends a blocking task and a streamed task, and requires both to complete with the expected answer.
 - **Docker.** Every wrapper ships a Dockerfile. CI builds all five images, starts each one and fetches its agent card and health endpoint from the host. The `a2a-copilot` and `a2a-claude` containers also answer a blocking task and a streamed task.
-- **The official A2A clients.** CI runs the official A2A SDK clients for JavaScript (`@a2a-js/sdk`) and Python (`a2a-sdk`) against `a2a-copilot` and `a2a-claude`, over JSON-RPC and REST, on A2A v1.0 and v0.3, with and without streaming ([`scripts/interop`](scripts/interop/)). Any orchestrator or framework that uses those clients talks to a wrapper the same way.
+- **The official A2A clients.** CI runs the official A2A SDK clients for JavaScript (`@a2a-js/sdk`) and Python (`a2a-sdk`) against `a2a-copilot` and `a2a-claude`, over JSON-RPC and REST, on A2A v1.0 and v0.3, with and without streaming ([`scripts/interop`](scripts/interop/)). The A2A layer is the shared `@a2a-wrapper/core`, the same code in all five wrappers. A framework whose A2A client is built on these SDKs uses the same client code.
 - **Every package.** Unit tests and recorded-session (golden) tests for core and all five wrappers run on Linux with Node 20 and 22, and the examples, config samples and code snippets in the docs are validated against the built packages.
 
 The operating-system and container runs use the real wrapper, the real backend SDK and its bundled CLI, with a scripted stand-in for the model ([`examples/mock-ollama`](examples/mock-ollama/)), so they need no account and you can run the same check yourself: `node examples/mock-ollama/smoke.mjs`.

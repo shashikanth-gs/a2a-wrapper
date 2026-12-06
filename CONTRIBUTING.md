@@ -4,11 +4,11 @@ Thanks for your interest in contributing! This is a monorepo containing multiple
 
 ## Prerequisites
 
-- [Node.js](https://nodejs.org/) >= 20.0.0 (CI tests Node.js 20 and 22)
+- [Node.js](https://nodejs.org/) >= 20.0.0 (CI runs the unit tests on Node.js 20 and 22, and real tasks on 20, 22 and 24)
 - npm (comes with Node.js)
 - Python 3 only if you work on `a2a-antigravity` (CI uses 3.12)
 
-CI runs the unit and golden tests on Linux (`ubuntu-latest`). The `e2e-os` job then starts `a2a-copilot` and `a2a-claude` on Linux, macOS and Windows and sends them real tasks (`node examples/mock-ollama/smoke.mjs`, no account needed). If your change is platform-sensitive (paths, process spawning, shell scripts), run that script and the test suite locally too.
+The `CI` workflow runs the unit and golden tests on Linux (`ubuntu-latest`). The `Compatibility` workflow (`compat.yml`) starts `a2a-copilot` and `a2a-claude` on Linux, macOS and Windows and sends them real tasks (`node examples/mock-ollama/smoke.mjs`, no account needed), and runs the official A2A SDK clients against them (`scripts/interop`). Both workflows are required on a pull request. `Compatibility` is a workflow of its own so that a slow hosted runner cannot hold up a release: the publish step waits for `CI` only. If your change is platform-sensitive (paths, process spawning, shell scripts), run that script and the test suite locally too.
 
 ## Repository Structure
 
@@ -117,10 +117,10 @@ npm test
 The README, the docs and the package READMEs are read by people deciding whether to use the project, and by AI assistants that summarise it for them. Write what a wrapper does and what CI proves.
 
 - **State facts about behaviour.** "Vertex/ADC credentials are passed through to the SDK", "Codex cannot ask a client for permission". A limitation is a fact and belongs in the package's limitations section.
-- **Do not write disclaimers about checking.** Wording such as "not tested", "not verified", "untested" or "unverified" is refused by `npm run check:claims` everywhere except [`docs/reference/compatibility.md`](docs/reference/compatibility.md). That page is the one home for what is not confirmed yet. A package README may also carry one "Status of individual options" table.
+- **Do not write disclaimers about checking.** <!-- claims:allow --> Wording such as "not tested", "not verified", "untested" or "unverified" is refused by `npm run check:claims` everywhere except [`docs/reference/compatibility.md`](docs/reference/compatibility.md). That page is the one home for what is not confirmed yet. A package README may also carry one "Status of individual options" table. A sentence about behaviour that trips the check ("the signature is not verified when ...") keeps its wording: put `<!-- claims:allow -->` on the same line.
 - **Close the gap instead where you can.** If something can be checked without an account, add it to CI ([`examples/mock-ollama/smoke.mjs`](examples/mock-ollama/smoke.mjs), [`scripts/interop`](scripts/interop/), [`docker/smoke.sh`](docker/smoke.sh)) and then state it as proven.
 - **Claim only what CI or a real run has shown**, and say which.
-- The "At a glance" block at the top of the README is generated: change `scripts/at-a-glance.mjs`, then run `node scripts/at-a-glance.mjs`.
+- The "At a glance" block at the top of the README is generated: change `scripts/at-a-glance.mjs`, then run `node scripts/at-a-glance.mjs`. It also writes `docs/at-a-glance.json`, which the website reads for its home page and `/llms.txt`.
 
 ## Creating Changesets
 
@@ -228,7 +228,7 @@ The `a2a-*` workspace glob in the root `package.json` automatically picks up the
    ```bash
    npx changeset
    ```
-5. Open a pull request against `main`. CI will build, typecheck and test on Node.js 20 and 22 (Linux only) and run `npm run check:examples`. A pull request that touches code, agent configs or Docker files also runs the `Docker` workflow (`docker/smoke.sh`): it builds each wrapper's image and checks that it starts and reports healthy (build one yourself with `docker build -f a2a-<name>/Dockerfile -t a2a-<name> .`; see [Docker](docs/guides/docker.md)).
+5. Open a pull request against `main`. CI will build, typecheck and test on Node.js 20 and 22 (Linux only) and run `npm run check:examples` and `npm run check:claims`. The `Compatibility` workflow sends real tasks to `a2a-copilot` and `a2a-claude` on Linux, macOS and Windows. A pull request that touches code, agent configs or Docker files also runs the `Docker` workflow (`docker/smoke.sh`): it builds each wrapper's image and checks that it starts and reports healthy (build one yourself with `docker build -f a2a-<name>/Dockerfile -t a2a-<name> .`; see [Docker](docs/guides/docker.md)).
 6. Address review feedback and ensure CI passes.
 
 ## Code of Conduct

@@ -58,8 +58,8 @@ task completes with the mock's reply text:
 node examples/mock-ollama/smoke.mjs
 ```
 
-CI runs this on Linux, macOS and Windows with Node 20 and 22 (job `e2e-os` in
-[`ci.yml`](../../.github/workflows/ci.yml)), and runs the same check against the `a2a-copilot` and
+CI runs this on Linux, macOS and Windows with Node 20, 22 and 24 (job `e2e-os` in
+[`compat.yml`](../../.github/workflows/compat.yml)), and runs the same check against the `a2a-copilot` and
 `a2a-claude` Docker images ([`docker/smoke.sh`](../../docker/smoke.sh)).
 
 To check a wrapper you started yourself against the mock:
