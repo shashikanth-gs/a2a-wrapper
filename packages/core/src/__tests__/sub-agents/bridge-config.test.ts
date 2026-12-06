@@ -43,7 +43,7 @@ describe("buildBridgeConfig — agent entry shape", () => {
 
     expect(result).toEqual({
       agents: [
-        { url: "https://coding.example.com/.well-known/agent-card.json" },
+        { url: "https://coding.example.com/.well-known/agent-card.json", name: "coding" },
       ],
       transport: "stdio",
       responseMode: "artifact",
@@ -72,6 +72,7 @@ describe("buildBridgeConfig — agent entry shape", () => {
     expect(result.agents).toEqual([
       {
         url: "https://coding.example.com/.well-known/agent-card.json",
+        name: "coding",
         auth: { mode: "bearer", token: "secret-token-1" },
       },
     ]);
@@ -139,7 +140,7 @@ describe("buildBridgeConfig — agent entry shape", () => {
     });
 
     expect(result.agents).toEqual([
-      { url: "https://coding.example.com/.well-known/agent-card.json" },
+      { url: "https://coding.example.com/.well-known/agent-card.json", name: "coding" },
     ]);
     expect(result.agents[0].auth).toBeUndefined();
   });
@@ -182,6 +183,28 @@ describe("buildBridgeConfig — agent entry shape", () => {
   });
 
   // Requirement 2.2: agentCardUrl is used when no override is set.
+  // Skillmap 1.0 derives the tool prefix from the agent card unless the
+  // entry carries a `name`; the operator's alias must always be sent.
+  it("sends the sub-agent's configured name on every agent entry", () => {
+    const result = buildBridgeConfig({
+      agents: [
+        { name: "coding", agentCardUrl: "https://coding.example.com/" },
+        {
+          name: "Research_2-b",
+          agentCardUrl: "https://research.example.com/",
+          endpointUrlOverride: "https://internal.local/research/",
+          auth: { mode: "bearer", token: "tok" },
+        },
+      ],
+      options: DEFAULT_OPTIONS,
+      parentLogLevel: "info",
+    });
+
+    expect(result.agents.map((a) => a.name)).toEqual(["coding", "Research_2-b"]);
+    // `url` stays first so the written file reads naturally.
+    expect(Object.keys(result.agents[1])).toEqual(["url", "name", "auth"]);
+  });
+
   it("falls back to agentCardUrl when endpointUrlOverride is absent", () => {
     const agents: SubAgentConfig[] = [
       {
@@ -280,6 +303,7 @@ describe("buildBridgeConfig — representative input combinations (snapshot-styl
       agents: [
         {
           url: "https://coding.example.com/.well-known/agent-card.json",
+          name: "coding",
           auth: { mode: "bearer", token: "tok-1" },
         },
       ],
@@ -304,7 +328,7 @@ describe("buildBridgeConfig — representative input combinations (snapshot-styl
 
     expect(result).toEqual({
       agents: [
-        { url: "https://internal.local/research/card.json" },
+        { url: "https://internal.local/research/card.json", name: "research" },
       ],
       transport: "stdio",
       responseMode: "artifact",
@@ -326,7 +350,7 @@ describe("buildBridgeConfig — representative input combinations (snapshot-styl
 
     expect(result).toEqual({
       agents: [
-        { url: "https://coding.example.com/.well-known/agent-card.json" },
+        { url: "https://coding.example.com/.well-known/agent-card.json", name: "coding" },
       ],
       transport: "stdio",
       responseMode: "compact",
@@ -357,10 +381,12 @@ describe("buildBridgeConfig — representative input combinations (snapshot-styl
       agents: [
         {
           url: "https://internal.local/coding/card.json",
+          name: "coding",
           auth: { mode: "bearer", token: "tok-coding" },
         },
         {
           url: "https://research.example.com/.well-known/agent-card.json",
+          name: "research",
         },
       ],
       transport: "stdio",

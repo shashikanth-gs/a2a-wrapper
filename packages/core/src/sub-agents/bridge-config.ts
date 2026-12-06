@@ -56,6 +56,13 @@ export interface BridgeConfigAgentEntry {
   /** The URL skillmap will probe for this sub-agent. */
   url: string;
   /**
+   * The operator's {@link SubAgentConfig.name}. Skillmap uses it as the
+   * tool-name prefix (`{name}__{skillId}`) instead of deriving one from
+   * the agent card, so the tool names the parent's model sees always
+   * match the names in the parent's config.
+   */
+  name: string;
+  /**
    * Outbound credentials skillmap will present when calling this
    * sub-agent. Omitted entirely when the source `auth` was missing,
    * `mode: "none"`, or had an empty/unresolved token.
@@ -102,6 +109,8 @@ const BRIDGE_CONFIG_FILE_MODE = 0o600;
  *
  * Each agent entry's `url` is taken from {@link SubAgentConfig.endpointUrlOverride}
  * when set, otherwise from {@link SubAgentConfig.agentCardUrl}. The
+ * entry's `name` is the sub-agent's configured name, which skillmap
+ * uses as the tool-name prefix. The
  * `auth` block is included verbatim only when the source auth is in
  * `bearer` or `api_key` mode and the resolved token is non-empty —
  * `validateSubAgents` is responsible for env-var substitution and for
@@ -120,7 +129,7 @@ export function buildBridgeConfig(src: BridgeConfigSource): BridgeConfig {
         ? agent.endpointUrlOverride
         : agent.agentCardUrl;
 
-    const entry: BridgeConfigAgentEntry = { url };
+    const entry: BridgeConfigAgentEntry = { url, name: agent.name };
 
     // The validator already drops mode === "none" and empty/unresolved
     // tokens. Defensive guards here keep the output shape correct even

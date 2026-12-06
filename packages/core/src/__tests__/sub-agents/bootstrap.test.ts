@@ -150,7 +150,7 @@ describe("bootstrapSubAgents — happy path", () => {
     const onDisk = await fs.readFile(expectedPath, "utf-8");
     const parsed = JSON.parse(onDisk);
     expect(parsed).toEqual({
-      agents: [{ url: fixture.url }],
+      agents: [{ url: fixture.url, name: "alpha" }],
       transport: "stdio",
       responseMode: "artifact",
       logging: { level: "info" },
@@ -343,7 +343,9 @@ describe("bootstrapSubAgents — probe failures do not abort", () => {
       );
       expect(result.bridgeConfigPath).toBe(expectedPath);
       const onDisk = await fs.readFile(expectedPath, "utf-8");
-      expect(JSON.parse(onDisk).agents).toEqual([{ url: fixture.url }]);
+      expect(JSON.parse(onDisk).agents).toEqual([
+        { url: fixture.url, name: "down" },
+      ]);
 
       // The probe failure is reported in probeResults but did not abort.
       expect(result.probeResults).toHaveLength(1);
@@ -421,8 +423,8 @@ describe("bootstrapSubAgents — probe failures do not abort", () => {
       expect(result.descriptor.args[3]).toBe(result.bridgeConfigPath);
       const onDisk = await fs.readFile(result.bridgeConfigPath, "utf-8");
       expect(JSON.parse(onDisk).agents).toEqual([
-        { url: okFixture.url },
-        { url: refusedUrl },
+        { url: okFixture.url, name: "up" },
+        { url: refusedUrl, name: "down" },
       ]);
     } finally {
       await okFixture.close();
