@@ -11,10 +11,10 @@ What all five wrappers share: HTTP endpoints, ports, the config file layout, env
 | `POST /a2a/jsonrpc` | JSON-RPC binding (v0.3 and v1.0 methods) |
 | `/a2a/rest/...` | HTTP+JSON binding. v1.0: `POST /message:send`, `POST /message:stream`, `GET /tasks`, `GET /tasks/:id`, `POST /tasks/:id:cancel`. v0.3: the same under `/v1/` |
 | `GET /health` | `{ "status": "healthy", "agent": "<name>" }` |
-| `GET /context`, `POST /context/build` | a2a-copilot, a2a-claude, a2a-opencode, a2a-codex: read or generate a project context summary. `build` runs a model turn |
+| `GET /context`, `POST /context/build` | a2a-copilot, a2a-claude, a2a-opencode, a2a-codex: read or generate a project context summary. `build` is experimental, for internal testing, and must not be exposed outside; it runs a model turn |
 | `GET /mcp/status` | a2a-opencode: state of the registered MCP servers |
 
-**No route is authenticated**, including `/context/build`. See the [Security Guide](../guides/security.md).
+**No route is authenticated.** `/context/build` is experimental and must not be exposed outside. See the [Security Guide](../guides/security.md).
 
 ## Defaults
 

@@ -13,7 +13,7 @@ An `a2a-*` wrapper turns a coding agent — one that can read files, edit files 
 5. **Out of the box nobody is asked.** The default `interactions.mode` is `auto`: there is no permission prompt, and what the agent may do is decided by the backend's own settings (a2a-copilot approves every request; a2a-opencode allows everything). `interactions.mode: "allow-all"` is a deliberate opt-in that goes further and is never the default: see [`allow-all`](#allow-all-no-permissions-at-all).
 
 > [!WARNING]
-> **a2a-copilot out of the box = remote code execution for whoever can reach the port.** It binds `0.0.0.0` with no authentication, and in the default `auto` mode it approves every permission request (shell commands and file writes included), as the user and with the GitHub token of the process. `POST /context/build` is a second way in: it starts a model turn in its own session that **approves every permission whatever `interactions` says**, `ask` included, and it is as unauthenticated as every other route. Bind to `127.0.0.1` (`--hostname 127.0.0.1`), or run it in a container and publish the port on loopback only, as in [Docker](docker.md).
+> **a2a-copilot out of the box = remote code execution for whoever can reach the port.** It binds `0.0.0.0` with no authentication, and in the default `auto` mode it approves every permission request (shell commands and file writes included), as the user and with the GitHub token of the process. Bind to `127.0.0.1` (`--hostname 127.0.0.1`), or run it in a container and publish the port on loopback only, as in [Docker](docker.md).
 
 ## 1. Network exposure
 
@@ -27,7 +27,7 @@ An `a2a-*` wrapper turns a coding agent — one that can read files, edit files 
 
 The bind address can also come from the `BIND_HOST` environment variable, which overrides the config file (the `--hostname` flag overrides both). The older `HOSTNAME` variable is read only when it holds an IP address or `localhost`; the machine or container name that Docker and many shells put there is ignored. The bind address in effect is logged at startup (`A2A server started` with `bind`).
 
-Every route is unauthenticated, not only the A2A transports: the agent card, `/health`, and the wrapper routes such as `/context`, `POST /context/build` (which starts a model run) and OpenCode's `/mcp/status`. In a2a-codex, `POST /context/build` also **writes a file into the workspace**: the model's answer replaces `codex.contextFile` (default `context.md`), and the request may carry its own prompt. So anyone who can reach the port can spend a model turn and overwrite that one file with text they steer. The path is fixed by the config, must be inside the workspace, and is refused when a symlink or junction takes it outside; `GET /context` serves the same file under the same rule. Whoever can reach the port can also cancel a task, answer a pending question and steer a running task.
+Every route is unauthenticated, not only the A2A transports: the agent card, `/health`, and the wrapper routes such as `/context` and OpenCode's `/mcp/status`. `POST /context/build` is an **experimental** endpoint for internal testing. It is not part of the A2A interface and must not be exposed outside: keep it unreachable from outside the host or network, or put a gateway in front that blocks it. It starts a model run, and on a2a-copilot it does so in its own session, which is not subject to `interactions`. In a2a-codex, `POST /context/build` also **writes a file into the workspace**: the model's answer replaces `codex.contextFile` (default `context.md`), and the request may carry its own prompt. So anyone who can reach the port can spend a model turn and overwrite that one file with text they steer. The path is fixed by the config, must be inside the workspace, and is refused when a symlink or junction takes it outside; `GET /context` serves the same file under the same rule. Whoever can reach the port can also cancel a task, answer a pending question and steer a running task.
 
 Behind a reverse proxy, set `server.trustProxy` (Express's `trust proxy` value) only to the proxies you control. It decides whether the caller address comes from `X-Forwarded-For`; that address is used by `otel.propagation.trustedPeers`, which limits who may attach to your traces. It is not an access control for the agent itself.
 
@@ -84,7 +84,7 @@ Denials that still work in `allow-all`, and those that do not:
 - **OpenCode 1.x does not give a sub-session its parent's rules.** Once "Allow task?" is approved, the sub-agent runs its shell commands, edits and MCP tools without asking. On 2.x they ask. Decline `task` with `{ "match": { "tool": "task" }, "answer": { "decline": true } }` if sub-agents must not run on 1.x.
 - A tool that never asks OpenCode for a permission (a custom or plugin tool) cannot be gated by any rule.
 - "Always allow" saves rules into the OpenCode project; a deny rejects every other pending request of that session.
-- `POST /context/build` is refused with HTTP 403 in `ask` mode (its session allowed every tool, on an unauthenticated route).
+- The experimental `POST /context/build` is refused with HTTP 403 in `ask` mode.
 
 ### a2a-antigravity: what the gate does not cover
 

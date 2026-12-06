@@ -503,7 +503,7 @@ OS / Container boundary
 3. **MCP server permissions** — Each MCP server runs as a separate process (stdio) or connects to an external endpoint (http). Scope their permissions via the `args`, `env`, and `enabledTools` / `disabledTools` settings.
    In headless mode Codex cannot prompt, so MCP tools must be pre-approved or calls fail with `MCP tool call requires approval, but approval policy is never`. Set `defaultToolsApprovalMode: "approve"` on the server (or `toolApprovalModes: { "tool": "approve" }` per tool); values: `auto`, `prompt`, `writes`, `approve`. The `subAgents` bridge is pre-approved automatically.
 
-The HTTP server itself has **no authentication**: anyone who can reach the port can send tasks, cancel them and call `/context/build`, which spends a model turn and overwrites the context file in the workspace with the model's answer. Keep it on a trusted network or behind a gateway that authenticates callers.
+The HTTP server itself has **no authentication**: anyone who can reach the port can send tasks and cancel them. `/context/build` is an experimental endpoint for internal testing and must not be exposed outside (it spends a model turn and overwrites the context file in the workspace). Keep it on a trusted network or behind a gateway that authenticates callers.
 
 ## Docker
 

@@ -561,7 +561,7 @@ always done). Set `interactions.mode` to `ask` to route them through the A2A cli
 - `timeoutMs` (default 10 minutes) and `onTimeout`: `fail` (default) ends the task, `deny` lets the run go on with the
   request denied.
 - Also `--interactions ask` and `INTERACTIONS_MODE=ask`.
-- `POST /context/build` runs in its own session that approves every permission, whatever `interactions` says.
+- `POST /context/build` is an experimental endpoint for internal testing and must not be exposed outside. It runs in its own session, which is not subject to `interactions`.
 - Whether the pre-tool hook may approve a tool call itself (nobody could answer) follows the interaction policy of the run
   runtime (core reports it on every request), not only this wrapper's own `interactions` config. They are the same in a
   normal deployment; the difference matters only for a program that builds the runtime with another policy.
@@ -1135,10 +1135,10 @@ Speaks **A2A v1.0 natively** and is **fully backward compatible with v0.3.x clie
 | `POST /a2a/rest/message:send` | v1 HTTP+JSON message send |
 | `POST /a2a/rest/v1/message:send` | v0.3 HTTP+JSON message send |
 | `GET /health` | Health check: `{ "status": "healthy", "agent": "<name>" }` |
-| `POST /context/build` | Runs `copilot.contextPrompt` (or the `prompt` of the JSON body) in a separate Copilot session with every permission approved, and returns the answer and the context file |
+| `POST /context/build` | **Experimental, for internal testing; do not expose outside.** Runs `copilot.contextPrompt` (or the `prompt` of the JSON body) in a separate Copilot session and returns the answer and the context file |
 | `GET /context` | Read `copilot.contextFile` from the workspace as markdown (404 when it does not exist or no workspace is set) |
 
-**No endpoint is authenticated**, including `POST /context/build`. Bind to `127.0.0.1` or put the server behind a gateway that authenticates callers; see the [security notes](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/security.md).
+**No endpoint is authenticated.** `POST /context/build` is experimental and must not be exposed outside. Bind to `127.0.0.1` or put the server behind a gateway that authenticates callers; see the [security notes](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/security.md).
 
 Input and output are text: only the text parts of a message are sent to Copilot as the prompt (file and data parts are ignored), and the answer is one text artifact named `response`. There is no structured-output option.
 

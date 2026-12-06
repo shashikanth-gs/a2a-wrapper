@@ -89,7 +89,7 @@ The smallest useful config file names the agent and leaves the rest to the defau
 | `GET /context` | The workspace's context file (`claude.contextFile`, default `context.md`) as Markdown; `404` when it does not exist |
 | `POST /context/build` | Runs one read-only Claude turn (`plan` mode, `Write`/`Edit`/`NotebookEdit`/`Bash` disallowed) with the body's `prompt` (or `claude.contextPrompt`, or a built-in prompt) and writes the answer to the context file |
 
-The server has no authentication of its own. `POST /context/build` calls the model (and costs money) for whoever can reach
+The server has no authentication of its own. `POST /context/build` is experimental, for internal testing, and must not be exposed outside; it calls the model (and costs money) for whoever can reach
 it, so do not expose the port to untrusted networks. The context file is only written and served by these two routes; the
 wrapper does not add it to prompts.
 
