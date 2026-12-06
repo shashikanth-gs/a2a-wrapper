@@ -1,5 +1,12 @@
 # a2a-antigravity
 
+## 1.1.1
+
+### Patch Changes
+
+- Updated dependencies [051b18e]
+  - @a2a-wrapper/core@3.1.1
+
 ## 1.1.0
 
 ### Minor Changes

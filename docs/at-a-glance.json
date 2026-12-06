@@ -32,42 +32,42 @@
   ],
   "core": {
     "name": "@a2a-wrapper/core",
-    "version": "3.1.0"
+    "version": "3.1.1"
   },
   "node": ">=20.0.0",
   "license": "MIT",
   "wrappers": [
     {
       "name": "a2a-copilot",
-      "version": "3.0.0",
+      "version": "3.0.1",
       "drives": "GitHub Copilot",
       "sdk": "@microsoft/copilot-sdk",
       "sdkVersion": "2.0.8"
     },
     {
       "name": "a2a-claude",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "drives": "Claude",
       "sdk": "@anthropic-ai/claude-agent-sdk",
       "sdkVersion": "0.3.337"
     },
     {
       "name": "a2a-opencode",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "drives": "OpenCode",
       "sdk": "@opencode-ai/sdk",
       "sdkVersion": "1.19.6"
     },
     {
       "name": "a2a-codex",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "drives": "OpenAI Codex",
       "sdk": "@openai/codex-sdk",
       "sdkVersion": "0.174.0"
     },
     {
       "name": "a2a-antigravity",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "drives": "Google Antigravity (Gemini)",
       "sdk": "google-antigravity",
       "sdkVersion": "0.1.24"
