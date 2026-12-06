@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, it, vi } from "vitest";
-import { createProviderTestServer, stateName, summarizeEvent, summarizeTask } from "@a2a-wrapper/core";
+import { ACTION_RISK, createProviderTestServer, stateName, summarizeEvent, summarizeTask } from "@a2a-wrapper/core";
 import { interactionPolicyOf } from "../server/index.js";
 import { CopilotProvider } from "../copilot/provider.js";
 import { permissionInteraction, permissionResult, questionAnswer, questionInteraction } from "../copilot/interactions.js";
@@ -94,6 +94,58 @@ describe("default policy (auto): the headless behaviour is unchanged", () => {
     expect((await options.permissions.onRequest(readReq, invocation)).kind).toBe("approve-once");
     finish(h);
     await live.done;
+  });
+
+  it("with autoAnswer rules the pre-tool hook defers to the permission handler, so a decline is honoured and the rest is approved", async () => {
+    const h = boot({ interactions: { mode: "auto", autoAnswer: [{ match: { tool: "shell" }, answer: { decline: true } }] } });
+    const { live, options } = await running(h);
+    expect(await options.hooks.handlers.onPreToolUse({ toolName: "x", toolArgs: {} }, { sessionId: "s" })).toEqual({});
+    expect((await options.permissions.onRequest(shell, invocation)).kind).toBe("reject");
+    expect((await options.permissions.onRequest(readReq, invocation)).kind).toBe("approve-once");
+    finish(h);
+    const { events } = await live.done;
+    expect(inputRequired(events)).toBeUndefined();
+  });
+
+  it("one MCP rule declines a server whatever the provider-native tool name: {action: mcp, mcpServer: vault}", async () => {
+    const h = boot({ interactions: { mode: "auto", autoAnswer: [{ match: { action: "mcp", mcpServer: "vault" }, answer: { decline: true } }] } });
+    const { live, options } = await running(h);
+    expect((await options.permissions.onRequest({ kind: "mcp", serverName: "vault", toolName: "get_secret" }, invocation)).kind).toBe("reject");
+    expect((await options.permissions.onRequest({ kind: "mcp", serverName: "docs", toolName: "get_secret" }, invocation)).kind).toBe("approve-once");
+    finish(h);
+    await live.done;
+  });
+
+  it("with rules a failing ask denies (fail closed); without rules it still approves, as before", async () => {
+    const rules = [{ match: { tool: "shell" }, answer: { decline: true as const } }];
+    for (const [config, expected] of [[{ interactions: { mode: "auto", autoAnswer: rules } }, "reject"], [{}, "approve-once"]] as const) {
+      const h = boot(config as never);
+      const { live, options } = await running(h);
+      const turn = [...((h.provider as any).live as Map<string, any>).values()][0].current;
+      turn.ask = () => Promise.reject(new Error("boom"));
+      expect((await options.permissions.onRequest(readReq, invocation)).kind, JSON.stringify(config)).toBe(expected);
+      finish(h);
+      await live.done;
+    }
+  });
+
+  it("with the runtime reporting rules (the provider none) the hook defers in auto too", async () => {
+    const h = boot({}, { interactions: { mode: "auto", autoAnswer: [{ match: { tool: "shell" }, answer: { decline: true } }] } });
+    const { live, options } = await running(h);
+    expect(await options.hooks.handlers.onPreToolUse({ toolName: "x", toolArgs: {} }, { sessionId: "s" })).toEqual({});
+    expect((await options.permissions.onRequest(shell, invocation)).kind).toBe("reject");
+    finish(h);
+    await live.done;
+  });
+
+  it("with rules and no running turn a decline still wins in auto", async () => {
+    const h = boot({ interactions: { mode: "auto", autoAnswer: [{ match: { tool: "shell" }, answer: { decline: true } }] } });
+    const { live, options } = await running(h);
+    finish(h);
+    await live.done;
+    await new Promise((r) => setTimeout(r, 5));
+    expect((await options.permissions.onRequest(shell, invocation)).kind).toBe("reject");
+    expect((await options.permissions.onRequest(readReq, invocation)).kind).toBe("approve-once");
   });
 
   it("a permission request with no running turn is approved (the headless default)", async () => {
@@ -303,10 +355,22 @@ describe("the mapping", () => {
     expect(permissionInteraction(shell)).toMatchObject({ kind: "permission", title: "Run a shell command", subject: { tool: "shell", command: "echo hi > perm.txt", risk: "high" } });
     expect(permissionInteraction(readReq)).toMatchObject({ subject: { tool: "read", resources: ["/etc/hosts"], risk: "low" } });
     expect(permissionInteraction({ kind: "write", fileName: "a.txt" })).toMatchObject({ subject: { tool: "write", resources: ["a.txt"], risk: "high" } });
-    expect(permissionInteraction({ kind: "mcp", serverName: "fs", toolName: "read", readOnly: true })).toMatchObject({ subject: { tool: "fs/read", risk: "low" } });
+    expect(permissionInteraction({ kind: "mcp", serverName: "fs", toolName: "read", readOnly: true })).toMatchObject({ subject: { tool: "fs/read", action: "mcp", mcpServer: "fs", mcpTool: "read", risk: "medium", detail: { readOnly: true } } });
+    expect(permissionInteraction({ kind: "mcp", serverName: "my_srv", toolName: "do__it" })).toMatchObject({ subject: { tool: "my_srv/do__it", mcpServer: "my_srv", mcpTool: "do__it" } });
+    expect((permissionInteraction({ kind: "shell" }) as any).subject.mcpServer).toBeUndefined();
     expect(permissionInteraction({ kind: "mcp", serverName: "fs", toolName: "write" })).toMatchObject({ subject: { risk: "medium" } });
     expect(permissionInteraction({ kind: "url", url: "https://x" })).toMatchObject({ subject: { tool: "fetch", risk: "medium" } });
     expect(permissionInteraction({ kind: "memory" })).toMatchObject({ title: "Permission requested (memory)" });
+  });
+
+  it("risk labels follow the common table (ACTION_RISK), also for an MCP tool the backend says is read-only (that is in detail)", () => {
+    const risk = (r: object) => (permissionInteraction(r as never) as any).subject.risk;
+    expect(risk({ kind: "read", path: "p" })).toBe(ACTION_RISK.read);
+    expect(risk({ kind: "url", url: "u" })).toBe(ACTION_RISK.fetch);
+    expect(risk({ kind: "mcp", serverName: "s", toolName: "t" })).toBe(ACTION_RISK.mcp);
+    expect(risk({ kind: "mcp", serverName: "s", toolName: "t", readOnly: true })).toBe(ACTION_RISK.mcp);
+    expect(risk({ kind: "shell" })).toBe(ACTION_RISK.execute);
+    expect(risk({ kind: "write", fileName: "f" })).toBe(ACTION_RISK.edit);
   });
 
   it("only an explicit allow approves under ask; everything else denies; under auto only policy-auto approves", () => {

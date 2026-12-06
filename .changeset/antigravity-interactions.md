@@ -11,3 +11,7 @@ SDK's `ask_question` is enabled (with interactive agent behavior).
 
 The private bridge protocol is now version 3: a custom `antigravity.bridgePath` must be updated, and a custom
 `BridgeLike` implementation needs `answer()`.
+
+An MCP permission request carries `mcpServer` and `mcpTool` in its subject, so `autoAnswer` rules can match
+`{ "action": "mcp", "mcpServer": "<server>" }` the same way on every wrapper. Risk labels follow the common table of core
+(reads `low`, fetches and MCP tools `medium`, shell, edits, sub-agents and schedules `high`).

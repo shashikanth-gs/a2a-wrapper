@@ -347,11 +347,21 @@ export interface InteractionsConfig {
   onTimeout?: "fail" | "deny";
   /**
    * Rules that answer without a person, first match wins, in every mode (in `allow-all` they refine "accept everything"; a wrapper whose backend cannot ask refuses a rule that is not an approval). A rule is
-   * `{ match: { kind?, risk?, tool?, action? }, answer: { kind } | { optionId } | { decline: true } }`; an empty `match`
+   * `{ match: { kind?, risk?, tool?, action?, mcpServer?, mcpTool? }, answer: { kind } | { optionId } | { decline: true } }`; an empty `match`
    * matches everything. Only option-based interactions (permission, confirm) can be answered by a rule.
    */
   autoAnswer?: Array<{
-    match: { kind?: string | string[]; risk?: string | string[]; tool?: string | string[]; action?: string | string[] };
+    match: {
+      kind?: string | string[];
+      risk?: string | string[];
+      /** Provider-native tool name. */
+      tool?: string | string[];
+      action?: string | string[];
+      /** The MCP server, the same on every provider: `{ action: "mcp", mcpServer: "vault" }` works everywhere. */
+      mcpServer?: string | string[];
+      /** The tool name on its MCP server, the same on every provider. */
+      mcpTool?: string | string[];
+    };
     answer: { kind: string } | { optionId: string } | { decline: true };
   }>;
 }

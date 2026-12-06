@@ -14,6 +14,7 @@
  * configuration, not an answer to one request.
  */
 
+import { ACTION_RISK } from "@a2a-wrapper/core";
 import type {
   CoreInteractionRequest,
   CoreInteractionResult,
@@ -44,7 +45,29 @@ function json(o: Record<string, unknown>): JsonObject {
   return JSON.parse(JSON.stringify(o)) as JsonObject;
 }
 
-function subjectOf(toolName: string, input: Record<string, unknown>, opts: CanUseToolOptionsLike): InteractionSubject {
+/**
+ * `mcp__<server>__<tool>` as the SDK names an MCP tool. The SDK writes the server into the name with every character outside
+ * `[A-Za-z0-9_-]` turned into `_` (`my.vault` becomes `my_vault`), so the name alone is ambiguous: a server called `a__b` or
+ * `a_` splits wrongly at the first `__`. The configured servers settle it: the longest `mcp__<normalised name>__` prefix wins and
+ * the CONFIGURED name is reported. Only for a server that is not configured does the first `__` split it (the name as the SDK
+ * wrote it).
+ */
+export function mcpOf(toolName: string, servers?: Iterable<string>): { server: string; tool: string } | undefined {
+  if (!toolName.startsWith("mcp__")) return undefined;
+  const rest = toolName.slice("mcp__".length);
+  let best: { server: string; tool: string } | undefined;
+  for (const s of servers ?? []) {
+    if (typeof s !== "string" || s === "") continue;
+    const prefix = `${s.replace(/[^A-Za-z0-9_-]/g, "_")}__`;
+    if (rest.startsWith(prefix) && rest.length > prefix.length && (!best || s.length > best.server.length)) best = { server: s, tool: rest.slice(prefix.length) };
+  }
+  if (best) return best;
+  const at = rest.indexOf("__");
+  if (at <= 0 || at + 2 >= rest.length) return undefined;
+  return { server: rest.slice(0, at), tool: rest.slice(at + 2) };
+}
+
+function subjectOf(toolName: string, input: Record<string, unknown>, opts: CanUseToolOptionsLike, mcpServers?: Iterable<string>): InteractionSubject {
   const resources = [str(input.file_path), str(input.notebook_path), str(input.path), str(input.url), str(opts.blockedPath)].filter(
     (r): r is string => r !== undefined,
   );
@@ -52,12 +75,13 @@ function subjectOf(toolName: string, input: Record<string, unknown>, opts: CanUs
   const base = { tool: toolName, ...(resources.length > 0 ? { resources: [...new Set(resources)] } : {}), detail };
   if (toolName === "Bash") {
     const command = str(input.command);
-    return { ...base, action: "execute", ...(command ? { command } : {}), risk: "high" };
+    return { ...base, action: "execute", ...(command ? { command } : {}), risk: ACTION_RISK.execute };
   }
-  if (EDIT_TOOLS.has(toolName)) return { ...base, action: "edit", risk: "high" };
-  if (READ_TOOLS.has(toolName)) return { ...base, action: "read", risk: "low" };
-  if (FETCH_TOOLS.has(toolName)) return { ...base, action: "fetch", risk: "medium" };
-  if (toolName.startsWith("mcp__")) return { ...base, action: "mcp", risk: "medium" };
+  if (EDIT_TOOLS.has(toolName)) return { ...base, action: "edit", risk: ACTION_RISK.edit };
+  if (READ_TOOLS.has(toolName)) return { ...base, action: "read", risk: ACTION_RISK.read };
+  if (FETCH_TOOLS.has(toolName)) return { ...base, action: "fetch", risk: ACTION_RISK.fetch };
+  const mcp = mcpOf(toolName, mcpServers);
+  if (mcp) return { ...base, action: "mcp", mcpServer: mcp.server, mcpTool: mcp.tool, risk: ACTION_RISK.mcp };
   return { ...base, risk: "medium" };
 }
 
@@ -66,6 +90,7 @@ export function permissionInteraction(
   toolName: string,
   input: Record<string, unknown>,
   opts: CanUseToolOptionsLike,
+  mcpServers?: Iterable<string>,
 ): CoreInteractionRequest {
   const plan = toolName === "ExitPlanMode" ? str(input.plan) : undefined;
   const description = plan ?? str(opts.description) ?? str(opts.decisionReason);
@@ -73,7 +98,7 @@ export function permissionInteraction(
     kind: "permission",
     title: str(opts.title) ?? `Use ${str(opts.displayName) ?? toolName}`,
     ...(description ? { description: description.slice(0, 4000) } : {}),
-    subject: subjectOf(toolName, input, opts),
+    subject: subjectOf(toolName, input, opts, mcpServers),
     options: [ALLOW_ONCE, REJECT_ONCE],
   } as CoreInteractionRequest;
 }

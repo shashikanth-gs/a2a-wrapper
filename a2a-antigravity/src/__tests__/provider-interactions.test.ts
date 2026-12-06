@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { stateName } from "@a2a-wrapper/core";
+import { ACTION_RISK, stateName } from "@a2a-wrapper/core";
 import { toAnswer, toInteraction, type BridgeAsk } from "../antigravity/interactions.js";
 import { resolveConfig } from "../config/loader.js";
 import { sleep, serve, until, useWorkspace } from "./helpers/harness.js";
@@ -160,6 +160,15 @@ describe("ask mode", () => {
 });
 
 describe("auto mode with rules: nobody is asked", () => {
+  it("one MCP rule {action: mcp, mcpServer} matches by server (what it does not match is denied)", async () => {
+    const h = await running({ autoAnswer: [{ match: { action: "mcp", mcpServer: "docs" }, answer: { kind: "allow_once" } }] });
+    h.run.pushAll(permission("v", { tool: "get_secret", server: "vault", args: {} }), permission("d", { tool: "get_secret", server: "docs", args: {} }));
+    await until(() => h.bridge.answers.length === 2);
+    expect(Object.fromEntries(h.bridge.answers.map((a) => [a.askId, a.answer.approved]))).toEqual({ v: false, d: true });
+    finish(h.run);
+    await h.live.done;
+  });
+
   it("a rule answers what it matches, the rest is denied", async () => {
     const h = await running({ autoAnswer: [{ match: { tool: "srv/echo", action: "mcp" }, answer: { kind: "allow_once" } }] });
     h.run.pushAll(permission("mcp", { tool: "echo", server: "srv", args: {} }), permission("sh"));
@@ -194,6 +203,25 @@ describe("mapping", () => {
     expect(of("create_file", { path: "/w/a.txt" })).toMatchObject({ action: "edit", risk: "high", resources: ["/w/a.txt"] });
     expect(of("invoke_subagent")).toMatchObject({ action: "subagent", risk: "high" });
     expect(of("something_new")).toMatchObject({ tool: "something_new", risk: "medium" });
+  });
+
+  it("an MCP request carries the server and the tool on their own, the same as on every provider", () => {
+    const of = (tool: string, server?: string) =>
+      (toInteraction({ kind: "permission_request", taskId: "t", askId: "a", tool, ...(server ? { server } : {}), args: {} }) as any).subject;
+    expect(of("echo", "srv")).toMatchObject({ tool: "srv/echo", action: "mcp", mcpServer: "srv", mcpTool: "echo", risk: ACTION_RISK.mcp });
+    expect(of("run_command").mcpServer).toBeUndefined();
+  });
+
+  it("risk labels follow the common table (ACTION_RISK): reads are low, like on every other provider", () => {
+    const risk = (tool: string, server?: string) =>
+      (toInteraction({ kind: "permission_request", taskId: "t", askId: "a", tool, ...(server ? { server } : {}), args: {} }) as any).subject.risk;
+    for (const t of ["view_file", "list_directory", "search_directory", "find_file"]) expect(risk(t), t).toBe(ACTION_RISK.read);
+    for (const t of ["search_web", "read_url_content"]) expect(risk(t), t).toBe(ACTION_RISK.fetch);
+    for (const t of ["run_command", "run_workflow"]) expect(risk(t), t).toBe(ACTION_RISK.execute);
+    for (const t of ["create_file", "edit_file"]) expect(risk(t), t).toBe(ACTION_RISK.edit);
+    expect(risk("invoke_subagent")).toBe(ACTION_RISK.subagent);
+    expect(risk("schedule")).toBe(ACTION_RISK.schedule);
+    expect(risk("echo", "srv")).toBe(ACTION_RISK.mcp);
   });
 
   it("marks a cut description as truncated", () => {

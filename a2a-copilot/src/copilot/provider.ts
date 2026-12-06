@@ -58,6 +58,7 @@ import {
   questionAnswer,
   questionInteraction,
   rejection,
+  UNAVAILABLE_FEEDBACK,
   type CopilotPermissionRequest,
   type CopilotUserInputRequest,
 } from "./interactions.js";
@@ -88,6 +89,8 @@ interface SessionEntry {
   /** The turn running on the session now: permission requests are asked through it. */
   current?: CopilotTurn;
   lastUsed: number;
+  /** `autoAnswer` rules exist for this session (the pre-tool hook leaves the decision to the permission handler): never approve by default. */
+  hasRules?: boolean;
 }
 
 /** Does this error say the runtime has no such session? */
@@ -329,15 +332,16 @@ export class CopilotProvider implements ProviderExecutor {
     // reports on the request), not this provider's own configuration: an embedder can build the runtime with another policy.
     // Without a request (re-opening a session to probe or abort it) or without a declared policy, the provider's own mode stands.
     const asks = interactionMode !== undefined ? interactionMode === "ask" : this.askMode;
-    // `allow-all` approves everything, but an explicit autoAnswer rule (a decline) still has to be asked about: with rules the
-    // pre-tool hook leaves the decision to the permission handler, which core answers (rules first, then allow_once).
-    const allowAll = interactionMode !== undefined ? interactionMode === "allow-all" : this.allowAllMode;
+    // With `autoAnswer` rules (in `auto` and `allow-all` alike) the pre-tool hook must not answer `allow` itself: it leaves the
+    // decision to the permission handler, which core answers (rules first, so a decline is honoured; then `allow_once` under
+    // `allow-all`, or the headless approval when nobody is asked under `auto`). Without rules the hook keeps approving.
     // Whether rules exist is the runtime's policy too (core reports their number on the request); the provider's own list is only the
     // fallback when there is no request.
     const hasRules = (autoAnswerRules ?? this.config.interactions?.autoAnswer?.length ?? 0) > 0;
     const entry: SessionEntry = {
       session: undefined as unknown as CopilotSession,
-      hooks: new McpEvidenceHooks(!(asks || (allowAll && hasRules))),
+      hooks: new McpEvidenceHooks(!(asks || hasRules)),
+      hasRules,
       lastUsed: Date.now(),
     };
     const opts = buildSessionOptions(this.config);
@@ -372,9 +376,9 @@ export class CopilotProvider implements ProviderExecutor {
     const approve = () => approveAll(request as never, invocation as never);
     if (!turn) {
       if (this.askMode) return { kind: "user-not-available" };
-      // No running turn, so nobody to ask through: under allow-all the provider's own rules still apply (a decline is never skipped).
-      if (this.allowAllMode && (this.config.interactions?.autoAnswer?.length ?? 0) > 0) {
-        const answered = matchAutoAnswer(resolveInteractionPolicy({ mode: "allow-all", autoAnswer: this.config.interactions?.autoAnswer as never }), permissionInteraction(request) as never);
+      // No running turn, so nobody to ask through: the provider's own rules still apply (a decline is never skipped), in `auto` too.
+      if ((this.config.interactions?.autoAnswer?.length ?? 0) > 0) {
+        const answered = matchAutoAnswer(resolveInteractionPolicy({ mode: this.allowAllMode ? "allow-all" : "auto", autoAnswer: this.config.interactions?.autoAnswer as never }), permissionInteraction(request) as never);
         if (answered) return permissionResult(answered, true);
       }
       return approve();
@@ -383,11 +387,14 @@ export class CopilotProvider implements ProviderExecutor {
       const result = await turn.ask(permissionInteraction(request) as never);
       // Core says nobody is asked (policy `auto`, no rule answered) and this wrapper is headless too: approve, exactly as
       // before. An invalid request or an internal failure denies, and so does everything under `ask`.
-      if (!this.askMode && nobodyWasAsked(result)) return approve();
+      // With rules every call comes through here, so "nobody could be asked" must not turn into an approval when the
+      // runtime has no interactions to evaluate them (`interactions-disabled`): a decline rule could not be applied. Fail closed.
+      if (!this.askMode && nobodyWasAsked(result)) return entry.hasRules && result.outcome === "unavailable" && result.code === "interactions-disabled" ? rejection(UNAVAILABLE_FEEDBACK) : approve();
       return permissionResult(result, !this.askMode);
     } catch (e) {
       log.warn("Permission request failed", { error: (e as Error).message });
-      return this.askMode ? rejection() : approve();
+      // With rules a failure must not approve what a decline rule might have denied; without rules the headless default stands.
+      return this.askMode || entry.hasRules ? rejection() : approve();
     }
   }
 

@@ -413,7 +413,7 @@
           "type": "number"
         },
         "autoAnswer": {
-          "description": "Rules that answer without a person, first match wins, in every mode (in `allow-all` they refine \"accept everything\"; a wrapper whose backend cannot ask refuses a rule that is not an approval). A rule is `{ match: { kind?, risk?, tool?, action? }, answer: { kind } | { optionId } | { decline: true } }`; an empty `match` matches everything. Only option-based interactions (permission, confirm) can be answered by a rule.",
+          "description": "Rules that answer without a person, first match wins, in every mode (in `allow-all` they refine \"accept everything\"; a wrapper whose backend cannot ask refuses a rule that is not an approval). A rule is `{ match: { kind?, risk?, tool?, action?, mcpServer?, mcpTool? }, answer: { kind } | { optionId } | { decline: true } }`; an empty `match` matches everything. Only option-based interactions (permission, confirm) can be answered by a rule.",
           "items": {
             "additionalProperties": false,
             "properties": {
@@ -487,6 +487,34 @@
                       }
                     ]
                   },
+                  "mcpServer": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ],
+                    "description": "The MCP server, the same on every provider: `{ action: \"mcp\", mcpServer: \"vault\" }` works everywhere."
+                  },
+                  "mcpTool": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ],
+                    "description": "The tool name on its MCP server, the same on every provider."
+                  },
                   "risk": {
                     "anyOf": [
                       {
@@ -511,7 +539,8 @@
                         },
                         "type": "array"
                       }
-                    ]
+                    ],
+                    "description": "Provider-native tool name."
                   }
                 },
                 "type": "object"

@@ -721,7 +721,7 @@ route permission requests and Claude's `AskUserQuestion` tool through the A2A cl
 - **`autoAnswer`**: rules answered without a person, first match wins, in both modes (with `mode: "auto"` and rules, what no
   rule answers is denied: nobody is asked). `match` fields are `kind`, `risk` (`low` for reads, `medium` for fetches and
   MCP tools, `high` for `Bash` and file edits), `tool` (the SDK tool name, for example `Bash`, `Write`,
-  `mcp__server__tool`) and `action` (`execute`, `edit`, `read`, `fetch`, `mcp`).
+  `mcp__server__tool`), `action` (`execute`, `edit`, `read`, `fetch`, `mcp`) and `mcpServer` and `mcpTool` (for an MCP call: the configured server and its tool, the same on every wrapper, so `{ "match": { "action": "mcp", "mcpServer": "vault" }, "answer": { "decline": true } }` works everywhere). Risk labels are the same on every wrapper.
 - `timeoutMs` (default 10 minutes) and `onTimeout`: `fail` (default) ends the task, `deny` lets the run go on with the
   request denied. The prompt timeout (`timeouts.prompt`) does not run while a person decides, and starts again afterwards.
   `authTimeoutMs` is accepted too but has no effect here: this wrapper raises no sign-in interactions.

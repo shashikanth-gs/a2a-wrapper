@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { stateName, summarizeEvent, summarizeTask } from "@a2a-wrapper/core";
+import { ACTION_RISK, matchAutoAnswer, resolveInteractionPolicy, stateName, summarizeEvent, summarizeTask } from "@a2a-wrapper/core";
 import { FakeBackend, assistant, idle, text, type Script } from "./helpers/fake-backend.js";
 import { serve, sleep, until, useConfig } from "./helpers/harness.js";
 import { ASK_PERMISSIONS, AUTO_ALLOW_PERMISSIONS, mcpPermissionPrefix, mcpServerOf, sessionPermissions } from "../opencode/sessions.js";
@@ -337,7 +337,7 @@ describe("ask mode: MCP tools ask like every other tool", () => {
     expect(prompt.data.interaction).toMatchObject({
       kind: "permission",
       title: "Allow vault_vault_code?",
-      subject: { tool: "vault_vault_code", action: "mcp", risk: "medium", detail: { mcpServer: "vault", mcpTool: "vault_code" } },
+      subject: { tool: "vault_vault_code", action: "mcp", mcpServer: "vault", mcpTool: "vault_code", risk: "medium", detail: { mcpServer: "vault", mcpTool: "vault_code" } },
     });
     expect(h.backend.replies).toEqual([]); // nothing is decided before the client answers
     const done = await h.server.send({ text: `1 ${prompt.code}`, contextId: "ctx", taskId: taskIdOf(events) });
@@ -376,6 +376,25 @@ describe("ask mode: MCP tools ask like every other tool", () => {
     // a rule for MCP does not answer other tools
     const other = bootMcp({ interactions: { ...ask, autoAnswer: [{ match: { action: "mcp" }, answer: { kind: "allow_once" } }] }, script: asking([perm()]) });
     expect(inputRequired((await other.server.stream({ text: "x", contextId: "ctx" })).events)).toBeDefined();
+  });
+
+  it("an mcpServer rule matches by server, also in auto mode (the servers label the request whatever the mode), and with a my.vault style name", async () => {
+    const rule = { match: { action: "mcp", mcpServer: "vault" }, answer: { decline: true as const } };
+    const inAsk = bootMcp({ interactions: { ...ask, autoAnswer: [rule] }, script: asking([mcpPerm()]) });
+    expect(inputRequired((await inAsk.server.stream({ text: "x", contextId: "ctx" })).events)).toBeUndefined();
+    expect(inAsk.backend.replies[0]).toMatchObject({ reply: "reject" });
+
+    const inAuto = bootMcp({ interactions: { mode: "auto", autoAnswer: [rule] }, script: asking([mcpPerm()]) });
+    expect(inputRequired((await inAuto.server.stream({ text: "x", contextId: "ctx" })).events)).toBeUndefined();
+    expect(inAuto.backend.replies[0]).toMatchObject({ reply: "reject" });
+
+    const dotted = bootMcp({
+      interactions: { ...ask, autoAnswer: [{ match: { mcpServer: "my.vault", mcpTool: "vault code" }, answer: { decline: true } }] },
+      servers: { "my.vault": vault },
+      script: asking([mcpPerm("per_d", { permission: "my_vault_vault_code" })]),
+    });
+    expect(inputRequired((await dotted.server.stream({ text: "x", contextId: "ctx" })).events)).toBeUndefined();
+    expect(dotted.backend.replies[0]).toMatchObject({ reply: "reject" });
   });
 
   it("a request from a sub-agent's session names the MCP tool too", async () => {
@@ -422,9 +441,24 @@ describe("MCP permission names", () => {
     expect(sessionPermissions({ ask: false, autoApprove: false })).toBeUndefined();
   });
 
+  it("risk labels follow the common table (ACTION_RISK); one MCP rule matches the subject", () => {
+    const risk = (permission: string, servers: string[] = []) =>
+      (permissionInteraction({ id: "p", sessionID: "s", permission, patterns: [], metadata: {}, always: [] } as never, undefined, servers) as any).subject.risk;
+    expect(risk("read")).toBe(ACTION_RISK.read);
+    expect(risk("webfetch")).toBe(ACTION_RISK.fetch);
+    expect(risk("vault_x", ["vault"])).toBe(ACTION_RISK.mcp);
+    expect(risk("bash")).toBe(ACTION_RISK.execute);
+    expect(risk("edit")).toBe(ACTION_RISK.edit);
+    const policy = resolveInteractionPolicy({ mode: "auto", autoAnswer: [{ match: { action: "mcp", mcpServer: "vault" }, answer: { decline: true } }] });
+    const req = { id: "p", sessionID: "s", permission: "vault_vault_code", patterns: ["*"], metadata: {}, always: [] } as never;
+    expect(matchAutoAnswer(policy, { ...permissionInteraction(req, undefined, ["vault"]), id: "i" } as never)).toMatchObject({ outcome: "selected", optionId: "reject" });
+    expect(matchAutoAnswer(policy, { ...permissionInteraction(req, undefined, ["other"]), id: "i" } as never)).toBeUndefined();
+  });
+
   it("an MCP request is only recognised for a known server (a name that is no server's stays a plain tool)", () => {
     const req = { id: "p", sessionID: "s", permission: "vault_vault_code", patterns: ["*"], metadata: {}, always: ["*"] } as never;
-    expect((permissionInteraction(req, undefined, ["vault"]) as any).subject).toMatchObject({ action: "mcp", risk: "medium" });
+    expect((permissionInteraction(req, undefined, ["vault"]) as any).subject).toMatchObject({ action: "mcp", mcpServer: "vault", mcpTool: "vault_code", risk: "medium" });
+    expect((permissionInteraction(req) as any).subject.mcpServer).toBeUndefined();
     expect((permissionInteraction(req) as any).subject.action).toBeUndefined();
     expect((permissionInteraction(req, undefined, ["other"]) as any).subject.action).toBeUndefined();
   });

@@ -8,6 +8,7 @@
  * request, an internal failure, an unknown code) denies, whatever the mode.
  */
 
+import { ACTION_RISK } from "@a2a-wrapper/core";
 import type {
   CoreInteractionRequest,
   CoreInteractionResult,
@@ -53,24 +54,24 @@ function subjectOf(r: CopilotPermissionRequest): { subject: InteractionSubject; 
           tool: "shell",
           action: "execute",
           ...(r.fullCommandText ? { command: r.fullCommandText } : {}),
-          risk: "high",
+          risk: ACTION_RISK.execute,
           detail: { ...detail, writesFiles: r.hasWriteFileRedirection === true },
         },
       };
     case "write":
       return {
         title: "Write a file",
-        subject: { tool: "write", action: "edit", ...(r.fileName ? { resources: [r.fileName] } : {}), risk: "high", detail },
+        subject: { tool: "write", action: "edit", ...(r.fileName ? { resources: [r.fileName] } : {}), risk: ACTION_RISK.edit, detail },
       };
     case "read":
       return {
         title: "Read a file",
-        subject: { tool: "read", action: "read", ...(r.path ? { resources: [r.path] } : {}), risk: "low", detail },
+        subject: { tool: "read", action: "read", ...(r.path ? { resources: [r.path] } : {}), risk: ACTION_RISK.read, detail },
       };
     case "url":
       return {
         title: "Fetch a URL",
-        subject: { tool: "fetch", action: "fetch", ...(r.url ? { resources: [r.url] } : {}), risk: "medium", detail },
+        subject: { tool: "fetch", action: "fetch", ...(r.url ? { resources: [r.url] } : {}), risk: ACTION_RISK.fetch, detail },
       };
     case "mcp": {
       const server = r.serverDisplayName ?? r.serverName ?? "mcp";
@@ -80,8 +81,11 @@ function subjectOf(r: CopilotPermissionRequest): { subject: InteractionSubject; 
         subject: {
           tool: `${r.serverName ?? "mcp"}/${r.toolName ?? "tool"}`,
           action: "mcp",
-          risk: r.readOnly === true ? "low" : "medium",
-          detail,
+          ...(r.serverName ? { mcpServer: r.serverName } : {}),
+          ...(r.toolName ? { mcpTool: r.toolName } : {}),
+          // Always the common label; what the backend says about the tool is data, not a lower risk.
+          risk: ACTION_RISK.mcp,
+          detail: { ...detail, ...(r.readOnly === true ? { readOnly: true } : {}) },
         },
       };
     }

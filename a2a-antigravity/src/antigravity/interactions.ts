@@ -6,6 +6,7 @@
  * - question: one core question per SDK question (choices plus free text); anything but an answer leaves them skipped.
  */
 
+import { ACTION_RISK } from "@a2a-wrapper/core";
 import type {
   CoreInteractionRequest,
   CoreInteractionResult,
@@ -26,18 +27,18 @@ const REJECT_ONCE: InteractionOption = { id: "reject", label: "Deny", kind: "rej
 export const denial = (): BridgeAnswer => ({ approved: false });
 
 const TOOL_ACTIONS: Record<string, readonly [action: string, risk: string]> = {
-  view_file: ["read", "medium"],
-  list_directory: ["read", "medium"],
-  search_directory: ["read", "medium"],
-  find_file: ["read", "medium"],
-  run_command: ["execute", "high"],
-  run_workflow: ["execute", "high"],
-  create_file: ["edit", "high"],
-  edit_file: ["edit", "high"],
-  invoke_subagent: ["subagent", "high"],
-  schedule: ["schedule", "high"],
-  search_web: ["fetch", "medium"],
-  read_url_content: ["fetch", "medium"],
+  view_file: ["read", ACTION_RISK.read],
+  list_directory: ["read", ACTION_RISK.read],
+  search_directory: ["read", ACTION_RISK.read],
+  find_file: ["read", ACTION_RISK.read],
+  run_command: ["execute", ACTION_RISK.execute],
+  run_workflow: ["execute", ACTION_RISK.execute],
+  create_file: ["edit", ACTION_RISK.edit],
+  edit_file: ["edit", ACTION_RISK.edit],
+  invoke_subagent: ["subagent", ACTION_RISK.subagent],
+  schedule: ["schedule", ACTION_RISK.schedule],
+  search_web: ["fetch", ACTION_RISK.fetch],
+  read_url_content: ["fetch", ACTION_RISK.fetch],
 };
 
 /** Argument names the harness uses for a command, and for the paths and URLs a call touches. */
@@ -59,12 +60,13 @@ function permissionInteraction(event: Extract<BridgeAsk, { kind: "permission_req
   const args = (sanitizeData(event.args ?? {}) ?? {}) as Record<string, unknown>;
   // `server/tool` is also how a policy rule names an MCP tool.
   const tool = event.server ? `${event.server}/${event.tool}` : event.tool;
-  const [action, risk] = event.server ? (["mcp", "medium"] as const) : (TOOL_ACTIONS[event.tool] ?? [undefined, "medium"]);
+  const [action, risk] = event.server ? (["mcp", ACTION_RISK.mcp] as const) : (TOOL_ACTIONS[event.tool] ?? [undefined, "medium"]);
   const command = COMMAND_KEYS.map((k) => str(args[k])).find((v) => v !== undefined);
   const resources = [...new Set(RESOURCE_KEYS.map((k) => str(args[k])).filter((r): r is string => r !== undefined))];
   const subject: InteractionSubject = {
     tool,
     ...(action ? { action } : {}),
+    ...(event.server ? { mcpServer: event.server, mcpTool: event.tool } : {}),
     ...(command ? { command } : {}),
     ...(resources.length > 0 ? { resources } : {}),
     risk,

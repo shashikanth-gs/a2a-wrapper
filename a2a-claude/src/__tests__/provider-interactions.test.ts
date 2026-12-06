@@ -8,10 +8,11 @@
  */
 
 import { describe, expect, it, vi } from "vitest";
-import { stateName, summarizeEvent } from "@a2a-wrapper/core";
+import { ACTION_RISK, stateName, summarizeEvent } from "@a2a-wrapper/core";
 import { interactionPolicyOf } from "../server/index.js";
 import {
   UNAVAILABLE_MESSAGE,
+  mcpOf,
   nobodyWasAsked,
   permissionInteraction,
   permissionResult,
@@ -255,6 +256,35 @@ describe("ask mode: AskUserQuestion", () => {
 });
 
 describe("the mapping", () => {
+  it("configured servers settle an ambiguous name: normalised names, __ and trailing _ in a server name, the longest wins", () => {
+    expect(mcpOf("mcp__my_vault__get", ["my.vault"])).toEqual({ server: "my.vault", tool: "get" });
+    expect(mcpOf("mcp__a__b__tool", ["a__b"])).toEqual({ server: "a__b", tool: "tool" });
+    expect(mcpOf("mcp__a___tool", ["a_"])).toEqual({ server: "a_", tool: "tool" });
+    expect(mcpOf("mcp__a__b__tool", ["a", "a__b"])).toEqual({ server: "a__b", tool: "tool" });
+    expect(mcpOf("mcp__a__b__tool", ["a"])).toEqual({ server: "a", tool: "b__tool" });
+    expect(mcpOf("mcp__other__t", ["a"])).toEqual({ server: "other", tool: "t" });
+    const s = (n: string) => (permissionInteraction(n, {}, sdkOpts(), ["my.vault"]) as any).subject;
+    expect(s("mcp__my_vault__get")).toMatchObject({ action: "mcp", mcpServer: "my.vault", mcpTool: "get" });
+  });
+
+  it("an MCP tool name gives the server and the tool; an unknown server splits at the first __, a malformed name is no MCP tool", () => {
+    expect(mcpOf("mcp__vault__get_secret")).toEqual({ server: "vault", tool: "get_secret" });
+    expect(mcpOf("mcp__my_srv-2__do__it")).toEqual({ server: "my_srv-2", tool: "do__it" });
+    for (const bad of ["Bash", "mcp__", "mcp__vault", "mcp__vault__", "mcp____x"]) expect(mcpOf(bad), bad).toBeUndefined();
+    const s = (n: string) => (permissionInteraction(n, {}, sdkOpts()) as any).subject;
+    expect(s("mcp__vault").mcpServer).toBeUndefined();
+    expect(s("Bash").mcpServer).toBeUndefined();
+  });
+
+  it("risk labels follow the common table (ACTION_RISK)", () => {
+    const risk = (n: string, i: Record<string, unknown> = {}) => (permissionInteraction(n, i, sdkOpts()) as any).subject.risk;
+    expect(risk("Read", { file_path: "p" })).toBe(ACTION_RISK.read);
+    expect(risk("WebFetch", { url: "u" })).toBe(ACTION_RISK.fetch);
+    expect(risk("mcp__s__t")).toBe(ACTION_RISK.mcp);
+    expect(risk("Bash", { command: "x" })).toBe(ACTION_RISK.execute);
+    expect(risk("Write", { file_path: "f" })).toBe(ACTION_RISK.edit);
+  });
+
   it("tool calls become permission interactions with a risk and subject for rules to match", () => {
     expect(permissionInteraction("Bash", bashInput, sdkOpts())).toMatchObject({
       kind: "permission",
@@ -269,6 +299,7 @@ describe("the mapping", () => {
     expect(permissionInteraction("Read", { file_path: "/etc/hosts" }, sdkOpts())).toMatchObject({ subject: { action: "read", resources: ["/etc/hosts"], risk: "low" } });
     expect(permissionInteraction("WebFetch", { url: "https://x" }, sdkOpts())).toMatchObject({ subject: { action: "fetch", resources: ["https://x"], risk: "medium" } });
     expect(permissionInteraction("mcp__probe__secret_word", {}, sdkOpts())).toMatchObject({ subject: { tool: "mcp__probe__secret_word", action: "mcp", risk: "medium" } });
+    expect(permissionInteraction("mcp__vault__get_secret", {}, sdkOpts())).toMatchObject({ subject: { action: "mcp", mcpServer: "vault", mcpTool: "get_secret" } });
     expect(permissionInteraction("ExitPlanMode", { plan: "1. do it" }, sdkOpts({ description: undefined }))).toMatchObject({ description: "1. do it" });
     expect(permissionInteraction("Bash", bashInput, sdkOpts({ blockedPath: "/etc/passwd" }))).toMatchObject({ subject: { resources: ["/etc/passwd"] } });
   });
