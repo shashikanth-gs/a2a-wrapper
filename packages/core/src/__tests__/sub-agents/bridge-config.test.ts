@@ -5,6 +5,7 @@ import path from "node:path";
 
 import {
   buildBridgeConfig,
+  escapeEnvReferences,
   resolveBridgeConfigPath,
   writeBridgeConfig,
 } from "../../sub-agents/bridge-config.js";
@@ -371,6 +372,93 @@ describe("buildBridgeConfig — values passed through to skillmap", () => {
     expect(Object.keys(result)).not.toContain("requireAllAgents");
     expect(Object.keys(result)).not.toContain("cardRefreshMs");
   });
+});
+
+// Skillmap substitutes `${NAME}` in every string of its config file and
+// stops when NAME is unset; `$${` is its escape for a literal `${`.
+describe("buildBridgeConfig — a literal dollar-brace in values is escaped for skillmap", () => {
+  it("escapes a token and a URL that contain a reference-like text", () => {
+    const result = buildBridgeConfig({
+      agents: [
+        {
+          name: "coding",
+          agentCardUrl: "https://coding.example.com/cards/${tenant}/card.json",
+          auth: { mode: "api_key", token: "pa${ss}wo${rd", headerName: "X-Key" },
+        },
+        {
+          name: "research",
+          agentCardUrl: "https://research.example.com/",
+          auth: { mode: "bearer", token: "tok-${HOME:-x}-end" },
+        },
+      ],
+      options: DEFAULT_OPTIONS,
+      parentLogLevel: "info",
+    });
+
+    expect(result.agents[0].url).toBe("https://coding.example.com/cards/$${tenant}/card.json");
+    expect(result.agents[0].auth).toEqual({
+      mode: "api_key",
+      token: "pa$${ss}wo$${rd",
+      headerName: "X-Key",
+    });
+    expect(result.agents[1].auth).toEqual({ mode: "bearer", token: "tok-$${HOME:-x}-end" });
+    // The text written to disk has no unescaped reference left.
+    expect(JSON.stringify(result)).not.toMatch(/(^|[^$])\$\{/);
+  });
+
+  it("leaves values without a dollar-brace byte-identical", () => {
+    const result = buildBridgeConfig({
+      agents: [
+        {
+          name: "coding",
+          agentCardUrl: "https://coding.example.com/?a=$1&b={x}",
+          auth: { mode: "bearer", token: "$tok{en}$$" },
+        },
+      ],
+      options: DEFAULT_OPTIONS,
+      parentLogLevel: "info",
+    });
+
+    expect(result.agents[0].url).toBe("https://coding.example.com/?a=$1&b={x}");
+    expect(result.agents[0].auth).toEqual({ mode: "bearer", token: "$tok{en}$$" });
+  });
+});
+
+describe("escapeEnvReferences", () => {
+  it("escapes every dollar-brace in nested strings and keeps other values and keys", () => {
+    const input = {
+      "${key}": "a${b}c${d}",
+      list: ["${x}", 5, true, null],
+      nested: { deep: "$${already}" },
+      n: 0,
+    };
+    const snapshot = JSON.parse(JSON.stringify(input));
+
+    expect(escapeEnvReferences(input)).toEqual({
+      "${key}": "a$${b}c$${d}",
+      list: ["$${x}", 5, true, null],
+      nested: { deep: "$$${already}" },
+      n: 0,
+    });
+    // The input is not modified.
+    expect(input).toEqual(snapshot);
+  });
+
+  // The inverse of skillmap's own rule: `$${` yields `${`, a remaining
+  // `${NAME}` would be substituted (here: an error).
+  it.each(["plain", "${A}", "$${A}", "$$${A}", "a${b}${c}", "${", "$", "$$", "{}"])(
+    "round-trips %j through skillmap's unescape rule",
+    (text) => {
+      const unescaped = escapeEnvReferences(text).replace(
+        /\$\$\{|\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g,
+        (match: string, name: string | undefined) => {
+          if (name === undefined) return match.slice(1);
+          throw new Error(`unescaped reference to ${name}`);
+        },
+      );
+      expect(unescaped).toBe(text);
+    },
+  );
 });
 
 describe("buildBridgeConfig — representative input combinations (snapshot-style)", () => {

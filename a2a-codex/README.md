@@ -359,7 +359,7 @@ Any `a2a-codex` agent can delegate to other A2A agents. Declare them under `subA
 
 The Codex LLM sees `security__<skillId>` and `test-engineer__<skillId>` tools. MCP calls targeting the `a2a-subagents` server are enriched with `delegation: true` in sideband events for observability.
 
-The bridge is started as `npx -y a2a-mcp-skillmap@0.2.1` (the version is pinned in core), so `npx` and access to the npm registry are needed the first time. Its tools are pre-approved automatically. At startup the wrapper probes each agent card; a sub-agent that does not answer is logged as a warning and does not stop the server. Each agent may also set `auth` (`{ "mode": "bearer", "token": "${TOKEN}" }` or `{ "mode": "api_key", "token": "...", "headerName": "..." }`) and `endpointUrlOverride`.
+The bridge is started as `npx -y a2a-mcp-skillmap@1.0.0` (the version is pinned in core), so `npx` and access to the npm registry are needed the first time. Its tools are pre-approved automatically. At startup the wrapper probes each agent card; a sub-agent that does not answer is logged as a warning and does not stop the server. Each agent may also set `auth` (`{ "mode": "bearer", "token": "${TOKEN}" }` or `{ "mode": "api_key", "token": "...", "headerName": "..." }`) and `endpointUrlOverride`.
 
 See `agents/multi-agent/config.json` for a bundled lead-engineer example.
 

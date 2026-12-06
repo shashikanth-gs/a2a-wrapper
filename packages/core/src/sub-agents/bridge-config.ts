@@ -10,6 +10,12 @@
  * `http` block — stdio mode does not use it, and emitting one would
  * either be ignored by skillmap or trip its schema validation.
  *
+ * Skillmap replaces `${NAME}` references in every string of its config
+ * file with environment values. The wrapper has already resolved the
+ * values it writes (tokens, URLs, header names), so each one is escaped
+ * with skillmap's `$${` form and reaches the bridge as the literal text
+ * (see {@link escapeEnvReferences}).
+ *
  * The on-disk file is written with mode `0600` so that auth tokens
  * inlined into the document (after env-var substitution) are not
  * world-readable. The parent never deletes this file on shutdown — it
@@ -215,7 +221,36 @@ export function buildBridgeConfig(src: BridgeConfigSource): BridgeConfig {
     config.cardRefreshMs = src.options.cardRefreshMs;
   }
 
-  return config;
+  return escapeEnvReferences(config);
+}
+
+/**
+ * Escape every `${` in every string value of a bridge config document,
+ * so that `a2a-mcp-skillmap` reads the strings literally.
+ *
+ * Skillmap (1.0.0 and later) substitutes `${NAME}` and
+ * `${NAME:-default}` in all string values of its config file, and
+ * stops with a configuration error when `NAME` is unset. `$${` is its
+ * escape for a literal `${`. Everything the wrapper writes is a final
+ * value: a token whose text happens to contain `${` must arrive
+ * unchanged, not be substituted a second time.
+ *
+ * Object keys are left alone (skillmap substitutes values only), and
+ * so are numbers, booleans and `null`. The input is not modified.
+ */
+export function escapeEnvReferences<T>(value: T): T {
+  if (typeof value === "string") {
+    return value.replace(/\$\{/g, () => "$${") as T;
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => escapeEnvReferences(entry)) as T;
+  }
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, entry]) => [key, escapeEnvReferences(entry)]),
+    ) as T;
+  }
+  return value;
 }
 
 /**

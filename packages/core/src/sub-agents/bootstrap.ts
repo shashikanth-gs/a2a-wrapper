@@ -29,9 +29,10 @@
  *     the absolute target path before the throw so operators see exactly
  *     where the parent gave up.
  *   - Probe failures are logged as warnings. They never abort, and the
- *     synthesized MCP entry is returned regardless so the bridge has a
- *     chance to serve tools as sub-agents come back online (Requirement
- *     7.4).
+ *     synthesized MCP entry is returned regardless (Requirement 7.4).
+ *     The bridge does its own discovery when it starts: it serves the
+ *     sub-agents it reaches and keeps retrying the others, and it exits
+ *     when it reaches none (or, with `requireAllAgents`, not all).
  *
  * @module sub-agents/bootstrap
  */
@@ -171,9 +172,9 @@ const LOGGER_NAME = "subagents";
  *   path even if the throw is swallowed upstream (Requirement 11.4).
  * - Probe failures never throw. Each is logged as a warning and
  *   reported in the returned `probeResults`. The synthesized MCP
- *   entry is returned even when every probe failed, so the bridge
- *   has a chance to serve tools as sub-agents come back online
- *   (Requirement 7.4).
+ *   entry is returned even when every probe failed (Requirement 7.4);
+ *   whether tools appear is then decided by the bridge's own
+ *   discovery, which needs at least one sub-agent to answer.
  */
 export async function bootstrapSubAgents(
   input: BootstrapInput,
@@ -266,9 +267,9 @@ export async function bootstrapSubAgents(
   // 7. Build the canonical MCP descriptor. This always succeeds for
   //    well-formed inputs (writeBridgeConfig returns an absolute path).
   //    Returning the descriptor regardless of probe results satisfies
-  //    Requirement 7.4: even if every sub-agent is currently down,
-  //    the bridge entry is still registered so tools appear when the
-  //    sub-agents come back online.
+  //    Requirement 7.4: the bridge entry is registered whatever the
+  //    probes said, and the bridge's own discovery (which runs when the
+  //    backend launches it) decides which tools appear.
   const descriptor = buildSynthesizedMcpEntry(absoluteBridgeConfigPath);
 
   return {

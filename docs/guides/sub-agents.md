@@ -179,7 +179,7 @@ An agent that goes down later keeps its tools. A call to it returns an error res
 - **With a2a-opencode, the OpenCode server starts the bridge**, not the wrapper. The wrapper and OpenCode therefore need to see the same file system for the bridge config.
 - **With a2a-codex, the bridge's tools are pre-approved** automatically, because Codex has nobody to ask.
 - **Before a2a-codex 2.0 and a2a-antigravity 1.0, `subAgents` failed at start-up** (the reserved key was rejected).
-- **Tokens are written to the bridge config file** on disk (mode `0600`). Keep the workspace private.
+- **Tokens are written to the bridge config file** on disk (mode `0600`). Keep the workspace private. A token or URL that contains `${` reaches the sub-agent as written: the wrapper escapes it for the bridge, which substitutes environment references in its config file.
 - The remote agent sees requests from the bridge, not from your original caller. Its own authentication and permissions apply.
 
 ## Try it

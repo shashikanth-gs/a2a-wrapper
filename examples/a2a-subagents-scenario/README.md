@@ -95,7 +95,7 @@ Step 1: Verify sub-agents are reachable
 Step 2: Bootstrap (validate → write bridge config → probe)
   ℹ workspace: /tmp/a2a-scenario-XXXXXX
   ✓ descriptor.command is 'npx'
-  ✓ descriptor uses pinned skillmap version (a2a-mcp-skillmap@0.2.1)
+  ✓ descriptor uses pinned skillmap version (a2a-mcp-skillmap@1.0.0)
   ✓ bridge config written to absolute path
   ✓ bridge config contains 2 agents
   ✓ bridge config transport is 'stdio'
@@ -104,7 +104,7 @@ Step 2: Bootstrap (validate → write bridge config → probe)
   ✓ probe: research reachable (5ms, HTTP 200)
 
 Step 3: Spawn a2a-mcp-skillmap bridge via npx
-  ℹ command: npx -y a2a-mcp-skillmap@0.2.1 --config /tmp/…/subagents-bridge.json
+  ℹ command: npx -y a2a-mcp-skillmap@1.0.0 --config /tmp/…/subagents-bridge.json
   ℹ waiting 6s for bridge to start (npx download on first run)...
   ✓ bridge process is still running after startup
 
@@ -130,6 +130,7 @@ Step 5: tools/list — verify sub-agent skills are exposed
        task_status
        task_result
        task_cancel
+       task_reply
 
 Step 6: Call a tool on each sub-agent
   ℹ calling coding__review...
