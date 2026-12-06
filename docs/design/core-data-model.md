@@ -1,8 +1,8 @@
 # Core data model and provider contract
 
-Status (as of #112): **implemented** on the `integration/core-boundary-impl` branch: the guard tests, core's domain model and
+Status: **implemented, merged to `main` (#134) and released** (`@a2a-wrapper/core` 3.0.0 and the wrapper majors, since extended by core 3.1.0): the guard tests, core's domain model and
 A2A adapter, the core-owned cancel, interactions, steering and context binding runtimes, all five wrappers on
-`ProviderExecutor`, and no SDK type in the public API (#105 to #112; the issues close when the work reaches `main`).
+`ProviderExecutor`, and no SDK type in the public API (#105 to #112). Later additions, not described in the text below: `interactions.mode: "allow-all"`, `mcpServer` / `mcpTool` on the interaction subject and `ACTION_RISK` (core 3.1.0; see the [core README](../../packages/core/README.md)).
 **Still open:** a persistent `RunStore` (#69); authentication (#68) and a real `authorize` (allow-all today); provider names in
 core's public telemetry API (#114); `abortOrphan` honesty and `RunRecord.sessionRef` (#127); Codex usage semantics and version
 pinning (#129). The text below began as a proposal and keeps its original reasoning; "today" in it means before this work.

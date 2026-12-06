@@ -54,7 +54,7 @@ flowchart LR
 | `subAgents` | Other A2A agents as tools. See [Sub-agents](../guides/sub-agents.md) | core |
 | `memory` | Instructions and skills written into the workspace at start-up, in the backend's own format | core |
 | `events` | Sideband events: `enabled`, `transport` (`a2a`, `http`, `both`), `httpUrl`, `httpHeaders`, `httpTimeout` | core |
-| `interactions` | Permission prompts: `mode` (`auto`, `ask`, `allow-all`), `timeoutMs`, `onTimeout`, `autoAnswer` (`match`: `kind`, `action`, `risk`, `tool`, `mcpServer`, `mcpTool`). `ask` is for a2a-copilot, a2a-claude, a2a-opencode and a2a-antigravity; a2a-codex only has `auto` and `allow-all`. See [Working with a running task](../guides/running-tasks.md#permission-prompts-and-questions) | core |
+| `interactions` | Permission prompts: `mode` (`auto`, `ask`, `allow-all`), `timeoutMs`, `onTimeout`, `autoAnswer` (`match`: `kind`, `action`, `risk`, `tool`, `mcpServer`, `mcpTool`). `ask` is for a2a-copilot, a2a-claude, a2a-opencode and a2a-antigravity; a2a-codex only has `auto` and `allow-all` (`ask` there runs as `auto`, with a warning). `INTERACTIONS_MODE` and `--interactions` set `mode`; an unknown value is refused. The default is `auto`; `allow-all` is for containers and VMs (see the [Security Guide](../guides/security.md#allow-all-no-permissions-at-all)). A rule with an unknown `match` key is refused at start-up. See [Working with a running task](../guides/running-tasks.md#permission-prompts-and-questions) | core |
 | `otel` | OpenTelemetry. See [Observability](../guides/observability.md) | core |
 | `copilot`, `claude`, `opencode`, `codex`, `antigravity` | The backend: model, workspace, system prompt, permissions or sandbox, and so on | wrapper |
 
@@ -84,8 +84,8 @@ Per wrapper:
 | a2a-copilot | `GITHUB_TOKEN`, `COPILOT_MODEL`, `COPILOT_CLI_URL`, `WORKSPACE_DIR`, `COPILOT_PROVIDER_*` (BYOK), `MCP_<NAME>_URL`, `INTERACTIONS_MODE` |
 | a2a-claude | `ANTHROPIC_API_KEY` (read by the SDK), `CLAUDE_MODEL`, `CLAUDE_EFFORT`, `WORKSPACE_DIR`, `INTERACTIONS_MODE` |
 | a2a-opencode | `OPENCODE_URL`, `OPENCODE_MODEL`, `DIRECTORY` (not `WORKSPACE_DIR`), `OPENCODE_SERVER_PASSWORD`, `OPENCODE_API_VERSION`, `MCP_<NAME>_URL`, `INTERACTIONS_MODE` |
-| a2a-codex | `CODEX_MODEL`, `WORKSPACE_DIR`, `CODEX_HOME` |
-| a2a-antigravity | `GEMINI_API_KEY`, `GEMINI_MODEL`, `ANTIGRAVITY_AUTH_MODE`, `ANTIGRAVITY_PYTHON`, `GOOGLE_PROJECT`, `GOOGLE_LOCATION`, `WORKSPACE_DIR` |
+| a2a-codex | `CODEX_MODEL`, `WORKSPACE_DIR`, `CODEX_HOME`, `INTERACTIONS_MODE` (`auto` or `allow-all`) |
+| a2a-antigravity | `GEMINI_API_KEY`, `GEMINI_MODEL`, `ANTIGRAVITY_AUTH_MODE`, `ANTIGRAVITY_PYTHON`, `GOOGLE_PROJECT`, `GOOGLE_LOCATION`, `WORKSPACE_DIR`, `INTERACTIONS_MODE` |
 
 `HOSTNAME` deserves a note: Docker sets it to the container id and many shells export the machine name. Such a value is not a bind address and is ignored; only an IP address or `localhost` in `HOSTNAME` is used. Use `BIND_HOST` or `--hostname` to be explicit.
 
@@ -104,7 +104,7 @@ Shared by all wrappers:
 | `--log-level <level>` | `debug`, `info`, `warn`, `error` |
 | `--help`, `-h`, `--version`, `-v` | |
 
-Each wrapper adds its own: `--model`, a workspace flag (`--workspace`; `--directory` in a2a-opencode), `--interactions` where supported, and backend flags such as `--permission-mode` (a2a-claude), `--opencode-url` and `--api-version` (a2a-opencode), `--auth-mode` and the `setup` subcommand (a2a-antigravity). Run `<wrapper> --help` for the list.
+Each wrapper adds its own: `--model`, a workspace flag (`--workspace`; `--directory` in a2a-opencode), `--interactions <auto|ask|allow-all>` (all five; `auto|allow-all` in a2a-codex), and backend flags such as `--permission-mode` (a2a-claude), `--opencode-url` and `--api-version` (a2a-opencode), `--auth-mode` and the `setup` subcommand (a2a-antigravity). Run `<wrapper> --help` for the list.
 
 ## Metadata keys on the wire
 

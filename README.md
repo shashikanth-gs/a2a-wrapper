@@ -43,7 +43,7 @@ Coding agents are good at working in a repository, but each one is a CLI or an S
 
 ## Quick start
 
-You need Node 20 or later and a GitHub account with Copilot access. Commands are for bash or zsh (on Windows, Git Bash or WSL).
+You need Node 20.19 or later (or 22.12+; the Copilot SDK requires it) and a GitHub account with Copilot access. Commands are for bash or zsh (on Windows, Git Bash or WSL).
 
 **1. Start the agent**
 
@@ -117,14 +117,14 @@ All five do the same on the outside: streaming, multi-turn conversations by `con
 | **You need** | Copilot access or a BYOK endpoint | `ANTHROPIC_API_KEY` | `opencode serve` | `codex login` | `GEMINI_API_KEY`, Python 3.10+ |
 | **Port** | 3000 | 3030 | 3000 | 3020 | 3040 |
 | Steer a running task | Yes | Yes | On OpenCode 2.x | No, queued | No, queued |
-| Can ask the client for permission | Yes | Yes | Yes | **No** | **No** |
+| Can ask the client for permission | Yes | Yes | Yes | **No** | Yes |
 | If nobody is asked | Approves all | `permissionMode` decides | Allows all | Sandbox decides | Policy rules decide |
 | Cost per task | If reported | Yes | If reported | No | No |
 | JSON-schema output | No | Yes | No | No | Unverified |
 | [Docker image](docs/guides/docker.md) (build it yourself) | Yes | Yes | Yes | Yes | Yes |
 | Latest on npm | [![npm](https://img.shields.io/npm/v/a2a-copilot.svg?label=)](https://www.npmjs.com/package/a2a-copilot) | [![npm](https://img.shields.io/npm/v/a2a-claude.svg?label=)](https://www.npmjs.com/package/a2a-claude) | [![npm](https://img.shields.io/npm/v/a2a-opencode.svg?label=)](https://www.npmjs.com/package/a2a-opencode) | [![npm](https://img.shields.io/npm/v/a2a-codex.svg?label=)](https://www.npmjs.com/package/a2a-codex) | [![npm](https://img.shields.io/npm/v/a2a-antigravity.svg?label=)](https://www.npmjs.com/package/a2a-antigravity) |
 
-Two gaps to know before you choose: **Codex cannot ask anyone for permission**; its sandbox mode is the guardrail. Details, limits and what was tested for each provider are in [Choose a provider](docs/getting-started/choose-a-provider.md).
+One gap to know before you choose: **Codex cannot ask anyone for permission**; its sandbox mode is the guardrail. Every wrapper also has `interactions.mode: "allow-all"` (nobody is asked, everything is accepted; containers and VMs only, off by default, see the [Security Guide](docs/guides/security.md#allow-all-no-permissions-at-all)). Details, limits and what was tested for each provider are in [Choose a provider](docs/getting-started/choose-a-provider.md).
 
 ## How it works
 
@@ -160,7 +160,7 @@ The server speaks A2A v1.0 and v0.3 on the same port and picks one per request f
 
 ## What is tested
 
-CI runs the unit and golden tests on Linux with Node 20 and 22. Live runs against real backends have so far been on Windows. Real backends on macOS and Linux, has not been tested. CI also builds the Docker images and checks that they start; replies from inside a container have not been tested.
+CI runs the unit and golden tests on Linux with Node 20 and 22. Live runs against real backends have so far been on Windows. Real backends on macOS and Linux have not been tested. CI also builds the Docker images and checks that they start; replies from inside a container have not been tested.
 
 Upgrading from an earlier major version? The breaking changes, per package, are in [Upgrading](docs/guides/upgrading.md).
 

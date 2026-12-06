@@ -2,7 +2,7 @@
 
 Start one wrapper, read its agent card, send it a message. Every wrapper works the same way from the outside, so the client side below is identical for all five.
 
-You need Node 20 or later. Shell commands are written for bash or zsh; on Windows use Git Bash or WSL, or the PowerShell form given in step 2.
+You need Node 20 or later (Node 20.19+ or 22.12+ for a2a-copilot, the Copilot SDK's own requirement). Shell commands are written for bash or zsh; on Windows use Git Bash or WSL, or the PowerShell form given in step 2.
 
 - [1. Start an agent](#1-start-an-agent)
 - [2. Talk to it](#2-talk-to-it)

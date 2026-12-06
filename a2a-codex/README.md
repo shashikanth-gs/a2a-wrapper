@@ -546,7 +546,7 @@ console.log(summary);
 - **A failed turn fails the task.** A stream that reports `turn.failed` now ends the task `failed` with the turn's error and a `code` (`auth`, `rate_limit`, `unavailable`, `backend`); it used to complete with an empty answer.
 - **The response artifact id is `response-<taskId>-<turn>`**, so the turns of one task (queue, interrupt) do not replace each other's answer. Do not parse the old ids.
 - **The default model is `auto`.** With no model configured, 1.7.2 let Codex use its own default (for example the one pinned in `~/.codex/config.toml`); now the wrapper picks the first model your account lists. Set `codex.model` or `CODEX_MODEL` to keep a specific one.
-- **`@openai/codex-sdk` is `^0.171.0`** (it was `^0.137.0`), which bundles Codex CLI 0.171.0.
+- **`@openai/codex-sdk` is `^0.171.0`** (it was `^0.137.0`), which bundles Codex CLI 0.171.0. Release 2.1.0 moved it on to `^0.174.0`: see [Upgrading to Codex 0.174](#upgrading-to-codex-0174).
 - New and additive: `queue` / `interrupt` for a running task, MCP `defaultToolsApprovalMode` / `toolApprovalModes`, the `otel` config section, the `taskStore` and `runStore` options.
 
 ## Upgrading to Codex 0.174

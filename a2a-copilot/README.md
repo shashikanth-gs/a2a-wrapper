@@ -327,6 +327,24 @@ Also exported: `CopilotProvider`, `buildAgentCard`, `interactionPolicyOf`, `regi
 - Small differences in what a client sees: no redundant `submitted` status after the initial task snapshot; the completed
   status also carries `urn:a2a-wrapper:usage:v1`; a failed status carries a `code`.
 
+#### Upgrading to 3.0 (Copilot SDK 2)
+
+`@github/copilot-sdk` is deprecated; 3.0 uses `@microsoft/copilot-sdk` 2.0.8. Config files, flags, environment variables and
+stored Copilot sessions keep working. What changes:
+
+- An external Copilot CLI server (`copilot.cliUrl`) must speak SDK protocol 4: upgrade it together with the wrapper.
+- `cliUrl` accepts `host:port` or a port, optionally with `http://`; anything else is refused at start-up. With `cliUrl` the
+  `otel.backend.copilot` exporter settings are not passed on (they never reached that server); a warning says so.
+- The platform runtime package is `@microsoft/copilot-sdk-<platform>` (mind offline mirrors and allow-lists).
+- BYOK is sent as a named provider with Copilot's own models switched off. The config is unchanged, and a session created with
+  a BYOK `copilot.provider` can be resumed after the provider is removed from the config.
+- With `interactions.mode: "ask"`, denying a permission request without feedback no longer leaves the task `working` until
+  `timeouts.prompt`: the model is told of the denial and answers it.
+- `interactions.mode: "allow-all"` is new (see [`allow-all`](#allow-all-no-permissions-at-all)), and an MCP request carries
+  `mcpServer` / `mcpTool` for `autoAnswer` rules.
+- **`autoAnswer` decline rules now deny in `auto` mode too.** Before, the pre-tool hook approved every call first and the rule was
+  silently ignored. Without rules nothing changes.
+
 ## Configuration
 
 Config is resolved in priority order: **defaults ← JSON file ← env vars ← CLI flags**

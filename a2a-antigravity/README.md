@@ -199,7 +199,7 @@ in the header of `requirements.txt` (needs [uv](https://docs.astral.sh/uv/)); ad
 
 The managed environment is, most specific first: `$A2A_ANTIGRAVITY_VENV` (the exact directory) if set, else
 `$A2A_ANTIGRAVITY_HOME/venv` if set, else the directory the last `setup --venv-dir` used, else
-`%LOCALAPPDATA%2a-antigravityenv` (Windows), `~/Library/Caches/a2a-antigravity/venv` (macOS)
+`%LOCALAPPDATA%\a2a-antigravity\venv` (Windows), `~/Library/Caches/a2a-antigravity/venv` (macOS)
 or `${XDG_CACHE_HOME:-~/.cache}/a2a-antigravity/venv` (Linux). Before 1.0.0 `A2A_ANTIGRAVITY_HOME` won over
 `A2A_ANTIGRAVITY_VENV` when both were set.
 

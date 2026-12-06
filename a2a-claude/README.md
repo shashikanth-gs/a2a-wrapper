@@ -29,7 +29,7 @@ Claude is Anthropic's model family, and the Claude Agent SDK gives it a producti
 - Token usage and per-turn cost on the task status (`x-usage`, see [Usage and cost](#usage-and-cost))
 - Optional OpenTelemetry tracing, including pass-through to the Claude subprocess (see [Other top-level sections](#other-top-level-sections))
 - JSON config file with layered overrides (JSON → env vars → CLI flags)
-- A `Dockerfile` is included (built from the monorepo root; the image is not built or tested in CI)
+- A `Dockerfile` is included (built from the monorepo root; CI builds the image and checks that it starts on pull requests that touch code or Docker files; see [Docker](#docker))
 - TypeScript source with full type declarations
 
 ## Quick Start
@@ -787,7 +787,7 @@ await handle.shutdown();
   ("Claude API error (HTTP 529)." and the like; the API's own text is not echoed) and code `auth` for HTTP 401/403, `backend`
   otherwise. In `0.4.1` such a task completed with the error text as its answer.
 - The package no longer depends on `@a2a-js/sdk`, and the pinned `@anthropic-ai/claude-agent-sdk` moved from `0.3.245` to
-  `0.3.330`. MCP servers are now sent to the bundled Claude executable in the initialize request instead of on its command line.
+  `0.3.330` (1.1.0 moved it to `0.3.337`, bundled Claude Code 2.1.337, with no config or API change). MCP servers are now sent to the bundled Claude executable in the initialize request instead of on its command line.
 - `claude.model` values `auto` and `default` now mean "let the SDK choose" and are no longer passed to the SDK as a model name.
 
 Also exported: `ClaudeProvider`, `buildAgentCard`, `interactionPolicyOf`, `registryOptionsOf`, `resolveConfig`,
