@@ -146,7 +146,7 @@ Core 3.1.0 and a2a-claude 1.1.0, a2a-opencode 2.1.0, a2a-codex 2.1.0 and a2a-ant
 | `@openai/codex-sdk` `^0.174.0` (Codex CLI 0.174.0). `approvalPolicy: "untrusted"` is no longer supported by Codex: **the server refuses to start with it**, and it is gone from the config type and schema. `on-failure` is honored by Codex as `on-request`; the wrapper keeps passing `never`. A directory removed from `codex.additionalDirectories` still stops being writable on resume. The wrapper sets `mcp_optional_startup_grace_ms = 0` when MCP servers are configured. `POST /context/build` passes `approvalPolicy: "never"` | a2a-codex | Change `approvalPolicy: "untrusted"` to another value. Details: [Upgrading to Codex 0.174](../../a2a-codex/README.md#upgrading-to-codex-0174) |
 | `@anthropic-ai/claude-agent-sdk` 0.3.330 to 0.3.337 (Claude Code 2.1.337): on most current 1M-context models auto-compact now defaults near 400K tokens (rolling out), and the built-in sub-agent tool's `tool_call_end` no longer opens with the list of tools it called | a2a-claude | Nothing |
 | The Python dependency tree is pinned in `requirements.txt` (`google-antigravity` stays 0.1.24), so `a2a-antigravity setup` and the Docker image install the same versions every time. On Intel macOS only, `cryptography` is held at 48.0.1 (the last release with a wheel there), which has known advisories | a2a-antigravity | Run `a2a-antigravity setup` again (or `pip install -r requirements.txt`) to get the pinned set |
-| Docker images: each wrapper has a `Dockerfile` (not published), see [Docker](docker.md) | All five | Nothing |
+| Docker images: each wrapper has a `Dockerfile` (one build command), see [Docker](docker.md) | All five | Nothing |
 
 ## How these notes were checked
 

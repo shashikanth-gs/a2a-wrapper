@@ -162,4 +162,4 @@ Rules on top of allow-all:
 
 ## How this page was checked
 
-The behaviour here is taken from the source and from the wrappers' recorded-scenario tests. Delivery modes and permission prompts were not exercised against a live backend while writing this page; a2a-antigravity's prompts were checked live later (see its README).
+The behaviour here is taken from the source and is covered by the wrappers' recorded-scenario tests. Steering, permission prompts and questions were also run against real OpenCode 2.x servers, and permission prompts and a model question against the real Antigravity SDK (see [Compatibility](../reference/compatibility.md)).

@@ -34,6 +34,7 @@ For looking something up.
 |---|---|
 | [Configuration](reference/configuration.md) | Endpoints, ports, config sections, environment variables and CLI flags that all wrappers share |
 | [OTel attribute ownership](reference/otel-attribute-ownership.md) | Which span attribute is set by whom |
+| [Compatibility](reference/compatibility.md) | Operating systems, Node versions, Docker and backends: what CI runs, what was run against a real service, and how to report an environment that fails |
 | Wrapper READMEs: [a2a-copilot](../a2a-copilot/README.md), [a2a-claude](../a2a-claude/README.md), [a2a-opencode](../a2a-opencode/README.md), [a2a-codex](../a2a-codex/README.md), [a2a-antigravity](../a2a-antigravity/README.md) | Every backend-specific key, flag and behaviour |
 | [`@a2a-wrapper/core` README](../packages/core/README.md) | The library API: provider contract, server factory, stores, telemetry |
 

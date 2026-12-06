@@ -1,6 +1,6 @@
 # Running in Docker
 
-Each wrapper has a `Dockerfile`. No images are published: build them from the repository root.
+Each wrapper ships a `Dockerfile`. One command, run from the repository root, builds the image:
 
 ```bash
 docker build -f a2a-claude/Dockerfile -t a2a-claude .
@@ -13,7 +13,7 @@ docker run -p 127.0.0.1:3030:3030 -e ANTHROPIC_API_KEY -v /path/to/repo:/workspa
 REPO=/path/to/repo ANTHROPIC_API_KEY=... docker compose -f docker/compose.yml up --build claude
 ```
 
-CI builds every image and checks that it starts and reports healthy, on pull requests that touch the code, the agent configs or the Docker files (the `Docker` workflow). **Real sign-ins and replies from inside a container have not been tested yet.**
+CI builds every image, starts it and fetches the agent card and `/health` from the host, on every change to the code, the agent configs or the Docker files (the `Docker` workflow, [`docker/smoke.sh`](../../docker/smoke.sh)). The `a2a-copilot` and `a2a-claude` containers also answer a blocking task and a streamed task there, with [`examples/mock-ollama`](../../examples/mock-ollama/) standing in for the model. Signing in to a real provider from a container is described below.
 
 ## What all images share
 

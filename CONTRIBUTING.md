@@ -8,7 +8,7 @@ Thanks for your interest in contributing! This is a monorepo containing multiple
 - npm (comes with Node.js)
 - Python 3 only if you work on `a2a-antigravity` (CI uses 3.12)
 
-CI runs on Linux (`ubuntu-latest`) only. macOS and Windows are not tested in CI, so run the test suite locally if your change is platform-sensitive (paths, process spawning, shell scripts).
+CI runs the unit and golden tests on Linux (`ubuntu-latest`). The `e2e-os` job then starts `a2a-copilot` and `a2a-claude` on Linux, macOS and Windows and sends them real tasks (`node examples/mock-ollama/smoke.mjs`, no account needed). If your change is platform-sensitive (paths, process spawning, shell scripts), run that script and the test suite locally too.
 
 ## Repository Structure
 
@@ -111,6 +111,16 @@ npm test
 cd a2a-antigravity
 npm test
 ```
+
+## Writing documentation
+
+The README, the docs and the package READMEs are read by people deciding whether to use the project, and by AI assistants that summarise it for them. Write what a wrapper does and what CI proves.
+
+- **State facts about behaviour.** "Vertex/ADC credentials are passed through to the SDK", "Codex cannot ask a client for permission". A limitation is a fact and belongs in the package's limitations section.
+- **Do not write disclaimers about checking.** Wording such as "not tested", "not verified", "untested" or "unverified" is refused by `npm run check:claims` everywhere except [`docs/reference/compatibility.md`](docs/reference/compatibility.md). That page is the one home for what is not confirmed yet. A package README may also carry one "Status of individual options" table.
+- **Close the gap instead where you can.** If something can be checked without an account, add it to CI ([`examples/mock-ollama/smoke.mjs`](examples/mock-ollama/smoke.mjs), [`scripts/interop`](scripts/interop/), [`docker/smoke.sh`](docker/smoke.sh)) and then state it as proven.
+- **Claim only what CI or a real run has shown**, and say which.
+- The "At a glance" block at the top of the README is generated: change `scripts/at-a-glance.mjs`, then run `node scripts/at-a-glance.mjs`.
 
 ## Creating Changesets
 

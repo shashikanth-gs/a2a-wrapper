@@ -44,6 +44,9 @@ jobs:
       - name: Check examples, samples and documentation snippets
         run: npm run check:examples
 
+      - name: Check documentation wording and the generated README block
+        run: npm run check:claims
+
   # A real turn on each operating system. examples/mock-ollama is a scripted stand-in for the model, so no
   # account, key or secret is used: the wrapper, the backend SDK and its native CLI binary are the real ones.
   # For a2a-copilot and for a2a-claude the script fetches the agent card, sends a blocking task and a
@@ -81,6 +84,47 @@ jobs:
 
       - name: Send real tasks to a2a-copilot and a2a-claude
         run: node examples/mock-ollama/smoke.mjs
+
+  # The official A2A SDK clients (JavaScript and Python) against real a2a-copilot and a2a-claude servers:
+  # JSON-RPC and REST, A2A 1.0 and 0.3, without and with streaming. See scripts/interop/README.md.
+  interop:
+    name: Official A2A SDK clients (JavaScript, Python)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scripts/interop/requirements.txt
+
+      - name: Install dependencies
+        run: |
+          npm install
+          pip install -r scripts/interop/requirements.txt
+
+      - name: Build core, a2a-copilot and a2a-claude
+        run: |
+          npm run build -w @a2a-wrapper/core
+          npm run build -w a2a-copilot
+          npm run build -w a2a-claude
+
+      - name: Run the official clients against both wrappers
+        run: >
+          node examples/mock-ollama/smoke.mjs
+          --also "node scripts/interop/js-client.mjs"
+          --also "python scripts/interop/py_client.py"
 
   antigravity-python-smoke:
     name: Antigravity Python Setup Smoke

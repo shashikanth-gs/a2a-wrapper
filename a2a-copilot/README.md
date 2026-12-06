@@ -1196,7 +1196,6 @@ If you see `ERR_MODULE_NOT_FOUND` referencing `vscode-jsonrpc/node`, run `npm in
 - No built-in persistent store: from the CLI, conversations and tasks are forgotten on restart (see [What survives a restart](#what-survives-a-restart)).
 - By default every permission request is approved (see [Permissions and questions](#permissions-and-questions-interactions)). Give the agent a workspace it may change.
 - `cost` is whatever Copilot reports per call; it is never computed from token prices.
-- Replies from inside the Docker image have not been tested (see [Docker](#docker)).
 
 ## Related Packages
 
