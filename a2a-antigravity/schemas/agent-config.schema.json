@@ -1048,9 +1048,20 @@
           "description": "URL of the sub-agent's A2A agent card. Required.\n\nTypically `https://<host>/.well-known/agent-card.json`, but any URL the bridge can probe is valid. Must use the `http:` or `https:` protocol.",
           "type": "string"
         },
+        "allowedHosts": {
+          "description": "Additional hosts the bridge may call for this sub-agent, each as `host` or `host:port` (for example `\"api.coding.example.com\"` or `\"10.0.0.5:8443\"`). Passed through to `a2a-mcp-skillmap`.\n\nThe bridge only calls endpoints on the origin of the URL it was given ( {@link  endpointUrlOverride }  when set, otherwise  {@link  agentCardUrl } ). List a host here when the agent card advertises its endpoint on another host or port. The credentials in  {@link  auth }  are sent to the configured origin only, never to these hosts.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "auth": {
           "$ref": "#/definitions/SubAgentAuthConfig",
           "description": "Outbound credentials the bridge presents when calling this sub-agent. Forwarded verbatim into the bridge config.\n\nOmitting this field is equivalent to `{ mode: \"none\" }`."
+        },
+        "cardTimeoutMs": {
+          "description": "Time limit in milliseconds for fetching this sub-agent's card. Passed through to `a2a-mcp-skillmap`, whose default is `10000`. A whole number from 1 to 2147483647.",
+          "type": "number"
         },
         "endpointUrlOverride": {
           "description": "Optional override for the URL the bridge probes. Useful when the agent card declares an endpoint that differs from where the agent is actually reachable (NAT, port-forward, internal vs external).\n\nWhen set, this URL is passed to the bridge instead of  {@link  agentCardUrl } . The bridge still resolves a card from this URL — point it at a card URL or a base URL it can probe under `/.well-known/`. Must use the `http:` or `https:` protocol.",
@@ -1059,6 +1070,10 @@
         "name": {
           "description": "Stable identifier for this sub-agent. Becomes the prefix on generated MCP tool names (`{name}__{skillId}`). Required.\n\n1 to 32 characters: ASCII letters, digits, hyphens, and underscores (must match `/^[A-Za-z0-9_-]{1,32}$/`, the agent-name rule of `a2a-mcp-skillmap`). Must be unique across all entries in the `subAgents.agents` array.",
           "type": "string"
+        },
+        "requestTimeoutMs": {
+          "description": "Time limit in milliseconds for one A2A request to this sub-agent. Passed through to `a2a-mcp-skillmap`, whose default is `60000`. A whole number from 1 to 2147483647.",
+          "type": "number"
         }
       },
       "required": [
@@ -1092,9 +1107,17 @@
       "additionalProperties": false,
       "description": "Optional knobs that apply to the bridge process as a whole, not to any single sub-agent.",
       "properties": {
+        "cardRefreshMs": {
+          "description": "Interval in milliseconds at which the bridge re-fetches the cards of sub-agents that resolved, so added or removed skills show up as tools without a restart. Passed through to `a2a-mcp-skillmap`.\n\n`0` (skillmap's default when unset) turns the periodic check off. Sub-agents that were unavailable at start-up are retried either way. A whole number from 0 to 2147483647.",
+          "type": "number"
+        },
         "probeTimeoutMs": {
           "description": "Probe timeout in milliseconds for the startup reachability check the parent performs against each sub-agent. Defaults to `5000` when unset.",
           "type": "number"
+        },
+        "requireAllAgents": {
+          "description": "Whether the bridge refuses to start unless every sub-agent's card resolves. Passed through to `a2a-mcp-skillmap`.\n\nWhen unset or `false`, the bridge starts as long as at least one sub-agent resolves, serves the tools of those that did, and keeps retrying the others. When `true`, one unavailable sub-agent stops the bridge, and the parent then has no sub-agent tools at all.",
+          "type": "boolean"
         },
         "responseMode": {
           "description": "Skillmap response shaping mode passed through to the bridge config. Defaults to `\"artifact\"` when unset.",

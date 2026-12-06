@@ -41,7 +41,11 @@ export { SKILLMAP_PACKAGE_VERSION } from "./version.js";
 
 // ─── Functions ──────────────────────────────────────────────────────────────
 
-export { validateSubAgents, SubAgentValidationError } from "./validate.js";
+export {
+  validateSubAgents,
+  validateSubAgentsOptions,
+  SubAgentValidationError,
+} from "./validate.js";
 export {
   buildBridgeConfig,
   resolveBridgeConfigPath,

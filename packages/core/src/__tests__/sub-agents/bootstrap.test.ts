@@ -227,6 +227,79 @@ describe("bootstrapSubAgents — happy path", () => {
   });
 });
 
+describe("bootstrapSubAgents — values passed through to skillmap", () => {
+  let fixture: ServerFixture;
+
+  beforeEach(async () => {
+    fixture = await startServer((_req, res) => {
+      res.statusCode = 200;
+      res.end("{}");
+    });
+  });
+
+  afterEach(async () => {
+    await fixture.close();
+  });
+
+  it("writes per-agent and bridge-wide values into the bridge config", async () => {
+    const result = await bootstrapSubAgents({
+      subAgents: {
+        agents: [
+          {
+            name: "alpha",
+            agentCardUrl: fixture.url,
+            allowedHosts: ["api.alpha.example.com:8443"],
+            cardTimeoutMs: 3000,
+            requestTimeoutMs: 120_000,
+          },
+        ],
+        options: { requireAllAgents: true, cardRefreshMs: 60_000 },
+      },
+      workspaceDir,
+      parentLogLevel: "info",
+      existingMcpKeys: NO_RESERVED,
+    });
+
+    const parsed = JSON.parse(await fs.readFile(result.bridgeConfigPath, "utf-8"));
+    expect(parsed).toEqual({
+      agents: [
+        {
+          url: fixture.url,
+          name: "alpha",
+          allowedHosts: ["api.alpha.example.com:8443"],
+          cardTimeoutMs: 3000,
+          requestTimeoutMs: 120_000,
+        },
+      ],
+      transport: "stdio",
+      responseMode: "artifact",
+      logging: { level: "info" },
+      requireAllAgents: true,
+      cardRefreshMs: 60_000,
+    });
+  });
+
+  it("throws on an invalid cardRefreshMs without creating the bridge config", async () => {
+    await expect(
+      bootstrapSubAgents({
+        subAgents: {
+          agents: [{ name: "alpha", agentCardUrl: fixture.url }],
+          options: { cardRefreshMs: -1 },
+        },
+        workspaceDir,
+        parentLogLevel: "info",
+        existingMcpKeys: NO_RESERVED,
+      }),
+    ).rejects.toMatchObject({
+      name: "SubAgentValidationError",
+      details: { reason: "invalid_option" },
+    });
+
+    const a2aDir = path.join(workspaceDir, ".a2a");
+    await expect(fs.access(a2aDir)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+});
+
 describe("bootstrapSubAgents — validation failures abort before filesystem writes", () => {
   // Requirement 1.1, 11.4: validation failures throw before any I/O so
   // the .a2a/ directory should not appear on disk afterward.

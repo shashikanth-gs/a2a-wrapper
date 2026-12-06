@@ -285,6 +285,74 @@ describe("buildBridgeConfig — top-level shape", () => {
   });
 });
 
+describe("buildBridgeConfig — values passed through to skillmap", () => {
+  const agent: SubAgentConfig = {
+    name: "coding",
+    agentCardUrl: "https://coding.example.com/",
+  };
+
+  it("emits allowedHosts, cardTimeoutMs and requestTimeoutMs when set", () => {
+    const allowedHosts = ["api.coding.example.com", "10.0.0.5:8443"];
+    const result = buildBridgeConfig({
+      agents: [{ ...agent, allowedHosts, cardTimeoutMs: 3000, requestTimeoutMs: 120_000 }],
+      options: DEFAULT_OPTIONS,
+      parentLogLevel: "info",
+    });
+
+    expect(result.agents).toEqual([
+      {
+        url: "https://coding.example.com/",
+        name: "coding",
+        allowedHosts,
+        cardTimeoutMs: 3000,
+        requestTimeoutMs: 120_000,
+      },
+    ]);
+    // A copy, so later changes to the source config do not reach the document.
+    expect(result.agents[0].allowedHosts).not.toBe(allowedHosts);
+  });
+
+  it("omits the per-agent keys when unset, and an empty allowedHosts", () => {
+    const result = buildBridgeConfig({
+      agents: [agent, { ...agent, name: "other", allowedHosts: [] }],
+      options: DEFAULT_OPTIONS,
+      parentLogLevel: "info",
+    });
+
+    expect(Object.keys(result.agents[0])).toEqual(["url", "name"]);
+    expect(Object.keys(result.agents[1])).toEqual(["url", "name"]);
+  });
+
+  it("emits requireAllAgents and cardRefreshMs when set, including false and 0", () => {
+    const on = buildBridgeConfig({
+      agents: [agent],
+      options: { ...DEFAULT_OPTIONS, requireAllAgents: true, cardRefreshMs: 60_000 },
+      parentLogLevel: "info",
+    });
+    expect(on.requireAllAgents).toBe(true);
+    expect(on.cardRefreshMs).toBe(60_000);
+
+    const off = buildBridgeConfig({
+      agents: [agent],
+      options: { ...DEFAULT_OPTIONS, requireAllAgents: false, cardRefreshMs: 0 },
+      parentLogLevel: "info",
+    });
+    expect(off.requireAllAgents).toBe(false);
+    expect(off.cardRefreshMs).toBe(0);
+  });
+
+  it("omits requireAllAgents and cardRefreshMs when unset", () => {
+    const result = buildBridgeConfig({
+      agents: [agent],
+      options: DEFAULT_OPTIONS,
+      parentLogLevel: "info",
+    });
+
+    expect(Object.keys(result)).not.toContain("requireAllAgents");
+    expect(Object.keys(result)).not.toContain("cardRefreshMs");
+  });
+});
+
 describe("buildBridgeConfig — representative input combinations (snapshot-style)", () => {
   it("matches the expected shape with one bearer-auth agent and no override", () => {
     const result = buildBridgeConfig({

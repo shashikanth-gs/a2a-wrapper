@@ -3,6 +3,7 @@ import {
   SUB_AGENT_NAME_MAX_LENGTH,
   SubAgentValidationError,
   validateSubAgents,
+  validateSubAgentsOptions,
 } from "../../sub-agents/validate.js";
 import { SUBAGENTS_MCP_KEY } from "../../sub-agents/types.js";
 import type { SubAgentConfig } from "../../sub-agents/types.js";
@@ -469,4 +470,116 @@ describe("validateSubAgents — happy paths and structural preservation", () => 
     expect(result.agents).toHaveLength(3);
     expect(result.agents.map((a) => a.name)).toEqual(["Coding-1", "research_2", "ABC123"]);
   });
+});
+
+// ─── Values passed through to skillmap ──────────────────────────────────────
+
+describe("validateSubAgents — allowedHosts, cardTimeoutMs, requestTimeoutMs", () => {
+  const base = { name: "coding", agentCardUrl: "https://coding.example.com/" };
+
+  it("preserves valid values and copies the allowedHosts array", () => {
+    const allowedHosts = ["api.coding.example.com", "10.0.0.5:8443", "[::1]:9000", "localhost"];
+    const result = validateSubAgents(
+      [{ ...base, allowedHosts, cardTimeoutMs: 1, requestTimeoutMs: 2_147_483_647 }],
+      NO_RESERVED,
+    );
+
+    expect(result.warnings).toEqual([]);
+    expect(result.agents[0]).toEqual({
+      ...base,
+      allowedHosts,
+      cardTimeoutMs: 1,
+      requestTimeoutMs: 2_147_483_647,
+    });
+    expect(result.agents[0].allowedHosts).not.toBe(allowedHosts);
+  });
+
+  it("leaves the keys out when the values are unset", () => {
+    const result = validateSubAgents([base], NO_RESERVED);
+    expect(Object.keys(result.agents[0])).toEqual(["name", "agentCardUrl"]);
+  });
+
+  it("drops an empty allowedHosts array", () => {
+    const result = validateSubAgents([{ ...base, allowedHosts: [] }], NO_RESERVED);
+    expect(Object.keys(result.agents[0])).not.toContain("allowedHosts");
+  });
+
+  it.each([
+    ["a URL with a scheme", ["https://api.example.com"]],
+    ["a host with a path", ["api.example.com/a2a"]],
+    ["an empty string", [""]],
+    ["a wildcard", ["*.example.com"]],
+    ["a non-string entry", [8443]],
+    ["a bare string instead of an array", "api.example.com"],
+  ])("throws invalid_allowed_hosts for %s", (_label, allowedHosts) => {
+    const agents = [{ ...base, allowedHosts }] as unknown as SubAgentConfig[];
+    const err = expectReason(
+      () => validateSubAgents(agents, NO_RESERVED),
+      "invalid_allowed_hosts",
+    );
+    expect(err.details.index).toBe(0);
+    expect(err.details.subAgentName).toBe("coding");
+    expect(err.message).toContain("allowedHosts");
+  });
+
+  it.each([
+    ["cardTimeoutMs", 0],
+    ["cardTimeoutMs", -5],
+    ["cardTimeoutMs", 1.5],
+    ["cardTimeoutMs", "5000"],
+    ["requestTimeoutMs", 0],
+    ["requestTimeoutMs", Number.NaN],
+    ["requestTimeoutMs", Number.POSITIVE_INFINITY],
+    ["requestTimeoutMs", 2_147_483_648],
+  ] as const)("throws invalid_timeout when %s is %s", (field, value) => {
+    const agents = [{ ...base, [field]: value }] as unknown as SubAgentConfig[];
+    const err = expectReason(() => validateSubAgents(agents, NO_RESERVED), "invalid_timeout");
+    expect(err.details.index).toBe(0);
+    expect(err.details.subAgentName).toBe("coding");
+    expect(err.message).toContain(field);
+  });
+});
+
+describe("validateSubAgentsOptions", () => {
+  it("returns an empty object when options are absent or carry neither value", () => {
+    expect(validateSubAgentsOptions(undefined)).toEqual({});
+    expect(
+      validateSubAgentsOptions({ responseMode: "raw", probeTimeoutMs: 1, syncBudgetMs: 2 }),
+    ).toEqual({});
+  });
+
+  it("returns the values that are set, including false and 0", () => {
+    expect(validateSubAgentsOptions({ requireAllAgents: false, cardRefreshMs: 0 })).toEqual({
+      requireAllAgents: false,
+      cardRefreshMs: 0,
+    });
+    expect(validateSubAgentsOptions({ requireAllAgents: true })).toEqual({
+      requireAllAgents: true,
+    });
+    expect(validateSubAgentsOptions({ cardRefreshMs: 60_000 })).toEqual({
+      cardRefreshMs: 60_000,
+    });
+  });
+
+  it.each([["true"], [1], [{}]])(
+    "throws invalid_option when requireAllAgents is %j",
+    (value) => {
+      const err = expectReason(
+        () => validateSubAgentsOptions({ requireAllAgents: value } as never),
+        "invalid_option",
+      );
+      expect(err.message).toContain("requireAllAgents");
+    },
+  );
+
+  it.each([[-1], [1.5], ["60000"], [Number.NaN], [2_147_483_648]])(
+    "throws invalid_option when cardRefreshMs is %s",
+    (value) => {
+      const err = expectReason(
+        () => validateSubAgentsOptions({ cardRefreshMs: value } as never),
+        "invalid_option",
+      );
+      expect(err.message).toContain("cardRefreshMs");
+    },
+  );
 });

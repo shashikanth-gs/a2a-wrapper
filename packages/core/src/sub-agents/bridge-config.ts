@@ -37,12 +37,13 @@ export interface BridgeConfigSource {
   agents: SubAgentConfig[];
   /**
    * Bridge-wide options. `responseMode` and `probeTimeoutMs` are
-   * required (callers fill in defaults before calling); `syncBudgetMs`
-   * is optional — when absent the key is omitted from the bridge config
-   * so skillmap uses its own default (30 000 ms).
+   * required (callers fill in defaults before calling). `syncBudgetMs`,
+   * `requireAllAgents` and `cardRefreshMs` are optional — when one is
+   * absent its key is omitted from the bridge config so skillmap uses
+   * its own default (30 000 ms, `false` and `0`).
    */
   options: Required<Pick<SubAgentsOptions, "responseMode" | "probeTimeoutMs">> &
-    Pick<SubAgentsOptions, "syncBudgetMs">;
+    Pick<SubAgentsOptions, "syncBudgetMs" | "requireAllAgents" | "cardRefreshMs">;
   /** The parent agent's `logging.level`, propagated into the bridge. */
   parentLogLevel: string;
 }
@@ -68,6 +69,12 @@ export interface BridgeConfigAgentEntry {
    * `mode: "none"`, or had an empty/unresolved token.
    */
   auth?: { mode: "bearer"; token: string } | { mode: "api_key"; token: string; headerName?: string };
+  /** {@link SubAgentConfig.allowedHosts}, when the operator set a non-empty list. */
+  allowedHosts?: string[];
+  /** {@link SubAgentConfig.cardTimeoutMs}, when the operator set it. */
+  cardTimeoutMs?: number;
+  /** {@link SubAgentConfig.requestTimeoutMs}, when the operator set it. */
+  requestTimeoutMs?: number;
 }
 
 /**
@@ -79,6 +86,8 @@ export interface BridgeConfig {
   transport: "stdio";
   responseMode: NonNullable<SubAgentsOptions["responseMode"]>;
   syncBudgetMs?: number;
+  requireAllAgents?: boolean;
+  cardRefreshMs?: number;
   logging: { level: string };
 }
 
@@ -155,6 +164,18 @@ export function buildBridgeConfig(src: BridgeConfigSource): BridgeConfig {
       }
     }
 
+    // Optional per-agent values skillmap understands under the same
+    // names. Unset values are left out so skillmap's defaults apply.
+    if (Array.isArray(agent.allowedHosts) && agent.allowedHosts.length > 0) {
+      entry.allowedHosts = [...agent.allowedHosts];
+    }
+    if (typeof agent.cardTimeoutMs === "number") {
+      entry.cardTimeoutMs = agent.cardTimeoutMs;
+    }
+    if (typeof agent.requestTimeoutMs === "number") {
+      entry.requestTimeoutMs = agent.requestTimeoutMs;
+    }
+
     return entry;
   });
 
@@ -172,6 +193,15 @@ export function buildBridgeConfig(src: BridgeConfigSource): BridgeConfig {
   const syncBudgetMs = src.options.syncBudgetMs;
   if (typeof syncBudgetMs === "number" && Number.isFinite(syncBudgetMs) && syncBudgetMs >= 0) {
     config.syncBudgetMs = syncBudgetMs;
+  }
+
+  // requireAllAgents and cardRefreshMs follow the same rule: emitted
+  // only when the operator set them.
+  if (typeof src.options.requireAllAgents === "boolean") {
+    config.requireAllAgents = src.options.requireAllAgents;
+  }
+  if (typeof src.options.cardRefreshMs === "number") {
+    config.cardRefreshMs = src.options.cardRefreshMs;
   }
 
   return config;

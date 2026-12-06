@@ -149,6 +149,7 @@ export {
   SUBAGENTS_MCP_KEY,
   SKILLMAP_PACKAGE_VERSION,
   validateSubAgents,
+  validateSubAgentsOptions,
   SubAgentValidationError,
   buildBridgeConfig,
   resolveBridgeConfigPath,

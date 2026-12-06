@@ -21,6 +21,7 @@ import {
   SUBAGENTS_MCP_KEY,
   type SubAgentAuthConfig,
   type SubAgentConfig,
+  type SubAgentsOptions,
 } from "./types.js";
 
 // ─── Error Type ─────────────────────────────────────────────────────────────
@@ -38,6 +39,9 @@ export type SubAgentValidationReason =
   | "missing_agent_card_url"
   | "invalid_agent_card_url"
   | "invalid_endpoint_url_override"
+  | "invalid_allowed_hosts"
+  | "invalid_timeout"
+  | "invalid_option"
   | "reserved_mcp_key_collision";
 
 /**
@@ -90,8 +94,9 @@ export interface ValidationOutcome {
   /**
    * The validated agents. Each entry's structure is preserved verbatim
    * from the input except that `auth.token` env-var references are
-   * resolved against `process.env`, and `auth` blocks are dropped when
-   * a referenced env var is unset or the resolved token is empty.
+   * resolved against `process.env`, `auth` blocks are dropped when
+   * a referenced env var is unset or the resolved token is empty, and
+   * an empty `allowedHosts` array is dropped.
    */
   agents: SubAgentConfig[];
 
@@ -122,6 +127,16 @@ const NAME_PATTERN = /^[A-Za-z0-9_-]+$/;
 export const SUB_AGENT_NAME_MAX_LENGTH = 32;
 
 /**
+ * One `allowedHosts` entry: a DNS name, an IPv4 address or a bracketed
+ * IPv6 address, with an optional port. The same rule
+ * `a2a-mcp-skillmap` applies to `agents[].allowedHosts`.
+ */
+const ALLOWED_HOST_PATTERN = /^(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])(?::[0-9]+)?$/;
+
+/** Largest millisecond value `a2a-mcp-skillmap` accepts (a 32-bit timer delay). */
+const MAX_TIMER_MS = 2_147_483_647;
+
+/**
  * Matches `${VAR_NAME}` references in `auth.token`. Variable names
  * follow the conventional shell-style identifier rules: must start
  * with a letter or underscore, followed by letters, digits, or
@@ -143,7 +158,8 @@ const ENV_VAR_PATTERN = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
  *   2. Per-entry `name` characters and length (so subsequent errors can name the
  *      offending entry by name rather than only by index).
  *   3. `name` uniqueness across all entries.
- *   4. Per-entry `agentCardUrl`, `endpointUrlOverride`, and `auth`.
+ *   4. Per-entry `agentCardUrl`, `endpointUrlOverride`, `allowedHosts`,
+ *      `cardTimeoutMs`, `requestTimeoutMs`, and `auth`.
  *
  * @param agents - The agents to validate. The caller is responsible
  *   for ensuring this is an array (typically the
@@ -275,6 +291,13 @@ export function validateSubAgents(
       assertHttpUrl(agent.endpointUrlOverride, "endpointUrlOverride", agent.name, i);
     }
 
+    // allowedHosts, cardTimeoutMs, requestTimeoutMs — optional values
+    // passed through to skillmap. Skillmap rejects its whole config on
+    // one bad value, so they are checked here against the same rules.
+    assertAllowedHosts(agent.allowedHosts, agent.name, i);
+    assertTimeoutMs(agent.cardTimeoutMs, "cardTimeoutMs", agent.name, i);
+    assertTimeoutMs(agent.requestTimeoutMs, "requestTimeoutMs", agent.name, i);
+
     // auth — env-substitute and possibly omit.
     const resolvedAuth = resolveAuth(agent.auth, agent.name, warnings);
 
@@ -291,10 +314,68 @@ export function validateSubAgents(
     if (resolvedAuth !== undefined) {
       validatedAgent.auth = resolvedAuth;
     }
+    if (Array.isArray(agent.allowedHosts) && agent.allowedHosts.length > 0) {
+      validatedAgent.allowedHosts = [...agent.allowedHosts];
+    }
+    if (typeof agent.cardTimeoutMs === "number") {
+      validatedAgent.cardTimeoutMs = agent.cardTimeoutMs;
+    }
+    if (typeof agent.requestTimeoutMs === "number") {
+      validatedAgent.requestTimeoutMs = agent.requestTimeoutMs;
+    }
     validated.push(validatedAgent);
   }
 
   return { agents: validated, warnings };
+}
+
+/**
+ * Validate the `subAgents.options` values that are passed through to
+ * `a2a-mcp-skillmap` unchanged: `requireAllAgents` and `cardRefreshMs`.
+ * Returns only the ones that are set, so the caller can spread the
+ * result into the bridge options without introducing `undefined` keys.
+ *
+ * `responseMode`, `probeTimeoutMs` and `syncBudgetMs` are resolved by
+ * {@link bootstrapSubAgents}, which falls back to their defaults.
+ *
+ * @throws {SubAgentValidationError} With reason `invalid_option` when
+ *   `requireAllAgents` is not a boolean, or `cardRefreshMs` is not a
+ *   whole number from 0 to 2147483647.
+ */
+export function validateSubAgentsOptions(
+  options: SubAgentsOptions | undefined,
+): Pick<SubAgentsOptions, "requireAllAgents" | "cardRefreshMs"> {
+  const out: Pick<SubAgentsOptions, "requireAllAgents" | "cardRefreshMs"> = {};
+  if (options === undefined || options === null) {
+    return out;
+  }
+
+  const { requireAllAgents, cardRefreshMs } = options;
+
+  if (requireAllAgents !== undefined && requireAllAgents !== null) {
+    if (typeof requireAllAgents !== "boolean") {
+      throw new SubAgentValidationError(
+        `subAgents.options.requireAllAgents must be true or false ` +
+          `(got ${JSON.stringify(requireAllAgents)}).`,
+        { reason: "invalid_option" },
+      );
+    }
+    out.requireAllAgents = requireAllAgents;
+  }
+
+  if (cardRefreshMs !== undefined && cardRefreshMs !== null) {
+    if (!isWholeNumberInRange(cardRefreshMs, 0)) {
+      throw new SubAgentValidationError(
+        `subAgents.options.cardRefreshMs must be a whole number of milliseconds from 0 ` +
+          `to ${MAX_TIMER_MS}, where 0 turns the periodic card check off ` +
+          `(got ${JSON.stringify(cardRefreshMs)}).`,
+        { reason: "invalid_option" },
+      );
+    }
+    out.cardRefreshMs = cardRefreshMs;
+  }
+
+  return out;
 }
 
 // ─── Internal Helpers ───────────────────────────────────────────────────────
@@ -332,6 +413,70 @@ function assertHttpUrl(
       `Sub-agent "${subAgentName}" (index ${index}) has invalid "${field}" "${value}" — ` +
         `must use http: or https: protocol (got "${parsed.protocol}").`,
       { reason, index, subAgentName },
+    );
+  }
+}
+
+/** Whether `value` is an integer in `[min, MAX_TIMER_MS]`. */
+function isWholeNumberInRange(value: unknown, min: number): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= min &&
+    value <= MAX_TIMER_MS
+  );
+}
+
+/**
+ * Throw unless `value` is absent or an array of `host` / `host:port`
+ * strings. The error names the first entry that does not fit.
+ */
+function assertAllowedHosts(value: unknown, subAgentName: string, index: number): void {
+  if (value === undefined || value === null) {
+    return;
+  }
+  const details = {
+    reason: "invalid_allowed_hosts",
+    index,
+    subAgentName,
+  } as const;
+  if (!Array.isArray(value)) {
+    throw new SubAgentValidationError(
+      `Sub-agent "${subAgentName}" (index ${index}) has invalid "allowedHosts" — ` +
+        `must be an array of "host" or "host:port" strings.`,
+      details,
+    );
+  }
+  for (const host of value) {
+    if (typeof host !== "string" || !ALLOWED_HOST_PATTERN.test(host)) {
+      throw new SubAgentValidationError(
+        `Sub-agent "${subAgentName}" (index ${index}) has invalid "allowedHosts" entry ` +
+          `${JSON.stringify(host)} — each entry is a host with an optional port, such as ` +
+          `"api.example.com" or "api.example.com:8443", without a scheme or a path.`,
+        details,
+      );
+    }
+  }
+}
+
+/**
+ * Throw unless `value` is absent or a whole number of milliseconds
+ * from 1 to {@link MAX_TIMER_MS}.
+ */
+function assertTimeoutMs(
+  value: unknown,
+  field: "cardTimeoutMs" | "requestTimeoutMs",
+  subAgentName: string,
+  index: number,
+): void {
+  if (value === undefined || value === null) {
+    return;
+  }
+  if (!isWholeNumberInRange(value, 1)) {
+    throw new SubAgentValidationError(
+      `Sub-agent "${subAgentName}" (index ${index}) has invalid "${field}" ` +
+        `${JSON.stringify(value)} — must be a whole number of milliseconds from 1 to ${MAX_TIMER_MS}.`,
+      { reason: "invalid_timeout", index, subAgentName },
     );
   }
 }

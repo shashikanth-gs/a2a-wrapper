@@ -108,6 +108,34 @@ export interface SubAgentConfig {
    * Omitting this field is equivalent to `{ mode: "none" }`.
    */
   auth?: SubAgentAuthConfig;
+
+  /**
+   * Additional hosts the bridge may call for this sub-agent, each as
+   * `host` or `host:port` (for example `"api.coding.example.com"` or
+   * `"10.0.0.5:8443"`). Passed through to `a2a-mcp-skillmap`.
+   *
+   * The bridge only calls endpoints on the origin of the URL it was
+   * given ({@link endpointUrlOverride} when set, otherwise
+   * {@link agentCardUrl}). List a host here when the agent card
+   * advertises its endpoint on another host or port. The credentials
+   * in {@link auth} are sent to the configured origin only, never to
+   * these hosts.
+   */
+  allowedHosts?: string[];
+
+  /**
+   * Time limit in milliseconds for fetching this sub-agent's card.
+   * Passed through to `a2a-mcp-skillmap`, whose default is `10000`.
+   * A whole number from 1 to 2147483647.
+   */
+  cardTimeoutMs?: number;
+
+  /**
+   * Time limit in milliseconds for one A2A request to this sub-agent.
+   * Passed through to `a2a-mcp-skillmap`, whose default is `60000`.
+   * A whole number from 1 to 2147483647.
+   */
+  requestTimeoutMs?: number;
 }
 
 // ─── Sub-Agents Options ─────────────────────────────────────────────────────
@@ -150,6 +178,28 @@ export interface SubAgentsOptions {
    * @see https://www.npmjs.com/package/a2a-mcp-skillmap
    */
   syncBudgetMs?: number;
+
+  /**
+   * Whether the bridge refuses to start unless every sub-agent's card
+   * resolves. Passed through to `a2a-mcp-skillmap`.
+   *
+   * When unset or `false`, the bridge starts as long as at least one
+   * sub-agent resolves, serves the tools of those that did, and keeps
+   * retrying the others. When `true`, one unavailable sub-agent stops
+   * the bridge, and the parent then has no sub-agent tools at all.
+   */
+  requireAllAgents?: boolean;
+
+  /**
+   * Interval in milliseconds at which the bridge re-fetches the cards
+   * of sub-agents that resolved, so added or removed skills show up as
+   * tools without a restart. Passed through to `a2a-mcp-skillmap`.
+   *
+   * `0` (skillmap's default when unset) turns the periodic check off.
+   * Sub-agents that were unavailable at start-up are retried either
+   * way. A whole number from 0 to 2147483647.
+   */
+  cardRefreshMs?: number;
 }
 
 // ─── Top-Level Sub-Agents Config ────────────────────────────────────────────

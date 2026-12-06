@@ -44,9 +44,14 @@ flowchart LR
 | `agents[].agentCardUrl` | Where the agent card is |
 | `agents[].endpointUrlOverride` | Use this URL instead, for example an internal address |
 | `agents[].auth` | `{ "mode": "none" }` (default), `{ "mode": "bearer", "token" }` or `{ "mode": "api_key", "token", "headerName"? }`. `${VAR}` is substituted in `token` |
+| `agents[].allowedHosts` | Extra `host` or `host:port` values the bridge may call for this agent. Needed when the agent card advertises its endpoint on another host or port than the URL above. `auth` is sent to the configured URL's origin only |
+| `agents[].cardTimeoutMs` | Time limit for fetching the agent card, default 10000 |
+| `agents[].requestTimeoutMs` | Time limit for one A2A request to the agent, default 60000 |
 | `options.responseMode` | How the bridge shapes results: `artifact` (default), `structured`, `compact` or `raw` |
 | `options.probeTimeoutMs` | Start-up reachability check per agent, default 5000 |
 | `options.syncBudgetMs` | How long a tool call waits before the bridge hands back a task id instead, default 30000; `0` waits without limit |
+| `options.requireAllAgents` | `true` stops the bridge when any agent's card cannot be fetched at start-up. Default `false`: the bridge serves the agents it reached |
+| `options.cardRefreshMs` | How often the bridge re-reads the cards of the agents it reached, so new or removed skills appear as tools. Default `0`: never |
 
 With this config the model sees tools named `coding__<skillId>` and `research__<skillId>`, plus `task_status`, `task_result` and `task_cancel` for calls that outlive the sync budget.
 

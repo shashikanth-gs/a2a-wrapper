@@ -51,7 +51,7 @@ import type {
   SubAgentsOptions,
   SynthesizedMcpDescriptor,
 } from "./types.js";
-import { validateSubAgents } from "./validate.js";
+import { validateSubAgents, validateSubAgentsOptions } from "./validate.js";
 
 // ─── Public Types ───────────────────────────────────────────────────────────
 
@@ -170,8 +170,9 @@ const LOGGER_NAME = "subagents";
  * Failure modes:
  *
  * - Throws {@link SubAgentValidationError} from
- *   {@link validateSubAgents} on any fail-fast config issue
- *   (missing/invalid name, invalid URL, reserved-key collision).
+ *   {@link validateSubAgents} or {@link validateSubAgentsOptions} on
+ *   any fail-fast config issue (missing/invalid name, invalid URL,
+ *   invalid pass-through value, reserved-key collision).
  * - Throws the underlying filesystem error if writing the bridge
  *   config fails. The error is logged at `error` level with the
  *   absolute target path before being re-thrown so operators see the
@@ -198,6 +199,11 @@ export async function bootstrapSubAgents(
   for (const warning of validation.warnings) {
     logger.warn(warning);
   }
+
+  // Options handed to skillmap unchanged. A value skillmap would reject
+  // stops start-up here, with the option named, instead of leaving the
+  // parent running without its sub-agent tools.
+  const passThroughOptions = validateSubAgentsOptions(input.subAgents.options);
 
   // Resolve effective options once so downstream steps share a single
   // view of the defaults. Direct property access (rather than a
@@ -226,7 +232,7 @@ export async function bootstrapSubAgents(
   //    can be logged with full context.
   const bridgeConfig = buildBridgeConfig({
     agents: validation.agents,
-    options: { responseMode, probeTimeoutMs, syncBudgetMs },
+    options: { responseMode, probeTimeoutMs, syncBudgetMs, ...passThroughOptions },
     parentLogLevel: input.parentLogLevel,
   });
   const bridgeConfigPath = resolveBridgeConfigPath(input.workspaceDir);

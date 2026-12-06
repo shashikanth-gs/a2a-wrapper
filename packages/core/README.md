@@ -546,15 +546,16 @@ See the [`a2a-mcp-skillmap` GitHub repo](https://github.com/shashikanth-gs/a2a-m
 | Export | Description |
 |---|---|
 | `bootstrapSubAgents(input)` | Single entry point — runs validate → build → write → probe → synthesize and returns the canonical MCP descriptor. |
-| `validateSubAgents(agents, reservedKeys)` | Fail-fast checks (name uniqueness, URL shape, reserved-key collision) plus env-var substitution on `auth.token`. |
+| `validateSubAgents(agents, reservedKeys)` | Fail-fast checks (name shape and uniqueness, URL shape, `allowedHosts` and time-limit values, reserved-key collision) plus env-var substitution on `auth.token`. |
+| `validateSubAgentsOptions(options)` | Fail-fast checks on the options handed to skillmap unchanged (`requireAllAgents`, `cardRefreshMs`); returns the ones that are set. |
 | `buildBridgeConfig(source)` | Produce the JSON document `a2a-mcp-skillmap` consumes. |
 | `resolveBridgeConfigPath(workspaceDir)` | Compute `<workspace>/.a2a/subagents-bridge.json` (or a tmpdir fallback). |
 | `writeBridgeConfig(config, path)` | Write the bridge config with mode `0600`, creating intermediate directories. |
 | `probeSubAgents(agents, timeoutMs)` | Parallel reachability probes, never throws — one `ProbeResult` per agent. |
 | `buildSynthesizedMcpEntry(path)` | Produce the canonical, wrapper-agnostic `{ key, command, args, env? }` MCP descriptor. |
 | `SubAgentsConfig` | Top-level config type — `{ agents: SubAgentConfig[]; options?: SubAgentsOptions }`. |
-| `SubAgentsOptions` | Bridge-wide options — `responseMode` (`structured`, `compact`, `artifact` or `raw`), `probeTimeoutMs`, `syncBudgetMs` (sync budget passed to skillmap). |
-| `SubAgentConfig` | One sub-agent — `{ name, agentCardUrl, endpointUrlOverride?, auth? }`. |
+| `SubAgentsOptions` | Bridge-wide options — `responseMode` (`structured`, `compact`, `artifact` or `raw`), `probeTimeoutMs`, and the values passed to skillmap: `syncBudgetMs`, `requireAllAgents`, `cardRefreshMs`. |
+| `SubAgentConfig` | One sub-agent — `{ name, agentCardUrl, endpointUrlOverride?, auth?, allowedHosts?, cardTimeoutMs?, requestTimeoutMs? }`. |
 | `SubAgentAuthConfig` | Outbound auth — `none`, `bearer`, or `api_key` (with optional `headerName`). |
 | `SynthesizedMcpDescriptor` | The wrapper-agnostic descriptor each wrapper translates to its own MCP entry shape. |
 | `SUBAGENTS_MCP_KEY` | Reserved MCP map key — `"a2a-subagents"`. |
