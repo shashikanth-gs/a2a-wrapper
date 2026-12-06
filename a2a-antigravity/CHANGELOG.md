@@ -1,5 +1,38 @@
 # a2a-antigravity
 
+## 1.1.0
+
+### Minor Changes
+
+- 3fb8dc4: `interactions.mode: "allow-all"` (`--interactions allow-all`, `INTERACTIONS_MODE=allow-all`): `antigravity.policies.mode` is
+  effectively `allowAll` and the model's `ask_question` is not enabled, so nobody is ever asked. `policies.mode: "custom"` with
+  only `deny` rules, and `autoAnswer` decline rules, still deny (the bridge then holds each call that could act and core accepts
+  it). An explicit `policies.mode: "denyAll"` or a custom list with an `allow` rule is refused at start-up with a message naming
+  both settings. Logs a warning and the effective access at start-up: use it only in a container or VM. The default (`auto`)
+  behaves as before.
+- 5b65519: Permission prompts and model questions can go to the A2A client (`interactions`, `--interactions ask`,
+  `INTERACTIONS_MODE`), as in a2a-claude, a2a-copilot and a2a-opencode. The default (`auto` with no `autoAnswer` rules)
+  behaves as before. `auto` WITH `autoAnswer` rules does change behaviour: every call that could act is held for the rules,
+  and what no rule answers is denied, even under `policies.mode: "allowAll"`. In `ask`
+  mode every tool call that could act is held until it is explicitly allowed, explicit policy denies stay denied, and the
+  SDK's `ask_question` is enabled (with interactive agent behavior).
+
+  The private bridge protocol is now version 3: a custom `antigravity.bridgePath` must be updated, and a custom
+  `BridgeLike` implementation needs `answer()`.
+
+  An MCP permission request carries `mcpServer` and `mcpTool` in its subject, so `autoAnswer` rules can match
+  `{ "action": "mcp", "mcpServer": "<server>" }` the same way on every wrapper. Risk labels follow the common table of core
+  (reads `low`, fetches and MCP tools `medium`, shell, edits, sub-agents and schedules `high`).
+
+### Patch Changes
+
+- d25a97e: Pin the whole Python dependency tree in `requirements.txt`, so `a2a-antigravity setup` and the Docker image install the same
+  versions every time. `google-antigravity` stays at 0.1.24. On Intel macOS only, `cryptography` is held at 48.0.1, the last release with a wheel for it; that release has known
+  advisories (fixed in 49.0.0 and 50.0.0). Other platforms get a current release.
+- Updated dependencies [3fb8dc4]
+- Updated dependencies [95c07be]
+  - @a2a-wrapper/core@3.1.0
+
 ## 1.0.0
 
 ### Major Changes
