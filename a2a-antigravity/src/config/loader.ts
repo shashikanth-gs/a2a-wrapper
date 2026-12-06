@@ -93,7 +93,7 @@ export function loadEnvOverrides(): Partial<AgentConfig> {
 
   // Interactions: ask the A2A client for permissions and questions instead of the headless default
   const interactionsMode = process.env["INTERACTIONS_MODE"];
-  if (interactionsMode === "auto" || interactionsMode === "ask") {
+  if (interactionsMode === "auto" || interactionsMode === "ask" || interactionsMode === "allow-all") {
     cfg.interactions = { mode: interactionsMode };
   }
 

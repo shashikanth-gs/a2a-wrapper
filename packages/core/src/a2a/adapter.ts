@@ -559,7 +559,7 @@ export interface CoreRequestOptions {
   /** The ordinal of this turn within its task (1-based). Default 1. */
   turn?: number;
   /** The mode of the runtime's interaction policy, when known. */
-  interactionMode?: "auto" | "ask";
+  interactionMode?: "auto" | "ask" | "allow-all";
   /** Overrides the caller derived from the SDK call context. */
   caller?: CoreCaller;
   /** Persisted provider session for the context, if any. */

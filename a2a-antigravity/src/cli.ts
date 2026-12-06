@@ -41,8 +41,9 @@ Options:
   --stream-artifacts           Stream artifact chunks
   --no-stream-artifacts        Buffer artifacts (default)
   --log-level <level>          debug | info | warn | error     (default: info)
-  --interactions <mode>        auto | ask  (default: auto = nobody is asked, antigravity.policies decide;
-                               ask = permissions and questions go to the A2A client)
+  --interactions <mode>        auto | ask | allow-all  (default: auto = nobody is asked, antigravity.policies decide;
+                               ask = permissions and questions go to the A2A client;
+                               allow-all = policies allowAll, nobody is ever asked: containers/VMs only)
   --help                       Show this help message
   --version                    Show version
 
@@ -61,7 +62,7 @@ Environment variables:
   ANTIGRAVITY_PYTHON           Python executable for the bridge.
   A2A_ANTIGRAVITY_VENV         Exact managed Python venv directory (wins over A2A_ANTIGRAVITY_HOME).
   A2A_ANTIGRAVITY_HOME         Base directory for managed Python environment (<dir>/venv).
-  INTERACTIONS_MODE            "auto" | "ask" (same as --interactions).
+  INTERACTIONS_MODE            "auto" | "ask" | "allow-all" (same as --interactions).
   LOG_LEVEL                    Log level override.
 
 Examples:
@@ -178,10 +179,10 @@ function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig> 
     overrides.features = featureOverrides as AgentConfig["features"];
   }
 
-  if (values.interactions === "auto" || values.interactions === "ask") {
+  if (values.interactions === "auto" || values.interactions === "ask" || values.interactions === "allow-all") {
     overrides.interactions = { mode: values.interactions };
   } else if (values.interactions !== undefined) {
-    console.error(`--interactions must be "auto" or "ask", got "${String(values.interactions)}"`);
+    console.error(`--interactions must be "auto", "ask" or "allow-all", got "${String(values.interactions)}"`);
     process.exit(1);
   }
 

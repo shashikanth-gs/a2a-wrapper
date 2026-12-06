@@ -143,7 +143,7 @@
         },
         "interactions": {
           "$ref": "#/definitions/InteractionsConfig",
-          "description": "Whether a person is asked when Claude wants to run a tool that needs permission, or asks a question (`AskUserQuestion`), and for how long. The default (`mode: \"auto\"`, no rules) is the headless behaviour this wrapper has always had: nobody is asked and the configured `claude.permissionMode` decides. With `mode: \"ask\"`, what no `autoAnswer` rule answers reaches the A2A client as `input-required` and the task resumes on the reply (`claude.permissionMode: \"default\"` is then allowed). `autoAnswer` rules also work in `auto` mode."
+          "description": "Whether a person is asked when Claude wants to run a tool that needs permission, or asks a question (`AskUserQuestion`), and for how long. The default (`mode: \"auto\"`, no rules) is the headless behaviour this wrapper has always had: nobody is asked and the configured `claude.permissionMode` decides. With `mode: \"ask\"`, what no `autoAnswer` rule answers reaches the A2A client as `input-required` and the task resumes on the reply (`claude.permissionMode: \"default\"` is then allowed). `autoAnswer` rules also work in `auto` mode.\n\n`mode: \"allow-all\"`: nobody is ever asked and everything is accepted. It sets `claude.permissionMode` to `\"bypassPermissions\"` (implying `claude.dangerouslyAllowBypassPermissions`) and removes the `AskUserQuestion` tool; `claude.allowedTools` / `claude.disallowedTools` still apply. An explicit `claude.permissionMode` other than `bypassPermissions`, an explicit `dangerouslyAllowBypassPermissions: false`, or an `autoAnswer` decline rule (bypass never asks, so it cannot be honoured: use `disallowedTools`) is refused at start-up. For containers and VMs only."
         },
         "logging": {
           "$ref": "#/definitions/LoggingConfig"
@@ -631,7 +631,8 @@
           "description": "`\"auto\"`: nobody is asked; a rule in  {@link  autoAnswer }  answers what it matches and the wrapper's native handling applies to the rest. `\"ask\"`: what no rule answers goes to the A2A client as `input-required` and the task waits for its reply.",
           "enum": [
             "auto",
-            "ask"
+            "ask",
+            "allow-all"
           ],
           "type": "string"
         },

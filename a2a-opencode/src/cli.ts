@@ -52,8 +52,9 @@ Options:
   --no-auto-approve           Reject permission requests (with --interactions ask: the A2A client is asked)
   --auto-answer               Auto-answer questions          (default: on)
   --no-auto-answer            Do not auto-answer questions
-  --interactions <mode>       auto | ask  (default: auto = nobody is asked, --auto-approve / --auto-answer decide;
-                              ask = permission requests and questions reach the A2A client as input-required)
+  --interactions <mode>       auto | ask | allow-all  (default: auto = nobody is asked, --auto-approve / --auto-answer decide;
+                              ask = permission requests and questions reach the A2A client as input-required;
+                              allow-all = accept everything, nobody is ever asked: containers/VMs only)
   --stream-artifacts          Stream artifact chunks (spec-correct, streaming clients)
   --no-stream-artifacts       Buffer artifacts — Inspector-compatible (default)
   --log-level <level>         Log level: debug | info | warn | error  (default: info)
@@ -63,7 +64,7 @@ Options:
 Environment:
   OPENCODE_SERVER_PASSWORD    Password for an OpenCode 2.x server (HTTP Basic auth). Set it in the
                               environment rather than a flag or config file.
-  INTERACTIONS_MODE           "auto" | "ask" (same as --interactions).
+  INTERACTIONS_MODE           "auto" | "ask" | "allow-all" (same as --interactions).
   OPENCODE_URL, OPENCODE_API_VERSION, MODEL, DIRECTORY, PORT, LOG_LEVEL, ... see the README.
 
 Examples:
@@ -143,10 +144,10 @@ function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig> 
   }
 
   // Interactions
-  if (values.interactions === "auto" || values.interactions === "ask") {
+  if (values.interactions === "auto" || values.interactions === "ask" || values.interactions === "allow-all") {
     overrides.interactions = { mode: values.interactions };
   } else if (values.interactions !== undefined) {
-    console.error(`--interactions must be "auto" or "ask", got "${String(values.interactions)}"`);
+    console.error(`--interactions must be "auto", "ask" or "allow-all", got "${String(values.interactions)}"`);
     process.exit(2);
   }
 

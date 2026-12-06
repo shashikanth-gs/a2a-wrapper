@@ -261,7 +261,9 @@ describe("Test 2d — a2a-opencode Runtime Preservation", () => {
     // with its fake OpenCode server (`__tests__/helpers/*`) and the interactions config test: the intended change this test
     // otherwise guards against.
     // The injectable task store (#135) adds __tests__/task-store-option.test.ts: also deliberate.
+    // The allow-all mode adds __tests__/allow-all.test.ts and opencode/allow-all.ts: also deliberate.
     expect(relativePaths).toEqual([
+      "__tests__/allow-all.test.ts",
       "__tests__/backend-factory.test.ts",
       "__tests__/client-v2-inbox.test.ts",
       "__tests__/client-v2-usage.test.ts",
@@ -297,6 +299,7 @@ describe("Test 2d — a2a-opencode Runtime Preservation", () => {
       "config/loader.ts",
       "config/types.ts",
       "index.ts",
+      "opencode/allow-all.ts",
       "opencode/auto-replies.ts",
       "opencode/backend-factory.ts",
       "opencode/backend.ts",
@@ -333,6 +336,6 @@ describe("Test 2d — a2a-opencode Runtime Preservation", () => {
     }
 
     // Verify the number of files matches our expected count
-    expect(Object.keys(hashMap)).toHaveLength(54);
+    expect(Object.keys(hashMap)).toHaveLength(56);
   });
 });

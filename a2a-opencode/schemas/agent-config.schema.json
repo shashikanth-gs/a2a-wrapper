@@ -142,7 +142,7 @@
         },
         "interactions": {
           "$ref": "#/definitions/InteractionsConfig",
-          "description": "Whether a person is asked when OpenCode raises a permission request or a question, and for how long. The default (`mode: \"auto\"`, no rules) is the headless behaviour this wrapper has always had: nobody is asked and `features.autoApprovePermissions` / `features.autoAnswerQuestions` decide. With `mode: \"ask\"`, what no `autoAnswer` rule answers reaches the A2A client as `input-required` and the task resumes on the reply (new sessions then ask for edits, shell commands, MCP, fetch and sub-agents instead of allowing them up front). `autoAnswer` rules also work in `auto` mode."
+          "description": "Whether a person is asked when OpenCode raises a permission request or a question, and for how long. The default (`mode: \"auto\"`, no rules) is the headless behaviour this wrapper has always had: nobody is asked and `features.autoApprovePermissions` / `features.autoAnswerQuestions` decide. With `mode: \"ask\"`, what no `autoAnswer` rule answers reaches the A2A client as `input-required` and the task resumes on the reply (new sessions then ask for edits, shell commands, MCP, fetch and sub-agents instead of allowing them up front). `autoAnswer` rules also work in `auto` mode.\n\n`mode: \"allow-all\"`: nobody is ever asked and everything is accepted. It makes `features.autoApprovePermissions` and `features.autoAnswerQuestions` effectively `true` and creates sessions with the allow-all ruleset (with `autoAnswer` rules: the ask ruleset, so a decline can deny). An explicit `autoApprovePermissions: false` or `autoAnswerQuestions: false` is refused at start-up. For containers and VMs only."
         },
         "logging": {
           "$ref": "#/definitions/LoggingConfig",
@@ -377,7 +377,8 @@
           "description": "`\"auto\"`: nobody is asked; a rule in  {@link  autoAnswer }  answers what it matches and the wrapper's native handling applies to the rest. `\"ask\"`: what no rule answers goes to the A2A client as `input-required` and the task waits for its reply.",
           "enum": [
             "auto",
-            "ask"
+            "ask",
+            "allow-all"
           ],
           "type": "string"
         },

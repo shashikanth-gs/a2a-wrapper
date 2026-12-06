@@ -49,6 +49,8 @@ Options:
   --agent-description <desc>   Agent description
   --stream-artifacts           Stream artifact chunks (spec-correct, streaming clients)
   --no-stream-artifacts        Buffer artifacts — Inspector-compatible (default)
+  --interactions <mode>        auto | allow-all  (default: auto = codex.sandboxMode decides; ask = same as auto, Codex never asks;
+                               allow-all = danger-full-access, approvalPolicy never, network on: containers/VMs only)
   --log-level <level>          Log level: debug | info | warn | error  (default: info)
   --help                       Show this help message
   --version                    Show version
@@ -60,6 +62,7 @@ Environment variables:
   CODEX_CA_CERTIFICATE         Path to a corporate CA certificate PEM file.
   LOG_LEVEL                    Log level override.
   STREAM_ARTIFACTS             Set to "true" to enable streaming artifact chunks.
+  INTERACTIONS_MODE            "auto" | "allow-all" (same as --interactions).
 
 Examples:
   a2a-codex --config agents/example/config.json
@@ -86,6 +89,7 @@ function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig> 
       "agent-description":   { type: "string" },
       "stream-artifacts":    { type: "boolean" },
       "no-stream-artifacts": { type: "boolean" },
+      interactions:          { type: "string" },
       "log-level":           { type: "string" },
       help:                  { type: "boolean", short: "h" },
       version:               { type: "boolean", short: "v" },
@@ -138,6 +142,14 @@ function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig> 
     overrides.features = featureOverrides as AgentConfig["features"];
   }
 
+  // Interactions
+  if (values.interactions === "auto" || values.interactions === "ask" || values.interactions === "allow-all") {
+    overrides.interactions = { mode: values.interactions };
+  } else if (values.interactions !== undefined) {
+    console.error(`--interactions must be "auto", "ask" or "allow-all", got "${String(values.interactions)}"`);
+    process.exit(1);
+  }
+
   // Logging
   if (values["log-level"]) {
     overrides.logging = { level: values["log-level"] as string };
@@ -171,6 +183,7 @@ async function main(): Promise<void> {
     port: config.server?.port,
     workingDirectory: config.codex?.workingDirectory || "(not set)",
     sandboxMode: config.codex?.sandboxMode,
+    interactions: config.interactions?.mode ?? "auto",
   });
 
   if (await bootstrapOtelSdkFromConfig(config.otel)) {

@@ -12,6 +12,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { substituteEnvTokensInString, substituteEnvTokensInRecord, commonEnvOverrides } from "@a2a-wrapper/core";
+import { assertAllowAllCompatible } from "../codex/allow-all.js";
 import { DEFAULTS } from "./defaults.js";
 import type { AgentConfig, McpServerConfig } from "./types.js";
 
@@ -88,6 +89,12 @@ export function loadEnvOverrides(): Partial<AgentConfig> {
     cfg.features = { streamArtifactChunks: streamArtifacts === "true" };
   }
 
+  // Interactions: `allow-all` is the only mode that changes anything (Codex never asks anybody)
+  const interactionsMode = process.env["INTERACTIONS_MODE"];
+  if (interactionsMode === "auto" || interactionsMode === "ask" || interactionsMode === "allow-all") {
+    cfg.interactions = { mode: interactionsMode };
+  }
+
   // Logging
   const logLevel = process.env["LOG_LEVEL"];
   if (logLevel) {
@@ -107,18 +114,28 @@ export function resolveConfig(
   cliOverrides?: Partial<AgentConfig>,
 ): Required<AgentConfig> {
   let merged = deepMerge({}, DEFAULTS as unknown as Record<string, unknown>);
+  // What the operator wrote (no defaults): a contradiction with `allow-all` is only certain here, where "workspace-write" is not a default.
+  let written: Record<string, unknown> = {};
 
   if (configFilePath) {
     const fileConfig = loadConfigFile(configFilePath);
     merged = deepMerge(merged, fileConfig as unknown as Record<string, unknown>);
+    written = deepMerge(written, fileConfig as unknown as Record<string, unknown>);
   }
 
   const envConfig = loadEnvOverrides();
   merged = deepMerge(merged, envConfig as unknown as Record<string, unknown>);
+  written = deepMerge(written, envConfig as unknown as Record<string, unknown>);
 
   if (cliOverrides) {
     merged = deepMerge(merged, cliOverrides as unknown as Record<string, unknown>);
+    written = deepMerge(written, cliOverrides as unknown as Record<string, unknown>);
   }
+  // The mode may come from any layer, the settings it contradicts from any other.
+  assertAllowAllCompatible(
+    { ...(written as Pick<AgentConfig, "codex">), interactions: (merged as { interactions?: AgentConfig["interactions"] }).interactions },
+    true,
+  );
 
   // Substitute env-var tokens in codex paths, MCP args/env/headers, and sub-agent auth
   substituteEnvTokensInCodex(merged);

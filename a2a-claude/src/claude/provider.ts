@@ -19,7 +19,7 @@ import { existsSync, statSync } from "node:fs";
 import { readFile as fsReadFile, writeFile as fsWriteFile } from "node:fs/promises";
 import { join, resolve as resolvePath } from "node:path";
 
-import { materializeMemory, bootstrapSubAgents } from "@a2a-wrapper/core";
+import { materializeMemory, bootstrapSubAgents, logAllowAll } from "@a2a-wrapper/core";
 import type {
   AbortOutcome,
   AbortReason,
@@ -44,6 +44,7 @@ import type { ClaudeClientLike, SDKMessageLike } from "./client-factory.js";
 import { validateMcpServers, toClaudeMcpEntry } from "./mcp-adapter.js";
 import { CLAUDE_BACKEND_PATHS } from "./backend-paths.js";
 import { ClaudeTurn } from "./turn.js";
+import { applyAllowAll, describeAllowAll, isAllowAll } from "./allow-all.js";
 import { logger } from "../utils/logger.js";
 
 const log = logger.child("provider");
@@ -79,7 +80,8 @@ export class ClaudeProvider implements ProviderExecutor {
   public customTransport?: EventTransport | EventTransportFn;
 
   constructor(config: Required<AgentConfig>, options: ClaudeProviderOptions = {}) {
-    this.config = config;
+    // `allow-all` is translated here (bypassPermissions, no questions); a contradicting setting is refused before anything starts.
+    this.config = applyAllowAll(config);
     this.clientFactory = options.clientFactory ?? createClaudeClient;
     if (options.eventTransport) this.customTransport = options.eventTransport;
   }
@@ -104,7 +106,8 @@ export class ClaudeProvider implements ProviderExecutor {
 
   /** Can a person or a rule answer a permission request? Only then `canUseTool` is installed (and `default` mode is valid). */
   private get interactive(): boolean {
-    return this.askMode || (this.config.interactions?.autoAnswer?.length ?? 0) > 0;
+    // allow-all never asks (bypassPermissions does not consult canUseTool), whatever rules there are.
+    return !isAllowAll(this.config) && (this.askMode || (this.config.interactions?.autoAnswer?.length ?? 0) > 0);
   }
 
   /** Resume a Claude session across the turns of a context? `session.reuseByContext: false` has always meant "never". */
@@ -174,8 +177,9 @@ export class ClaudeProvider implements ProviderExecutor {
       workingDirectory: this.config.claude.workingDirectory,
       permissionMode: this.config.claude.permissionMode,
       mcpServers: Object.keys(this.config.mcp || {}),
-      interactions: this.askMode ? "ask" : this.interactive ? "auto+rules" : "auto",
+      interactions: this.askMode ? "ask" : isAllowAll(this.config) ? "allow-all" : this.interactive ? "auto+rules" : "auto",
     });
+    if (isAllowAll(this.config)) logAllowAll(log, describeAllowAll(this.config));
 
     await this.preflightPlugins();
 

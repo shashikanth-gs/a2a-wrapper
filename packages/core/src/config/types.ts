@@ -332,7 +332,7 @@ export interface InteractionsConfig {
    * waits for its reply.
    * @default "auto"
    */
-  mode?: "auto" | "ask";
+  mode?: "auto" | "ask" | "allow-all";
   /** Ask mode: how long an unanswered interaction waits before it expires, in ms (30 minutes for sign-in). @default 600_000 */
   timeoutMs?: number;
   /** Ask mode: expiry of a sign-in (`auth`) interaction, in ms. @default 1_800_000 */

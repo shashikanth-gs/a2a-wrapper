@@ -141,6 +141,10 @@
         "features": {
           "$ref": "#/definitions/FeatureFlags"
         },
+        "interactions": {
+          "$ref": "#/definitions/InteractionsConfig",
+          "description": "`mode: \"allow-all\"`: nobody is ever asked and everything is accepted. Codex never asks anybody, so this is only the access it runs with: it sets `codex.sandboxMode: \"danger-full-access\"`, `codex.approvalPolicy: \"never\"` and `codex.networkAccessEnabled: true` (what the Docker image config sets by hand). An explicit `read-only` / `workspace-write` sandbox or `networkAccessEnabled: false` is refused at start-up. For containers and VMs only. `mode: \"ask\"` has no effect (Codex has no ask flow: it runs as `\"auto\"`, with a warning); the default (`\"auto\"`) is the behaviour of every earlier version."
+        },
         "logging": {
           "$ref": "#/definitions/LoggingConfig"
         },
@@ -319,6 +323,155 @@
         "streamArtifactChunks": {
           "description": "Stream artifact chunks individually (A2A spec-correct) vs buffer and send single artifact (inspector-compatible). Default: false (buffered).",
           "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "InteractionsConfig": {
+      "additionalProperties": false,
+      "description": "Whether a person is asked when the backend wants to do something that needs a decision (a permission, a question) and what happens when nobody answers. Read by a wrapper that implements the provider contract and handed to the run runtime (`RunRegistryOptions.interactionPolicy`).\n\nThe default (`mode: \"auto\"`, no rules) keeps each wrapper's native behaviour and asks nobody.",
+      "properties": {
+        "authTimeoutMs": {
+          "default": "1_800_000",
+          "description": "Ask mode: expiry of a sign-in (`auth`) interaction, in ms.",
+          "type": "number"
+        },
+        "autoAnswer": {
+          "description": "Rules that answer without a person, first match wins, in both modes. A rule is `{ match: { kind?, risk?, tool?, action? }, answer: { kind } | { optionId } | { decline: true } }`; an empty `match` matches everything. Only option-based interactions (permission, confirm) can be answered by a rule.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "answer": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "optionId": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "optionId"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "decline": {
+                        "const": true,
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "decline"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              },
+              "match": {
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ]
+                  },
+                  "kind": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ]
+                  },
+                  "risk": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ]
+                  },
+                  "tool": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "required": [
+              "match",
+              "answer"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "mode": {
+          "default": "auto",
+          "description": "`\"auto\"`: nobody is asked; a rule in  {@link  autoAnswer }  answers what it matches and the wrapper's native handling applies to the rest. `\"ask\"`: what no rule answers goes to the A2A client as `input-required` and the task waits for its reply.",
+          "enum": [
+            "auto",
+            "ask",
+            "allow-all"
+          ],
+          "type": "string"
+        },
+        "onTimeout": {
+          "default": "fail",
+          "description": "What an expiry does: `\"fail\"` fails the task; `\"deny\"` lets the run go on with the request denied (never approved).",
+          "enum": [
+            "fail",
+            "deny"
+          ],
+          "type": "string"
+        },
+        "timeoutMs": {
+          "default": "600_000",
+          "description": "Ask mode: how long an unanswered interaction waits before it expires, in ms (30 minutes for sign-in).",
+          "type": "number"
         }
       },
       "type": "object"

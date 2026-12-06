@@ -11,6 +11,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import type { AgentConfig } from "../config/types.js";
+import { isAllowAll, needsGate } from "./allow-all.js";
 import { resolveBridgePath } from "./backend-paths.js";
 import {
   BRIDGE_PROTOCOL_VERSION,
@@ -405,7 +406,8 @@ export class BridgeClient implements BridgeLike {
   private interactionsForBridge(): Pick<BridgeConfig, "interactions"> {
     const i = this.config.interactions;
     const ask = i?.mode === "ask";
-    if (!ask && (i?.autoAnswer?.length ?? 0) === 0) return {};
+    // allow-all asks nobody and enables no question, but holds the tool calls that explicit deny rules or autoAnswer rules could decline.
+    if (!ask && (isAllowAll(this.config) ? !needsGate(this.config) : (i?.autoAnswer?.length ?? 0) === 0)) return {};
     // Core expires a request after `timeoutMs` (default 10 minutes); the backstop leaves it a margin to say so.
     const timeoutMs = i?.timeoutMs ?? 600_000;
     const askTimeoutMs = timeoutMs + Math.max(5_000, Math.min(60_000, timeoutMs));

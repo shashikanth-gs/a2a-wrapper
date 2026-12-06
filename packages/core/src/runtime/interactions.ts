@@ -50,6 +50,7 @@ import {
   type PendingInteraction,
 } from "../model/index.js";
 import {
+  allowAllAnswer,
   matchAutoAnswer,
   MAX_TIMER_MS,
   resolveInteractionPolicy,
@@ -151,7 +152,8 @@ export class InteractionsRuntime implements InteractionRuntime {
 
     // `auto` asks nobody: without autoAnswer rules there is nothing to do. With rules (an operator reproducing today's
     // behaviour with a catch-all allow_once, say) they still apply; whatever they do not answer is unavailable.
-    if (this.policy.mode !== "ask" && this.policy.autoAnswer.length === 0) {
+    // `allow-all` always goes on: it answers a permission by itself (see below).
+    if (this.policy.mode === "auto" && this.policy.autoAnswer.length === 0) {
       return Promise.resolve({ outcome: "unavailable", reason: 'core does not ask a person (interactions.mode is "auto")', code: "policy-auto" });
     }
 
@@ -187,6 +189,15 @@ export class InteractionsRuntime implements InteractionRuntime {
       const rec: PendingInteraction = { ...base, state: "answered", result: answeredByPolicy };
       host.track(host.store.putPending(rec).catch((e) => host.log.warn("pending record write failed", String(e))));
       return Promise.resolve(answeredByPolicy);
+    }
+    if (this.policy.mode === "allow-all") {
+      // Explicit rules (declines first of all) already had their say above. What they left is accepted without a person;
+      // what cannot be accepted (a question, a form, a sign-in) is unavailable: nobody is ever asked.
+      const accepted = allowAllAnswer(interaction);
+      const result: CoreInteractionResult =
+        accepted ?? { outcome: "unavailable", reason: 'core does not ask a person (interactions.mode is "allow-all")', code: "policy-allow-all" };
+      host.track(host.store.putPending({ ...base, state: "answered", result }).catch((e) => host.log.warn("pending record write failed", String(e))));
+      return Promise.resolve(result);
     }
     if (this.policy.mode !== "ask") {
       return Promise.resolve({ outcome: "unavailable", reason: 'core does not ask a person (interactions.mode is "auto")', code: "policy-auto" });

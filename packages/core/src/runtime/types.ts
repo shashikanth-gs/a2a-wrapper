@@ -111,7 +111,7 @@ export interface RequestIds {
   /** The ordinal of the turn within its task (1-based), see `CoreRequest.turn`. */
   turn: number;
   /** The mode of the runtime's interaction policy, when its interaction handler declares one (see `CoreRequest.interactionMode`). */
-  interactionMode?: "auto" | "ask";
+  interactionMode?: "auto" | "ask" | "allow-all";
   /** The persisted provider session of the context, if it has one. */
   session?: SessionRef;
 }
@@ -166,7 +166,7 @@ export type ExecuteOutcome =
  */
 export interface InteractionRuntime {
   /** The mode of its policy, when it has one: reported to providers as `CoreRequest.interactionMode`. */
-  readonly policy?: { readonly mode: "auto" | "ask" };
+  readonly policy?: { readonly mode: "auto" | "ask" | "allow-all" };
   /** Called once by the registry that owns this runtime, before anything else. */
   bind?(host: InteractionHost): void;
   /** Handle `run.ask` of a live turn. The runtime registers its pending asks with the handle. */

@@ -141,7 +141,7 @@
         },
         "interactions": {
           "$ref": "#/definitions/InteractionsConfig",
-          "description": "Whether permission requests and the model's questions go to the A2A client. The default (`mode: \"auto\"`, no rules): nobody is asked and `antigravity.policies` decides. With `mode: \"ask\"` every tool call that could act is asked about, whatever the policies allow; what they explicitly deny stays denied. `autoAnswer` rules also work in `auto` mode."
+          "description": "Whether permission requests and the model's questions go to the A2A client. The default (`mode: \"auto\"`, no rules): nobody is asked and `antigravity.policies` decides. With `mode: \"ask\"` every tool call that could act is asked about, whatever the policies allow; what they explicitly deny stays denied. `autoAnswer` rules also work in `auto` mode.\n\n`mode: \"allow-all\"`: nobody is ever asked and every tool is allowed. It sets `antigravity.policies.mode` to `\"allowAll\"` and does not enable the model's `ask_question`. `policies.mode: \"custom\"` with only `deny` rules is kept on top (those tools stay denied); `autoAnswer` decline rules work too. An explicit `policies.mode: \"denyAll\"` or a custom list with an `allow` rule is refused at start-up. For containers and VMs only."
         },
         "logging": {
           "$ref": "#/definitions/LoggingConfig"
@@ -530,7 +530,8 @@
           "description": "`\"auto\"`: nobody is asked; a rule in  {@link  autoAnswer }  answers what it matches and the wrapper's native handling applies to the rest. `\"ask\"`: what no rule answers goes to the A2A client as `input-required` and the task waits for its reply.",
           "enum": [
             "auto",
-            "ask"
+            "ask",
+            "allow-all"
           ],
           "type": "string"
         },

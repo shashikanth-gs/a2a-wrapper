@@ -358,7 +358,9 @@ export interface AgentConfig {
    * Whether a person is asked when Copilot wants to run a command, write a file or call a tool (permission requests) or asks
    * a question (`ask_user`), and for how long. The default (`mode: "auto"`, no rules) is the headless behaviour this wrapper
    * has always had: nobody is asked and every permission is approved. With `mode: "ask"`, what no `autoAnswer` rule answers
-   * reaches the A2A client as `input-required` and the task resumes on the reply.
+   * reaches the A2A client as `input-required` and the task resumes on the reply. With `mode: "allow-all"` nobody is ever asked
+   * and every permission is approved (`ask_user` is not offered); explicit `autoAnswer` decline rules still apply. For containers
+   * and VMs only.
    */
   interactions?: InteractionsConfig;
   /**

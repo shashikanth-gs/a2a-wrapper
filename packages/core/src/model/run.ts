@@ -82,7 +82,7 @@ export interface CoreRequest {
    * itself) reads it here instead of from its own configuration, which may not be the runtime's (a programmatic embedder). Absent
    * when the runtime's interaction handler does not declare one.
    */
-  interactionMode?: "auto" | "ask";
+  interactionMode?: "auto" | "ask" | "allow-all";
   taskId: string;
   contextId: string;
   input: readonly CorePart[];

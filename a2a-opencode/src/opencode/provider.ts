@@ -26,6 +26,7 @@ import {
   WELL_KNOWN_PATHS,
   bootstrapSubAgents,
   corePartsText,
+  logAllowAll,
   materializeMemory,
   type AbortOutcome,
   type AbortReason,
@@ -35,6 +36,7 @@ import {
   type CoreTaskRun,
   type EventTransport,
   type EventTransportFn,
+  type InteractionMode,
   type OrphanInfo,
   type ProviderExecutor,
   type ProviderInfo,
@@ -49,6 +51,7 @@ import type { AgentConfig, McpLocalServerConfig } from "../config/types.js";
 import { sleep } from "../utils/deferred.js";
 import { logger } from "../utils/logger.js";
 import { OpenCodeAuthError, isSessionNotFound, type OpenCodeBackend, type PromptBody } from "./backend.js";
+import { applyAllowAll, describeAllowAll, isAllowAll } from "./allow-all.js";
 import { createBackend, type BackendOptions } from "./backend-factory.js";
 import { OpenCodeVersionError } from "./client.js";
 import { attachAutoReplies, autoReplyPending } from "./auto-replies.js";
@@ -112,7 +115,8 @@ export class OpenCodeProvider implements ProviderExecutor {
   public customTransport?: EventTransport | EventTransportFn;
 
   constructor(config: Required<AgentConfig>, options: OpenCodeProviderOptions = {}) {
-    this.config = config;
+    // `allow-all` is translated here (auto-approve, auto-answer); a contradicting setting is refused before anything starts.
+    this.config = applyAllowAll(config);
     this.backendFactory = options.backendFactory ?? createBackend;
     this.streamReconnect = options.streamReconnect;
     if (options.eventTransport) this.customTransport = options.eventTransport;
@@ -286,8 +290,9 @@ export class OpenCodeProvider implements ProviderExecutor {
       baseUrl: oc.baseUrl,
       api: client.kind,
       directory: oc.projectDirectory || "(default)",
-      interactions: this.askMode ? "ask" : "auto",
+      interactions: this.askMode ? "ask" : isAllowAll(this.config) ? "allow-all" : "auto",
     });
+    if (isAllowAll(this.config)) logAllowAll(log, describeAllowAll(this.config));
   }
 
   async shutdown(): Promise<void> {
@@ -331,7 +336,7 @@ export class OpenCodeProvider implements ProviderExecutor {
    * does not know is reported `session-not-found` (before anything is published): core forgets the binding and runs the turn
    * once more without it.
    */
-  private async openSession(req: CoreRequest, interactionMode: "auto" | "ask"): Promise<{ sessionId: string; reused: boolean }> {
+  private async openSession(req: CoreRequest, interactionMode: InteractionMode): Promise<{ sessionId: string; reused: boolean }> {
     const client = this.client;
     if (!client) throw new Error("OpenCode client is not initialized");
     const ref = this.reuseSessions ? req.session?.ref : undefined;
@@ -348,8 +353,9 @@ export class OpenCodeProvider implements ProviderExecutor {
     if (ask) await this.refreshMcpServers();
     const session = await client.sessionCreate(this.directory, {
       title: this.sessionTitle(req.contextId),
+      // allow-all with autoAnswer rules uses the ask ruleset: OpenCode raises what has a side effect, core answers (rules first).
       permission: sessionPermissions({
-        ask,
+        ask: ask || (interactionMode === "allow-all" && (this.config.interactions?.autoAnswer?.length ?? 0) > 0),
         autoApprove: this.config.features.autoApprovePermissions !== false,
       }),
       ...this.sessionDefaults(),
@@ -366,7 +372,7 @@ export class OpenCodeProvider implements ProviderExecutor {
 
     // What decides whether a person can be asked is the RUNTIME's interaction policy (what core reports on the request), not this
     // provider's own configuration: an embedder can build the runtime with another policy.
-    const interactionMode: "auto" | "ask" = req.interactionMode ?? (this.askMode ? "ask" : "auto");
+    const interactionMode: InteractionMode = req.interactionMode ?? (this.askMode ? "ask" : "auto");
 
     let opened: { sessionId: string; reused: boolean };
     try {

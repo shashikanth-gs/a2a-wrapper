@@ -195,7 +195,7 @@ export interface TurnOptions {
   run: CoreTaskRun;
   customTransport?: EventTransport | EventTransportFn;
   /** `ask`: permission requests and questions go to the client. `auto`: the headless default. */
-  interactions: "auto" | "ask";
+  interactions: "auto" | "ask" | "allow-all";
   steerAckMs?: number;
   /** Was the session resumed or reused rather than created for this turn? */
   reused: boolean;

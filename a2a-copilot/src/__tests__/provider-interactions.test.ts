@@ -106,6 +106,42 @@ describe("default policy (auto): the headless behaviour is unchanged", () => {
   });
 });
 
+describe("allow-all: nobody is asked, everything is accepted", () => {
+  it("approves every permission request, never offers ask_user, never parks", async () => {
+    const h = boot({ interactions: { mode: "allow-all" } });
+    const { live, options } = await running(h);
+    expect(options.interaction).toBeUndefined();
+    for (const req of [shell, readReq, { kind: "mcp", serverName: "s", toolName: "t" }, { kind: "url", url: "https://x" }]) {
+      expect((await options.permissions.onRequest(req, invocation)).kind, req.kind).toBe("approve-once");
+    }
+    // without rules the pre-tool hook accepts everything itself (no round trip at all)
+    expect(await options.hooks.handlers.onPreToolUse({ toolName: "x", toolArgs: {} }, { sessionId: "s" })).toEqual({ permissionDecision: "allow" });
+    finish(h);
+    const { events } = await live.done;
+    expect(inputRequired(events)).toBeUndefined();
+  });
+
+  it("an explicit autoAnswer decline still wins: the pre-tool hook defers to the permission handler, which core answers", async () => {
+    const h = boot({ interactions: { mode: "allow-all", autoAnswer: [{ match: { tool: "shell" }, answer: { decline: true } }] } });
+    const { live, options } = await running(h);
+    expect(await options.hooks.handlers.onPreToolUse({ toolName: "x", toolArgs: {} }, { sessionId: "s" })).toEqual({});
+    expect((await options.permissions.onRequest(shell, invocation)).kind).toBe("reject");
+    expect((await options.permissions.onRequest(readReq, invocation)).kind).toBe("approve-once");
+    finish(h);
+    const { events } = await live.done;
+    expect(inputRequired(events)).toBeUndefined();
+  });
+
+  it("the mode core reports on the request is what decides (an embedder's runtime), not only this config", async () => {
+    const h = boot({}, { interactions: { mode: "allow-all", autoAnswer: [{ match: { tool: "shell" }, answer: { decline: true } }] } });
+    const { live, options } = await running(h);
+    // provider config says auto (no rules), the runtime says allow-all: the hook still allows (provider has no rules to ask about)
+    expect(await options.hooks.handlers.onPreToolUse({ toolName: "x", toolArgs: {} }, { sessionId: "s" })).toEqual({ permissionDecision: "allow" });
+    finish(h);
+    await live.done;
+  });
+});
+
 describe("ask mode: permission requests reach the client", () => {
   const ask = { interactions: { mode: "ask", timeoutMs: 60_000 } } as const;
 

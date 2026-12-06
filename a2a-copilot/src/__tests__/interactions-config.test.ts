@@ -16,6 +16,8 @@ describe("interactions config", () => {
     expect(resolveConfig().interactions).toEqual({ mode: "ask" });
     process.env["INTERACTIONS_MODE"] = "auto";
     expect(resolveConfig().interactions).toEqual({ mode: "auto" });
+    process.env["INTERACTIONS_MODE"] = "allow-all";
+    expect(resolveConfig().interactions).toEqual({ mode: "allow-all" });
     process.env["INTERACTIONS_MODE"] = "maybe";
     expect(resolveConfig().interactions).toBeUndefined();
   });
