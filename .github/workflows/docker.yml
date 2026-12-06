@@ -2,6 +2,20 @@ name: Docker
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    # Keep the two path lists the same.
+    paths:
+      - "**/Dockerfile"
+      - "docker/**"
+      - ".dockerignore"
+      - "package-lock.json"
+      - "**/package.json"
+      - "**/src/**"
+      - "a2a-*/agents/**"
+      - "a2a-antigravity/requirements.txt"
+      - "examples/mock-ollama/**"
+      - ".github/workflows/docker.yml"
   pull_request:
     branches: [main]
     paths:
@@ -13,21 +27,33 @@ on:
       - "**/src/**"
       - "a2a-*/agents/**"
       - "a2a-antigravity/requirements.txt"
+      - "examples/mock-ollama/**"
       - ".github/workflows/docker.yml"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
+  # Each image is built and started with no credentials, and its agent card and /health are fetched from
+  # the host. copilot and claude then answer a blocking task and a streamed task from inside the container,
+  # against examples/mock-ollama (a scripted stand-in for the model). No secret is used. See docker/smoke.sh.
   image:
     name: Build and start
     # Hosted runners only: pull requests from forks run here.
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         wrapper: [copilot, claude, codex, opencode, antigravity]
     steps:
       - uses: actions/checkout@v4
+      # The host side of the check (examples/mock-ollama/check-agent.mjs) runs on Node.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
       - run: bash docker/smoke.sh ${{ matrix.wrapper }}

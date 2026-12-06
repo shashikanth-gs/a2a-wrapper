@@ -2,10 +2,13 @@
 /**
  * Generic mock-ollama cookout — no OTel / Phoenix required.
  *
- * Starts the stub, boots a2a-copilot + a2a-claude against it, sends
- * message/send to each, asserts the mock saw LLM traffic and A2A succeeded.
+ * Starts the stub, boots a2a-copilot + a2a-claude against it, and for each one fetches the agent
+ * card, sends a blocking task (message/send) and a streamed task (message/stream). It fails unless
+ * every task completes with the stub's reply text and the stub saw the LLM traffic.
  *
  *   node examples/mock-ollama/smoke.mjs
+ *
+ * CI runs this on Linux, macOS and Windows (job "e2e-os" in .github/workflows/ci.yml).
  *
  * Reuse this pattern for any feature you want to exercise with real CLIs
  * without cloud credentials.
@@ -14,8 +17,9 @@
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { checkAgent, DEFAULT_REPLY } from "./check-agent.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = join(__dirname, "../..");
@@ -24,6 +28,8 @@ const MOCK_PORT = Number(process.env.MOCK_OLLAMA_PORT || 19134);
 const COPILOT_PORT = Number(process.env.MOCK_SMOKE_COPILOT_PORT || 3101);
 const CLAUDE_PORT = Number(process.env.MOCK_SMOKE_CLAUDE_PORT || 3102);
 const MODEL = process.env.MOCK_OLLAMA_MODEL || "mock-ollama";
+// One scratch directory per run, in the OS temp directory (a fixed /tmp path does not exist on Windows).
+const scratch = mkdtempSync(join(tmpdir(), "a2a-mock-ollama-"));
 
 const children = [];
 const agentChildren = [];
@@ -89,54 +95,34 @@ async function killAgentsAndWait(timeoutMs = 15_000) {
   agentChildren.length = 0;
 }
 
-async function messageSend(port, text) {
-  const contextId = randomUUID();
-  const res = await fetch(`http://127.0.0.1:${port}/a2a/jsonrpc`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    signal: AbortSignal.timeout(90_000),
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: randomUUID(),
-      method: "message/send",
-      params: {
-        message: {
-          kind: "message",
-          messageId: randomUUID(),
-          role: "user",
-          contextId,
-          parts: [{ kind: "text", text }],
-        },
-        configuration: { blocking: true },
-      },
-    }),
-  });
-  const body = await res.json();
-  return {
-    status: res.status,
-    body,
-    taskId: body.result?.id,
-    contextId,
-  };
-}
-
 function writePatchedConfig(agentFile, port, mockBase) {
   const src = JSON.parse(readFileSync(join(__dirname, "agents", agentFile), "utf8"));
   src.server.port = port;
   if (src.copilot?.provider) {
     src.copilot.provider.baseUrl = `${mockBase}/v1`;
     src.copilot.model = MODEL;
-    src.copilot.workspaceDirectory = "/tmp/a2a-mock-ollama-copilot-ws";
+    src.copilot.workspaceDirectory = join(scratch, "copilot-ws");
     mkdirSync(src.copilot.workspaceDirectory, { recursive: true });
   }
   if (src.claude) {
     src.claude.model = MODEL;
-    src.claude.workingDirectory = "/tmp/a2a-mock-ollama-claude-ws";
+    src.claude.workingDirectory = join(scratch, "claude-ws");
     mkdirSync(src.claude.workingDirectory, { recursive: true });
   }
-  const out = join("/tmp", `a2a-mock-ollama-${agentFile}`);
+  const out = join(scratch, agentFile);
   writeFileSync(out, JSON.stringify(src, null, 2));
   return out;
+}
+
+/** Card, blocking task and streamed task against one agent. Returns the error, or null when all passed. */
+async function runCheck(label, port) {
+  console.log(`Checking ${label} over A2A…`);
+  try {
+    await checkAgent(`http://127.0.0.1:${port}`);
+    return null;
+  } catch (err) {
+    return err;
+  }
 }
 
 function cleanup() {
@@ -146,6 +132,11 @@ function cleanup() {
     } catch {
       /* ignore */
     }
+  }
+  try {
+    rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  } catch {
+    /* a child may still hold a file on Windows: the OS temp directory is cleaned up later */
   }
 }
 
@@ -164,7 +155,7 @@ async function main() {
       ...process.env,
       MOCK_OLLAMA_PORT: String(MOCK_PORT),
       MOCK_OLLAMA_MODEL: MODEL,
-      MOCK_OLLAMA_REPLY: "pong-from-mock-ollama",
+      MOCK_OLLAMA_REPLY: DEFAULT_REPLY,
     },
   });
   await waitHttp(`${mockBase}/health`);
@@ -188,10 +179,8 @@ async function main() {
   });
   await waitHttp(`http://127.0.0.1:${COPILOT_PORT}/health`, { timeoutMs: 60_000 });
 
-  console.log("Sending A2A message/send → copilot…");
-  const copilotRes = await messageSend(COPILOT_PORT, "Reply with exactly: pong");
-  if (copilotRes.body.error) console.error("copilot error", copilotRes.body.error);
-  else console.log("copilot taskId", copilotRes.taskId);
+  const results = {};
+  results.copilot = await runCheck("a2a-copilot", COPILOT_PORT);
   await sleep(500);
   await killAgentsAndWait();
 
@@ -204,17 +193,14 @@ async function main() {
       ANTHROPIC_BASE_URL: mockBase,
       ANTHROPIC_API_KEY: "ollama",
       ANTHROPIC_AUTH_TOKEN: "ollama",
-      WORKSPACE_DIR: "/tmp/a2a-mock-ollama-claude-ws",
+      WORKSPACE_DIR: join(scratch, "claude-ws"),
       CLAUDE_MODEL: MODEL,
     },
     cwd: root,
   });
   await waitHttp(`http://127.0.0.1:${CLAUDE_PORT}/health`, { timeoutMs: 60_000 });
 
-  console.log("Sending A2A message/send → claude…");
-  const claudeRes = await messageSend(CLAUDE_PORT, "Reply with exactly: pong");
-  if (claudeRes.body.error) console.error("claude error", claudeRes.body.error);
-  else console.log("claude taskId", claudeRes.taskId);
+  results.claude = await runCheck("a2a-claude", CLAUDE_PORT);
   await sleep(500);
   await killAgentsAndWait();
 
@@ -225,16 +211,24 @@ async function main() {
   const sawCopilot = paths.some((p) => p.includes("/v1/responses") || p.includes("/chat/completions"));
   const sawClaude = paths.some((p) => p.includes("/v1/messages"));
   let failed = false;
-  if (copilotRes.body.error || claudeRes.body.error) {
-    console.error("\nFAILED: message/send RPC error");
-    failed = true;
+  for (const [name, error] of Object.entries(results)) {
+    if (error) {
+      console.error(`\nFAILED: a2a-${name}: ${error.message}`);
+      if (error.detail !== undefined) console.error(JSON.stringify(error.detail, null, 2).slice(0, 4000));
+      failed = true;
+    }
   }
   if (!sawCopilot || !sawClaude) {
     console.error("\nFAILED: expected mock LLM traffic for both Copilot and Claude");
     failed = true;
   }
   if (failed) process.exitCode = 2;
-  else console.log("\nOK — mock-ollama served real a2a-copilot + a2a-claude turns");
+  else {
+    console.log(
+      `\nOK — ${process.platform}/${process.arch}, Node ${process.version}: a2a-copilot and a2a-claude each served the agent card, ` +
+        "completed a blocking task and completed a streamed task against mock-ollama",
+    );
+  }
 
   cleanup();
   await sleep(400);

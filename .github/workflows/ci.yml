@@ -11,6 +11,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 env:
   TURBO_TELEMETRY_DISABLED: 1
 
@@ -40,6 +43,44 @@ jobs:
 
       - name: Check examples, samples and documentation snippets
         run: npm run check:examples
+
+  # A real turn on each operating system. examples/mock-ollama is a scripted stand-in for the model, so no
+  # account, key or secret is used: the wrapper, the backend SDK and its native CLI binary are the real ones.
+  # For a2a-copilot and for a2a-claude the script fetches the agent card, sends a blocking task and a
+  # streamed task over A2A, and fails unless both complete with the expected reply text.
+  e2e-os:
+    name: Real turn over A2A (${{ matrix.os }}, Node ${{ matrix.node-version }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node-version: [20.x, 22.x]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build core, a2a-copilot and a2a-claude
+        shell: bash
+        run: |
+          npm run build -w @a2a-wrapper/core
+          npm run build -w a2a-copilot
+          npm run build -w a2a-claude
+
+      - name: Send real tasks to a2a-copilot and a2a-claude
+        run: node examples/mock-ollama/smoke.mjs
 
   antigravity-python-smoke:
     name: Antigravity Python Setup Smoke
