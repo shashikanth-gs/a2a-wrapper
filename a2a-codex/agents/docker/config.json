@@ -2,6 +2,7 @@
   "$comment": [
     "Default config of the a2a-codex Docker image.",
     "sandboxMode is danger-full-access: the container is the sandbox. Codex's own sandbox cannot start inside Docker.",
+    "interactions.mode allow-all says the same in one attribute; the three codex settings below are kept explicit so INTERACTIONS_MODE=auto or ask in the container does not fall back to a sandbox that cannot start.",
     "Do not use this config outside a container.",
     "Do not store credentials in this file."
   ],
@@ -27,6 +28,9 @@
     "hostname": "0.0.0.0",
     "advertiseHost": "localhost",
     "advertiseProtocol": "http"
+  },
+  "interactions": {
+    "mode": "allow-all"
   },
   "codex": {
     "workingDirectory": "${WORKSPACE_DIR}",

@@ -262,6 +262,11 @@ export interface AgentConfig {
    * `features.autoApprovePermissions` / `features.autoAnswerQuestions` decide. With `mode: "ask"`, what no `autoAnswer` rule
    * answers reaches the A2A client as `input-required` and the task resumes on the reply (new sessions then ask for edits, shell
    * commands, MCP, fetch and sub-agents instead of allowing them up front). `autoAnswer` rules also work in `auto` mode.
+   *
+   * `mode: "allow-all"`: nobody is ever asked and everything is accepted. It makes `features.autoApprovePermissions` and
+   * `features.autoAnswerQuestions` effectively `true` and creates sessions with the allow-all ruleset (with `autoAnswer` rules:
+   * the ask ruleset, so a decline can deny). An explicit `autoApprovePermissions: false` or `autoAnswerQuestions: false` is
+   * refused at start-up. For containers and VMs only.
    */
   interactions?: InteractionsConfig;
   /**

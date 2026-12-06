@@ -8,6 +8,7 @@
 import type {
   AgentCardConfig,
   EventsConfig,
+  InteractionsConfig,
   MemoryConfig,
   OtelCodexConfig,
   SubAgentsConfig,
@@ -15,7 +16,7 @@ import type {
 
 // ─── Agent Card Config ──────────────────────────────────────────────────────
 
-export type { AgentCardConfig, SkillConfig } from "@a2a-wrapper/core";
+export type { AgentCardConfig, SkillConfig, InteractionsConfig } from "@a2a-wrapper/core";
 
 // ─── Server Config ──────────────────────────────────────────────────────────
 
@@ -274,6 +275,14 @@ export interface AgentConfig {
    */
   mcp?: Record<string, McpServerConfig>;
   events?: EventsConfig;
+  /**
+   * `mode: "allow-all"`: nobody is ever asked and everything is accepted. Codex never asks anybody, so this is only the access it
+   * runs with: it sets `codex.sandboxMode: "danger-full-access"`, `codex.approvalPolicy: "never"` and
+   * `codex.networkAccessEnabled: true` (what the Docker image config sets by hand). An explicit `read-only` / `workspace-write`
+   * sandbox or `networkAccessEnabled: false` is refused at start-up. For containers and VMs only. `mode: "ask"` has no effect
+   * (Codex has no ask flow: it runs as `"auto"`, with a warning); the default (`"auto"`) is the behaviour of every earlier version.
+   */
+  interactions?: InteractionsConfig;
   memory?: MemoryConfig;
   subAgents?: SubAgentsConfig;
   /** Optional OpenTelemetry settings (see docs/observability.md). */

@@ -248,11 +248,13 @@ export type CoreInteractionResult =
  * reading its own configuration. Open: a code this version does not know is treated as an ordinary denial.
  *
  * - `policy-auto`: nobody is asked (`interactions.mode: "auto"`) and no rule answered. The provider's native handling applies.
+ * - `policy-allow-all`: `interactions.mode: "allow-all"` and the interaction cannot be accepted by core (a question, a form, a
+ *   sign-in): nobody is asked. Permissions never come back with this code, core accepts them.
  * - `interactions-disabled`: the runtime has no interactions runtime.
  * - `invalid-request`: the request was malformed; never approve.
  * - `internal`: core failed internally; never approve.
  */
-export type UnavailableCode = "policy-auto" | "interactions-disabled" | "invalid-request" | "internal" | (string & {});
+export type UnavailableCode = "policy-auto" | "policy-allow-all" | "interactions-disabled" | "invalid-request" | "internal" | (string & {});
 
 /** Option kinds that approve. Anything else, including unknown kinds, does not (D5). */
 export const APPROVING_OPTION_KINDS: readonly string[] = Object.freeze(["allow_once", "allow_always"]);

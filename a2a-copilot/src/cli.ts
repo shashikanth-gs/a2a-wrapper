@@ -19,7 +19,7 @@ import { parseArgs } from "node:util";
 import { dirname, resolve } from "node:path";
 import { resolveConfig } from "./config/loader.js";
 import type { AgentConfig } from "./config/types.js";
-import { bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride } from "@a2a-wrapper/core";
+import { bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride, parseInteractionMode } from "@a2a-wrapper/core";
 import { createA2AServer } from "./server/index.js";
 import { logger, LogLevel } from "./utils/logger.js";
 
@@ -50,8 +50,9 @@ Options:
   --agent-description <desc>  Agent description
   --stream-artifacts          Stream artifact chunks (spec-correct, streaming clients)
   --no-stream-artifacts       Buffer artifacts — Inspector-compatible (default)
-  --interactions <mode>       auto | ask  (default: auto = approve every permission, ask nobody;
-                              ask = permission requests and questions go to the A2A client)
+  --interactions <mode>       auto | ask | allow-all  (default: auto = approve every permission, ask nobody;
+                              ask = permission requests and questions go to the A2A client;
+                              allow-all = no permissions at all, nobody is ever asked: containers/VMs only)
   --log-level <level>         Log level: debug | info | warn | error  (default: info)
   --help                      Show this help message
   --version                   Show version
@@ -133,11 +134,14 @@ function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig> 
   }
 
   // Interactions
-  if (values.interactions === "auto" || values.interactions === "ask") {
-    overrides.interactions = { mode: values.interactions };
-  } else if (values.interactions !== undefined) {
-    console.error(`--interactions must be "auto" or "ask", got "${String(values.interactions)}"`);
-    process.exit(1);
+  if (values.interactions !== undefined) {
+    try {
+      const mode = parseInteractionMode(values.interactions as string, "--interactions");
+      if (mode) overrides.interactions = { mode };
+    } catch (e) {
+      console.error((e as Error).message);
+      process.exit(1);
+    }
   }
 
   // Logging

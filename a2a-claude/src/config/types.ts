@@ -306,6 +306,12 @@ export interface AgentConfig {
    * nobody is asked and the configured `claude.permissionMode` decides. With `mode: "ask"`, what no `autoAnswer` rule
    * answers reaches the A2A client as `input-required` and the task resumes on the reply (`claude.permissionMode: "default"`
    * is then allowed). `autoAnswer` rules also work in `auto` mode.
+   *
+   * `mode: "allow-all"`: nobody is ever asked and everything is accepted. It sets `claude.permissionMode` to
+   * `"bypassPermissions"` (implying `claude.dangerouslyAllowBypassPermissions`) and removes the `AskUserQuestion` tool;
+   * `claude.allowedTools` / `claude.disallowedTools` still apply. An explicit `claude.permissionMode` other than
+   * `bypassPermissions`, an explicit `dangerouslyAllowBypassPermissions: false`, or an `autoAnswer` decline rule (bypass never
+   * asks, so it cannot be honoured: use `disallowedTools`) is refused at start-up. For containers and VMs only.
    */
   interactions?: InteractionsConfig;
   memory?: MemoryConfig;

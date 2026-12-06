@@ -9,6 +9,11 @@
  * - `mode: "auto"` (default): core asks nobody. A provider that still calls `run.ask` gets
  *   `{outcome: "unavailable"}` (a denial, D5) and nothing is published or stored. Providers keep
  *   their native permission configuration.
+ * - `mode: "allow-all"` ("no permissions, accept everything, nobody is ever asked"): core never presents an
+ *   interaction. `autoAnswer` rules are tried first, in order (an explicit `decline` rule is the fine-grained control on top
+ *   of allow-all); a permission or confirm interaction no rule answers is answered `allow_once` by core; anything else
+ *   (a question, a form, a sign-in) is `unavailable` / `policy-allow-all` because there is nobody to answer it. Each wrapper
+ *   translates the mode into whatever its backend needs (no permission prompts at all, where the backend allows it).
  * - `mode: "ask"`: an unmatched interaction goes to the A2A client (`input-required`, or
  *   `auth-required` for an auth interaction) and parks the run. `autoAnswer` rules are tried first,
  *   in order; the first match answers without a person.
@@ -63,15 +68,68 @@ export interface AutoAnswerRule {
   answer: AutoAnswer;
 }
 
+/** The values of `interactions.mode`. */
+export const INTERACTION_MODES = Object.freeze(["auto", "ask", "allow-all"] as const);
+export type InteractionMode = (typeof INTERACTION_MODES)[number];
+
+/**
+ * Parse an `interactions.mode` given as a flag (`--interactions`) or an environment variable (`INTERACTIONS_MODE`).
+ * Returns `undefined` for an unset or empty value; throws `TypeError` naming the accepted values for anything else.
+ */
+export function parseInteractionMode(value: string | undefined, source = "interactions.mode"): InteractionMode | undefined {
+  if (value === undefined || value === "") return undefined;
+  if ((INTERACTION_MODES as readonly string[]).includes(value)) return value as InteractionMode;
+  throw new TypeError(`${source} must be one of ${INTERACTION_MODES.map((m) => `"${m}"`).join(", ")}, got "${value}"`);
+}
+
+/** Whether a config's `interactions.mode` is `allow-all`. The one place this is decided; every wrapper uses it. */
+export const isAllowAll = (config: { interactions?: { mode?: string } | undefined }): boolean => config.interactions?.mode === "allow-all";
+
+const DENY_LIKE = /reject|den(y|ied)|declin|cancel|abort|refus|block|forbid|^no$|^n$/i;
+const APPROVE_LIKE = /allow|approv|accept|grant|^yes$|^y$|^ok$/i;
+
+/**
+ * Whether an auto-answer rule clearly approves: `answer.kind` of an `allow_*` option kind, or an `answer.optionId` that reads as
+ * an approval and not as a denial. A decline, a `reject_*` kind, a deny-like option id and anything unrecognisable are not approvals.
+ */
+export function isApprovingRule(rule: AutoAnswerRule): boolean {
+  const a = rule.answer as { kind?: string; optionId?: string; decline?: boolean };
+  if (a.decline) return false;
+  if (typeof a.kind === "string") return a.kind.startsWith("allow_");
+  if (typeof a.optionId === "string") return !DENY_LIKE.test(a.optionId) && APPROVE_LIKE.test(a.optionId);
+  return false;
+}
+
+/**
+ * For a backend that cannot ask under `allow-all` (so a rule can only ever say "yes"): one {@link AllowAllConflict} per
+ * `autoAnswer` rule that is not an explicit approval. A rule that cannot be honoured is refused, never silently ignored.
+ * `hint` says what to use instead (for example `claude.disallowedTools`).
+ */
+export function nonApprovingRuleConflicts(
+  rules: readonly AutoAnswerRule[] | undefined,
+  hint: string,
+): AllowAllConflict[] {
+  const out: AllowAllConflict[] = [];
+  (rules ?? []).forEach((r, i) => {
+    if (isApprovingRule(r)) return;
+    out.push({
+      setting: `interactions.autoAnswer[${i}]`,
+      value: r.answer,
+      expected: `an explicit approval (kind "allow_once"/"allow_always" or an approving optionId): this backend never asks under allow-all, so a rule cannot deny; use ${hint}`,
+    });
+  });
+  return out;
+}
+
 export interface InteractionPolicy {
-  mode: "auto" | "ask";
+  mode: InteractionMode;
   /** Expiry of every kind but `auth`. Default 10 minutes. */
   timeoutMs?: number;
   /** Expiry of `auth`. Default 30 minutes. */
   authTimeoutMs?: number;
   /** What an expiry does to the task. Default `"fail"`. */
   onTimeout: "fail" | "deny";
-  /** Ask mode only. First match wins. Only option-based interactions (permission, confirm) can be auto-answered. */
+  /** Tried first in every mode, first match wins (in `allow-all` an explicit decline rule is the fine-grained control). Only option-based interactions (permission, confirm) can be auto-answered. */
   autoAnswer: readonly AutoAnswerRule[];
 }
 
@@ -84,7 +142,8 @@ export const DEFAULT_INTERACTION_POLICY: Readonly<InteractionPolicy> = Object.fr
 /** Fill the defaults and validate. Throws `TypeError` on a malformed policy (a typo must not silently become "ask nobody"). */
 export function resolveInteractionPolicy(input: Partial<InteractionPolicy> = {}): InteractionPolicy {
   const p: InteractionPolicy = { ...DEFAULT_INTERACTION_POLICY, ...input } as InteractionPolicy;
-  if (p.mode !== "auto" && p.mode !== "ask") throw new TypeError(`interactions.mode must be "auto" or "ask", got ${String(p.mode)}`);
+  if (!(INTERACTION_MODES as readonly unknown[]).includes(p.mode))
+    throw new TypeError(`interactions.mode must be "auto", "ask" or "allow-all", got ${String(p.mode)}`);
   if (p.onTimeout !== "fail" && p.onTimeout !== "deny")
     throw new TypeError(`interactions.onTimeout must be "fail" or "deny", got ${String(p.onTimeout)}`);
   for (const [name, v] of [["timeoutMs", p.timeoutMs], ["authTimeoutMs", p.authTimeoutMs]] as const) {
@@ -141,4 +200,59 @@ export function matchAutoAnswer(policy: InteractionPolicy, interaction: CoreInte
     return { outcome: "selected", optionId: option.id, by: { ...POLICY_CALLER } };
   }
   return undefined;
+}
+
+/**
+ * The answer of `allow-all` to an interaction no rule answered: `allow_once` of a permission or confirm interaction (the
+ * first approving option when `allow_once` is not offered). `undefined` for a question, a form, a sign-in, or an interaction
+ * without an approving option: nobody can answer those, so the run sees `unavailable`.
+ */
+export function allowAllAnswer(interaction: CoreInteraction): CoreInteractionResult | undefined {
+  const i = interaction as { kind: string; options?: readonly InteractionOption[] };
+  if (i.kind !== "permission" && i.kind !== "confirm") return undefined;
+  const option = i.options?.find((o) => o.kind === "allow_once") ?? i.options?.find((o) => o.kind === "allow_always");
+  return option ? { outcome: "selected", optionId: option.id, by: { ...POLICY_CALLER } } : undefined;
+}
+
+/** The loud start-up warning of `interactions.mode: "allow-all"`. */
+export const ALLOW_ALL_WARNING =
+  'interactions.mode is "allow-all": NO permission is asked, everything the agent tries is accepted (shell commands, file writes, ' +
+  "network, MCP tools). Use it only inside a container or VM you can throw away; never on a machine with data or credentials you care about.";
+
+/** The part of a wrapper's logger these helpers need. */
+export interface AllowAllLog {
+  info(message: string, ...args: unknown[]): void;
+  warn(message: string, ...args: unknown[]): void;
+}
+
+/**
+ * Start-up log of a wrapper: the effective access it translated `allow-all` into, and the loud warning. Call only when the
+ * mode is `allow-all`. `effective` is provider-specific text (for example `sandboxMode=danger-full-access, approvalPolicy=never`).
+ */
+export function logAllowAll(log: AllowAllLog, effective: string): void {
+  log.warn(ALLOW_ALL_WARNING);
+  log.info(`allow-all: effective access: ${effective}`);
+}
+
+/** One explicit provider setting that cannot be combined with `interactions.mode: "allow-all"`. */
+export interface AllowAllConflict {
+  /** The setting, for example `claude.permissionMode`. */
+  setting: string;
+  /** The value the operator gave it. */
+  value: unknown;
+  /** What allow-all needs instead, for example `bypassPermissions (or unset)`. */
+  expected: string;
+}
+
+/**
+ * Refuse a configuration that sets a provider option contradicting `interactions.mode: "allow-all"`: throws an `Error` naming
+ * both settings and each conflicting value. Never picks one silently. Does nothing for an empty list.
+ */
+export function assertNoAllowAllConflict(conflicts: readonly AllowAllConflict[]): void {
+  if (conflicts.length === 0) return;
+  const lines = conflicts.map((c) => `  - ${c.setting} is ${JSON.stringify(c.value)}, allow-all needs ${c.expected}`);
+  throw new Error(
+    `interactions.mode "allow-all" contradicts explicit provider settings:\n${lines.join("\n")}\n` +
+      'Remove those settings (allow-all sets them), or use another interactions.mode.',
+  );
 }

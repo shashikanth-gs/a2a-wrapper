@@ -267,7 +267,7 @@ a2a-copilot [options]
   --agent-description <desc>    Agent description
   --stream-artifacts            Stream chunks in real time (A2A spec mode)
   --no-stream-artifacts         Buffer artifacts — Inspector-compatible (default)
-  --interactions <mode>         auto | ask                       (default: auto, see "Permissions and questions")
+  --interactions <mode>         auto | ask | allow-all           (default: auto, see "Permissions and questions")
   --log-level <level>           debug | info | warn | error      (default: info)
   --help                        Show this help
   --version                     Show version
@@ -401,7 +401,7 @@ without a warning, so check spelling against the schema.
 | `COPILOT_PROVIDER_WIRE_API` | BYOK wire API: `completions`\|`responses` | `completions` |
 | `WORKSPACE_DIR` | Workspace directory | _(empty)_ |
 | `STREAM_ARTIFACTS` | Stream chunks in real time (only the value `true` turns it on) | `false` |
-| `INTERACTIONS_MODE` | `auto` or `ask`: ask the A2A client for permissions and questions (any other value is ignored) | `auto` |
+| `INTERACTIONS_MODE` | `auto`, `ask` (ask the A2A client for permissions and questions) or `allow-all` (nobody is ever asked, everything is accepted); any other value is ignored | `auto` |
 | `LOG_LEVEL` | `debug`\|`info`\|`warn`\|`error` | `info` |
 | `AGENT_NAME` | Override agent card name | _(from config)_ |
 | `AGENT_DESCRIPTION` | Override agent card description | _(from config)_ |
@@ -546,6 +546,21 @@ always done). Set `interactions.mode` to `ask` to route them through the A2A cli
   runtime (core reports it on every request), not only this wrapper's own `interactions` config. They are the same in a
   normal deployment; the difference matters only for a program that builds the runtime with another policy.
 - After a restart a task waiting for an answer fails with "server restarted" (the Copilot request id is not re-attached).
+
+### `allow-all`: no permissions at all
+
+`interactions.mode: "allow-all"` (`--interactions allow-all`, `INTERACTIONS_MODE=allow-all`) means nobody is ever asked and everything is accepted.
+
+> **Use it only inside a container or VM you can throw away.** The wrapper logs a loud warning and one line with the effective access at start-up.
+
+| What it sets | |
+|---|---|
+| Permission requests | Approved (what `auto` already does) |
+| `ask_user` | Not offered to the model |
+| Context build (`POST /context/build`) | Keeps working: it approves its own MCP requests |
+| `autoAnswer` decline rules | Still honoured (see below) |
+
+In `auto` mode the pre-tool hook answers `allow` for every tool call, so a call never reaches the permission handler and **`autoAnswer` rules are not consulted for it** (they only apply to requests that do reach the handler). In `allow-all` with `autoAnswer` rules the hook leaves the decision to the handler, so a `decline` rule really denies the matching tool; without rules the hook approves directly. Whether rules exist is read from the policy core reports for the turn (`CoreRequest.autoAnswerRules`), like the mode; a permission request that arrives while no turn is running is still checked against the rules in the provider's own configuration. Nothing in Copilot contradicts `allow-all`, so it never refuses a configuration.
 
 ## Bring Your Own Model (BYOK)
 

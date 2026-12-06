@@ -217,6 +217,11 @@ export interface AgentConfig {
    * Whether permission requests and the model's questions go to the A2A client. The default (`mode: "auto"`, no rules):
    * nobody is asked and `antigravity.policies` decides. With `mode: "ask"` every tool call that could act is asked about,
    * whatever the policies allow; what they explicitly deny stays denied. `autoAnswer` rules also work in `auto` mode.
+   *
+   * `mode: "allow-all"`: nobody is ever asked and every tool is allowed. It sets `antigravity.policies.mode` to `"allowAll"`
+   * and does not enable the model's `ask_question`. `policies.mode: "custom"` with only `deny` rules is kept on top (those tools
+   * stay denied); `autoAnswer` decline rules work too. An explicit `policies.mode: "denyAll"` or a custom list with an `allow`
+   * rule is refused at start-up. For containers and VMs only.
    */
   interactions?: InteractionsConfig;
   subAgents?: SubAgentsConfig;

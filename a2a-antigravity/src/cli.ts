@@ -6,7 +6,7 @@
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { Logger, bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride } from "@a2a-wrapper/core";
+import { Logger, bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride, parseInteractionMode } from "@a2a-wrapper/core";
 import { resolveConfig } from "./config/loader.js";
 import type { AgentConfig, AntigravityConfig } from "./config/types.js";
 import { createA2AServer } from "./server/index.js";
@@ -41,8 +41,9 @@ Options:
   --stream-artifacts           Stream artifact chunks
   --no-stream-artifacts        Buffer artifacts (default)
   --log-level <level>          debug | info | warn | error     (default: info)
-  --interactions <mode>        auto | ask  (default: auto = nobody is asked, antigravity.policies decide;
-                               ask = permissions and questions go to the A2A client)
+  --interactions <mode>        auto | ask | allow-all  (default: auto = nobody is asked, antigravity.policies decide;
+                               ask = permissions and questions go to the A2A client;
+                               allow-all = policies allowAll, nobody is ever asked: containers/VMs only)
   --help                       Show this help message
   --version                    Show version
 
@@ -61,7 +62,7 @@ Environment variables:
   ANTIGRAVITY_PYTHON           Python executable for the bridge.
   A2A_ANTIGRAVITY_VENV         Exact managed Python venv directory (wins over A2A_ANTIGRAVITY_HOME).
   A2A_ANTIGRAVITY_HOME         Base directory for managed Python environment (<dir>/venv).
-  INTERACTIONS_MODE            "auto" | "ask" (same as --interactions).
+  INTERACTIONS_MODE            "auto" | "ask" | "allow-all" (same as --interactions).
   LOG_LEVEL                    Log level override.
 
 Examples:
@@ -178,11 +179,14 @@ function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig> 
     overrides.features = featureOverrides as AgentConfig["features"];
   }
 
-  if (values.interactions === "auto" || values.interactions === "ask") {
-    overrides.interactions = { mode: values.interactions };
-  } else if (values.interactions !== undefined) {
-    console.error(`--interactions must be "auto" or "ask", got "${String(values.interactions)}"`);
-    process.exit(1);
+  if (values.interactions !== undefined) {
+    try {
+      const mode = parseInteractionMode(values.interactions as string, "--interactions");
+      if (mode) overrides.interactions = { mode };
+    } catch (e) {
+      console.error((e as Error).message);
+      process.exit(1);
+    }
   }
 
   if (values["log-level"]) {

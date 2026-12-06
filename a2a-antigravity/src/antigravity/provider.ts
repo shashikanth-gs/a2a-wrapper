@@ -25,6 +25,7 @@ import {
   RunObservability,
   SESSION_NOT_FOUND,
   bootstrapSubAgents,
+  logAllowAll,
   materializeMemory,
   type AbortOutcome,
   type AbortReason,
@@ -44,6 +45,7 @@ import {
 import type { AgentConfig, McpStdioServerConfig } from "../config/types.js";
 import { logger } from "../utils/logger.js";
 import { ANTIGRAVITY_BACKEND_PATHS } from "./backend-paths.js";
+import { applyAllowAll, describeAllowAll, isAllowAll } from "./allow-all.js";
 import { BridgeClient, BridgeRequestFailed, type BridgeLike } from "./bridge-client.js";
 import { conversationFileExists, isConversationId } from "./conversation.js";
 import { sanitizeMessage } from "./event-mapper.js";
@@ -79,7 +81,8 @@ export class AntigravityProvider implements ProviderExecutor {
   public customTransport?: EventTransport | EventTransportFn;
 
   constructor(config: Required<AgentConfig>, private readonly options: AntigravityProviderOptions = {}) {
-    this.config = config;
+    // `allow-all` is translated here (policies allowAll, no questions); a contradicting setting is refused before anything starts.
+    this.config = applyAllowAll(config);
     if (options.eventTransport) this.customTransport = options.eventTransport;
   }
 
@@ -164,7 +167,9 @@ export class AntigravityProvider implements ProviderExecutor {
     log.info("Provider initialized", {
       workspaceDir: workspaceDir ?? "(sdk default)",
       authMode: this.config.antigravity.provider?.authMode ?? "sdkDefault",
+      interactions: this.config.interactions?.mode ?? "auto",
     });
+    if (isAllowAll(this.config)) logAllowAll(log, describeAllowAll(this.config));
   }
 
   async shutdown(): Promise<void> {

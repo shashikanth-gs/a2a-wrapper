@@ -106,6 +106,63 @@ describe("default policy (auto): the headless behaviour is unchanged", () => {
   });
 });
 
+describe("allow-all: nobody is asked, everything is accepted", () => {
+  it("approves every permission request, never offers ask_user, never parks", async () => {
+    const h = boot({ interactions: { mode: "allow-all" } });
+    const { live, options } = await running(h);
+    expect(options.interaction).toBeUndefined();
+    for (const req of [shell, readReq, { kind: "mcp", serverName: "s", toolName: "t" }, { kind: "url", url: "https://x" }]) {
+      expect((await options.permissions.onRequest(req, invocation)).kind, req.kind).toBe("approve-once");
+    }
+    // without rules the pre-tool hook accepts everything itself (no round trip at all)
+    expect(await options.hooks.handlers.onPreToolUse({ toolName: "x", toolArgs: {} }, { sessionId: "s" })).toEqual({ permissionDecision: "allow" });
+    finish(h);
+    const { events } = await live.done;
+    expect(inputRequired(events)).toBeUndefined();
+  });
+
+  it("an explicit autoAnswer decline still wins: the pre-tool hook defers to the permission handler, which core answers", async () => {
+    const h = boot({ interactions: { mode: "allow-all", autoAnswer: [{ match: { tool: "shell" }, answer: { decline: true } }] } });
+    const { live, options } = await running(h);
+    expect(await options.hooks.handlers.onPreToolUse({ toolName: "x", toolArgs: {} }, { sessionId: "s" })).toEqual({});
+    expect((await options.permissions.onRequest(shell, invocation)).kind).toBe("reject");
+    expect((await options.permissions.onRequest(readReq, invocation)).kind).toBe("approve-once");
+    finish(h);
+    const { events } = await live.done;
+    expect(inputRequired(events)).toBeUndefined();
+  });
+
+  it("the policy core reports on the request decides, not only this config: the runtime has rules, the provider none", async () => {
+    const h = boot({}, { interactions: { mode: "allow-all", autoAnswer: [{ match: { tool: "shell" }, answer: { decline: true } }] } });
+    const { live, options } = await running(h);
+    // the hook defers to the permission handler because the runtime has a rule that may decline
+    expect(await options.hooks.handlers.onPreToolUse({ toolName: "x", toolArgs: {} }, { sessionId: "s" })).toEqual({});
+    expect((await options.permissions.onRequest(shell, invocation)).kind).toBe("reject");
+    finish(h);
+    await live.done;
+  });
+
+  it("the policy core reports on the request decides: the provider has rules, the runtime none, so the hook allows", async () => {
+    const h = boot(
+      { interactions: { mode: "allow-all", autoAnswer: [{ match: { tool: "shell" }, answer: { decline: true } }] } },
+      { interactions: { mode: "allow-all" } },
+    );
+    const { live, options } = await running(h);
+    expect(await options.hooks.handlers.onPreToolUse({ toolName: "x", toolArgs: {} }, { sessionId: "s" })).toEqual({ permissionDecision: "allow" });
+    finish(h);
+    await live.done;
+  });
+
+  it("a permission request with no running turn still honours a decline rule (not silently approved)", async () => {
+    const h = boot({ interactions: { mode: "allow-all", autoAnswer: [{ match: { tool: "shell" }, answer: { decline: true } }] } });
+    const { live, options } = await running(h);
+    finish(h);
+    await live.done;
+    expect((await options.permissions.onRequest(shell, invocation)).kind).toBe("reject");
+    expect((await options.permissions.onRequest(readReq, invocation)).kind).toBe("approve-once");
+  });
+});
+
 describe("ask mode: permission requests reach the client", () => {
   const ask = { interactions: { mode: "ask", timeoutMs: 60_000 } } as const;
 

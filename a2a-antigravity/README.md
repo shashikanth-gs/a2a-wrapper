@@ -292,7 +292,7 @@ a2a-antigravity [options]
   --python <path>                Python executable for the bridge (default: the venv made by 'setup', else python3)
   --agent-name <name>            Agent display name
   --agent-description <desc>     Agent description
-  --interactions <mode>          auto | ask (default: auto, see Permissions and questions)
+  --interactions <mode>          auto | ask | allow-all (default: auto, see Permissions and questions)
   --stream-artifacts             Stream artifact chunks
   --no-stream-artifacts          Buffer artifacts (default)
   --log-level <level>            debug | info | warn | error     (default: info)
@@ -472,6 +472,23 @@ approved command can do anything the server's user can. In live tests with 0.1.2
 inside the configured workspaces, with or without `interactions`: use a container or VM for isolation, and read the paths
 before you approve. The endpoint has no authentication: anyone who can reach the port can answer.
 
+### `allow-all`: no permissions at all
+
+`interactions.mode: "allow-all"` (`--interactions allow-all`, `INTERACTIONS_MODE=allow-all`) means nobody is ever asked and every tool is allowed.
+
+> **Use it only inside a container or VM you can throw away.** The wrapper logs a loud warning and one line with the effective access at start-up.
+
+| What it sets | |
+|---|---|
+| `antigravity.policies.mode` | `"allowAll"` |
+| The model's `ask_question` | Not enabled: no question blocks a turn |
+| `policies.mode: "custom"` with only `deny` rules | Kept: those tools stay denied, everything else is allowed (the bridge holds each call that could act and core accepts it; nothing is presented) |
+| `interactions.autoAnswer` rules | Evaluated first: a `decline` rule denies |
+
+**What a rule cannot reach.** When deny rules or `autoAnswer` rules exist, the bridge holds the tool calls that could act so core can decline them, but it never holds `finish` and `ask_question`, nor a read-only tool whose paths are certainly inside a configured workspace (the same set the `ask` gate skips). A decline rule or a `deny` entry for one of those never fires; deny them with the SDK tool lists instead (`antigravity.disabledTools` / `enabledTools`) if they must not run.
+
+Refused at start-up: `policies.mode: "denyAll"`, and a `custom` list with any `allow` rule (an allow list narrows access to the listed tools; allow-all means all of them). `sdkDefault` and `allowAll` are not contradictions.
+
 ## Breaking changes and migration
 
 This major release (0.2.x to 1.0.0, with `@a2a-wrapper/core` 3.0.0) moves the wrapper onto `@a2a-wrapper/core`'s
@@ -537,7 +554,7 @@ server or of the Python process.
 | `BIND_HOST` | No | Bind address (`server.hostname`). `HOSTNAME` is still read when it holds an IP address or `localhost`; a machine or container name in it (Docker and many shells set one) is ignored |
 | `ADVERTISE_HOST` | No | Hostname embedded in agent card URLs |
 | `STREAM_ARTIFACTS` | No | Set `"true"` to stream artifact chunks (any other value turns it off) |
-| `INTERACTIONS_MODE` | No | `auto` \| `ask`, same as `--interactions` |
+| `INTERACTIONS_MODE` | No | `auto` \| `ask` \| `allow-all`, same as `--interactions` |
 | `LOG_LEVEL` | No | `debug` \| `info` \| `warn` \| `error` |
 | `AGENT_NAME` / `AGENT_DESCRIPTION` | No | Agent card name and description; each sets only its own field |
 

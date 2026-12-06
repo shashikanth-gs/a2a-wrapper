@@ -693,6 +693,40 @@ describe("policy", () => {
     expect(lastInteraction(pub).kind).toBe("confirm");
   });
 
+  it('allow-all: a permission is accepted (allow_once) by core, nobody is asked, a question is unavailable; the mode reaches the provider', async () => {
+    const s = setup({ mode: "allow-all" });
+    const pub = makePublisher();
+    const done = s.registry.execute(makeInit("t1", "ctx", pub));
+    await until(() => s.provider.runs.length === 1);
+    const view = s.provider.runs[0].view;
+    const r = await view.ask(permission());
+    expect(r).toMatchObject({ outcome: "selected", optionId: "once", by: { id: "policy", kind: "service" } });
+    expect(isApproval(permission() as any, r)).toBe(true);
+    expect(await view.ask({ kind: "confirm", title: "?" })).toMatchObject({ outcome: "selected", optionId: "allow" });
+    expect(await view.ask({ kind: "question", title: "q", questions: [{ id: "q", prompt: "?" }] })).toEqual({
+      outcome: "unavailable",
+      reason: expect.stringContaining("allow-all"),
+      code: "policy-allow-all",
+    });
+    expect(pub.calls.some((c) => c.k === "interaction")).toBe(false);
+    expect(s.provider.runs[0].req.interactionMode).toBe("allow-all");
+    await s.registry.drain();
+    expect((await s.store.listPending("t1")).map((p) => p.state)).toEqual(["answered", "answered", "answered"]);
+    view.complete({ text: "x" });
+    expect(await done).toBe("ended");
+  });
+
+  it("allow-all: explicit autoAnswer rules are evaluated first, so a decline wins over the blanket acceptance", async () => {
+    const s = setup({ mode: "allow-all", autoAnswer: [{ match: { tool: "rm" }, answer: { decline: true } }] });
+    const pub = makePublisher();
+    void s.registry.execute(makeInit("t1", "ctx", pub));
+    await until(() => s.provider.runs.length === 1);
+    const view = s.provider.runs[0].view;
+    expect(await view.ask(permission({ subject: { tool: "rm" } }))).toMatchObject({ outcome: "selected", optionId: "no", by: { id: "policy" } });
+    expect(await view.ask(permission({ subject: { tool: "ls" } }))).toMatchObject({ outcome: "selected", optionId: "once" });
+    expect(pub.calls.some((c) => c.k === "interaction")).toBe(false);
+  });
+
   it("a malformed policy is refused", () => {
     expect(() => new RunRegistry({ provider: makeProvider(), interactionPolicy: { mode: "yolo" as any } })).toThrow(/mode/);
     expect(() => new RunRegistry({ provider: makeProvider(), interactionPolicy: { mode: "ask", timeoutMs: -1 } })).toThrow(/timeoutMs/);

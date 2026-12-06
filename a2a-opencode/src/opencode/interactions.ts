@@ -120,9 +120,12 @@ export function permissionReply(result: CoreInteractionResult): { reply: Permiss
   }
 }
 
-/** Does this `unavailable` say nobody is asked (the policy is `auto` and no rule answered)? */
+/** Does this `unavailable` say nobody is asked (the policy is `auto` or `allow-all` and no rule answered)? */
 export function nobodyWasAsked(result: CoreInteractionResult): boolean {
-  return result.outcome === "unavailable" && (result.code === "policy-auto" || result.code === "interactions-disabled");
+  return (
+    result.outcome === "unavailable" &&
+    (result.code === "policy-auto" || result.code === "policy-allow-all" || result.code === "interactions-disabled")
+  );
 }
 
 /** What the wrapper has always replied when nobody is asked: `always` (a saved project rule) when auto-approving, else `reject`. */

@@ -11,8 +11,9 @@
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { substituteEnvTokensInString, substituteEnvTokensInRecord, normalizeModel, commonEnvOverrides } from "@a2a-wrapper/core";
+import { substituteEnvTokensInString, substituteEnvTokensInRecord, normalizeModel, commonEnvOverrides, parseInteractionMode } from "@a2a-wrapper/core";
 import { DEFAULTS } from "./defaults.js";
+import { assertAllowAllCompatible } from "../claude/allow-all.js";
 import type { AgentConfig, ClaudeEffortLevel, McpServerConfig } from "./types.js";
 
 // ─── Deep Merge ─────────────────────────────────────────────────────────────
@@ -90,10 +91,9 @@ export function loadEnvOverrides(): Partial<AgentConfig> {
   }
 
   // Interactions: ask the A2A client for permissions and questions instead of the headless default
-  const interactionsMode = process.env["INTERACTIONS_MODE"];
-  if (interactionsMode === "auto" || interactionsMode === "ask") {
-    cfg.interactions = { mode: interactionsMode };
-  }
+  // A typo ("allow_all") is an error, not a silent fall back to the default
+  const interactionsMode = parseInteractionMode(process.env["INTERACTIONS_MODE"], "INTERACTIONS_MODE");
+  if (interactionsMode) cfg.interactions = { mode: interactionsMode };
 
   // Logging
   const logLevel = process.env["LOG_LEVEL"];
@@ -114,17 +114,27 @@ export function resolveConfig(
   cliOverrides?: Partial<AgentConfig>,
 ): Required<AgentConfig> {
   let merged = deepMerge({}, DEFAULTS as unknown as Record<string, unknown>);
+  // What the operator wrote (no defaults): a contradiction with `allow-all` is only certain here, where "acceptEdits" is not a default.
+  let written: Record<string, unknown> = {};
 
   if (configFilePath) {
     const fileConfig = loadConfigFile(configFilePath);
     merged = deepMerge(merged, fileConfig as unknown as Record<string, unknown>);
+    written = deepMerge(written, fileConfig as unknown as Record<string, unknown>);
   }
 
   const envConfig = loadEnvOverrides();
   merged = deepMerge(merged, envConfig as unknown as Record<string, unknown>);
+  written = deepMerge(written, envConfig as unknown as Record<string, unknown>);
 
   if (cliOverrides) {
     merged = deepMerge(merged, cliOverrides as unknown as Record<string, unknown>);
+    written = deepMerge(written, cliOverrides as unknown as Record<string, unknown>);
+  }
+  // The mode may come from any layer, the settings it contradicts from any other.
+  const mode = (merged as { interactions?: { mode?: string } }).interactions?.mode;
+  if (mode === "allow-all") {
+    assertAllowAllCompatible({ ...(written as Pick<AgentConfig, "claude">), interactions: (merged as { interactions?: AgentConfig["interactions"] }).interactions }, true);
   }
 
   // Substitute env-var tokens in claude paths, MCP args/env/headers, and sub-agent auth

@@ -113,7 +113,7 @@ export interface TurnOptions {
   prompt: PromptBody;
   customTransport?: EventTransport | EventTransportFn;
   /** The runtime asks the A2A client (`ask`), or nobody is asked and the wrapper's own auto-reply applies (`auto`). */
-  interactions: "auto" | "ask";
+  interactions: "auto" | "ask" | "allow-all";
   steerAckMs?: number;
   /** How the event stream reconnects. */
   reconnect?: ReconnectConfig;

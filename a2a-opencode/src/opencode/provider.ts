@@ -26,6 +26,7 @@ import {
   WELL_KNOWN_PATHS,
   bootstrapSubAgents,
   corePartsText,
+  logAllowAll,
   materializeMemory,
   type AbortOutcome,
   type AbortReason,
@@ -35,6 +36,7 @@ import {
   type CoreTaskRun,
   type EventTransport,
   type EventTransportFn,
+  type InteractionMode,
   type OrphanInfo,
   type ProviderExecutor,
   type ProviderInfo,
@@ -49,6 +51,7 @@ import type { AgentConfig, McpLocalServerConfig } from "../config/types.js";
 import { sleep } from "../utils/deferred.js";
 import { logger } from "../utils/logger.js";
 import { OpenCodeAuthError, isSessionNotFound, type OpenCodeBackend, type PromptBody } from "./backend.js";
+import { applyAllowAll, describeAllowAll, isAllowAll } from "./allow-all.js";
 import { createBackend, type BackendOptions } from "./backend-factory.js";
 import { OpenCodeVersionError } from "./client.js";
 import { attachAutoReplies, autoReplyPending } from "./auto-replies.js";
@@ -112,7 +115,8 @@ export class OpenCodeProvider implements ProviderExecutor {
   public customTransport?: EventTransport | EventTransportFn;
 
   constructor(config: Required<AgentConfig>, options: OpenCodeProviderOptions = {}) {
-    this.config = config;
+    // `allow-all` is translated here (auto-approve, auto-answer); a contradicting setting is refused before anything starts.
+    this.config = applyAllowAll(config);
     this.backendFactory = options.backendFactory ?? createBackend;
     this.streamReconnect = options.streamReconnect;
     if (options.eventTransport) this.customTransport = options.eventTransport;
@@ -158,6 +162,16 @@ export class OpenCodeProvider implements ProviderExecutor {
       log.warn("Could not list the OpenCode server's MCP servers; they are still asked, but named only when configured here", { error: (e as Error).message });
     }
     return this.mcpServers;
+  }
+
+  /**
+   * Do this turn's sessions use the ask ruleset (OpenCode raises everything with a side effect and core answers)? Under `ask`, and
+   * under `allow-all` when `autoAnswer` rules exist (core then answers: rules first, anything else accepted). Computed once per turn
+   * and used for everything that depends on it: the session's ruleset, the stale-session check, the binding's permissions marker, the
+   * MCP server names, so they cannot disagree.
+   */
+  private usesAskRuleset(mode: InteractionMode): boolean {
+    return mode === "ask" || (mode === "allow-all" && (this.config.interactions?.autoAnswer?.length ?? 0) > 0);
   }
 
   /** `ask`: permission requests and questions reach the A2A client. Otherwise the headless default. */
@@ -286,8 +300,18 @@ export class OpenCodeProvider implements ProviderExecutor {
       baseUrl: oc.baseUrl,
       api: client.kind,
       directory: oc.projectDirectory || "(default)",
-      interactions: this.askMode ? "ask" : "auto",
+      interactions: this.askMode ? "ask" : isAllowAll(this.config) ? "allow-all" : "auto",
     });
+    if (isAllowAll(this.config)) {
+      logAllowAll(log, describeAllowAll(this.config));
+      if (this.usesAskRuleset("allow-all")) {
+        log.warn(
+          "allow-all with interactions.autoAnswer rules: new sessions carry the ask ruleset, whose `*: ask` rule takes precedence over any deny rule " +
+            "in the OpenCode server's own configuration (opencode.json). Core then accepts what no autoAnswer rule declines, so a server-side deny no longer applies: " +
+            "state every denial as an autoAnswer decline rule.",
+        );
+      }
+    }
   }
 
   async shutdown(): Promise<void> {
@@ -331,25 +355,25 @@ export class OpenCodeProvider implements ProviderExecutor {
    * does not know is reported `session-not-found` (before anything is published): core forgets the binding and runs the turn
    * once more without it.
    */
-  private async openSession(req: CoreRequest, interactionMode: "auto" | "ask"): Promise<{ sessionId: string; reused: boolean }> {
+  private async openSession(req: CoreRequest, interactionMode: InteractionMode): Promise<{ sessionId: string; reused: boolean }> {
     const client = this.client;
     if (!client) throw new Error("OpenCode client is not initialized");
     const ref = this.reuseSessions ? req.session?.ref : undefined;
-    // Under `ask` a session is only resumed when it was created with the current ask rules: one made in `auto` mode, or by an earlier
-    // release, allows tools that must ask (MCP tools, fetches) and its rules cannot be changed afterwards, so a fresh session takes its place.
-    const stale = !!ref && interactionMode === "ask" && req.session?.meta?.["permissions"] !== ASK_RULES_VERSION;
+    const askRuleset = this.usesAskRuleset(interactionMode);
+    // Under the ask ruleset a session is only resumed when it was created with the current ask rules: one made in `auto` mode, or by an
+    // earlier release, allows tools that must ask (MCP tools, fetches) and its rules cannot be changed afterwards, so a fresh session takes its place.
+    const stale = !!ref && askRuleset && req.session?.meta?.["permissions"] !== ASK_RULES_VERSION;
     if (stale) log.info("Not resuming a session created without the current ask rules", { contextId: req.contextId, sessionId: ref });
     if (ref && !stale) {
       await client.sessionGet(ref, this.directory); // throws a not-found error for a session the server does not have
       log.debug("Reusing session", { contextId: req.contextId, sessionId: ref });
       return { sessionId: ref, reused: true };
     }
-    const ask = interactionMode === "ask";
-    if (ask) await this.refreshMcpServers();
+    if (askRuleset) await this.refreshMcpServers();
     const session = await client.sessionCreate(this.directory, {
       title: this.sessionTitle(req.contextId),
       permission: sessionPermissions({
-        ask,
+        ask: askRuleset,
         autoApprove: this.config.features.autoApprovePermissions !== false,
       }),
       ...this.sessionDefaults(),
@@ -366,7 +390,7 @@ export class OpenCodeProvider implements ProviderExecutor {
 
     // What decides whether a person can be asked is the RUNTIME's interaction policy (what core reports on the request), not this
     // provider's own configuration: an embedder can build the runtime with another policy.
-    const interactionMode: "auto" | "ask" = req.interactionMode ?? (this.askMode ? "ask" : "auto");
+    const interactionMode: InteractionMode = req.interactionMode ?? (this.askMode ? "ask" : "auto");
 
     let opened: { sessionId: string; reused: boolean };
     try {
@@ -383,6 +407,7 @@ export class OpenCodeProvider implements ProviderExecutor {
     // Canceled while the session was being opened: nothing was sent, and nothing will be.
     if (run.signal.aborted) return;
     const { sessionId, reused } = opened;
+    const askRuleset = this.usesAskRuleset(interactionMode);
 
     // The system prompt goes into the first message of a session (a resumed one that already got it keeps its flag in the binding).
     const sent = reused && req.session?.meta?.["systemPromptSent"] === true;
@@ -397,7 +422,7 @@ export class OpenCodeProvider implements ProviderExecutor {
             api: this.client!.kind,
             ...(this.config.opencode.model ? { model: this.config.opencode.model } : {}),
             ...(injectSystemPrompt || sent ? { systemPromptSent: true } : {}),
-            ...(interactionMode === "ask" ? { permissions: ASK_RULES_VERSION } : {}),
+            ...(askRuleset ? { permissions: ASK_RULES_VERSION } : {}),
           },
         });
       } catch (e) {
@@ -420,7 +445,7 @@ export class OpenCodeProvider implements ProviderExecutor {
       ...(this.streamReconnect ? { reconnect: this.streamReconnect } : {}),
       ...(this.config.timeouts.steerAck !== undefined ? { steerAckMs: this.config.timeouts.steerAck } : {}),
       reused,
-      ...(interactionMode === "ask" ? { mcpServers: this.configuredMcpServers() } : {}),
+      ...(askRuleset ? { mcpServers: this.configuredMcpServers() } : {}),
     });
     this.turns.set(req.taskId, turn);
     try {

@@ -21,6 +21,7 @@ import {
   SESSION_NOT_FOUND,
   SessionNotFoundError,
   bootstrapSubAgents,
+  logAllowAll,
   materializeMemory,
   type AbortOutcome,
   type AbortReason,
@@ -40,6 +41,7 @@ import {
 import type { AgentConfig, McpStdioServerConfig } from "../config/types.js";
 import { logger } from "../utils/logger.js";
 import { CODEX_BACKEND_PATHS } from "./backend-paths.js";
+import { applyAllowAll, describeAllowAll, isAllowAll } from "./allow-all.js";
 import { createCodexClient } from "./client-factory.js";
 import type { CodexClientLike, CodexThreadLike } from "./client-factory.js";
 import { sanitizeMessage } from "./event-mapper.js";
@@ -84,7 +86,8 @@ export class CodexProvider implements ProviderExecutor {
   public customTransport?: EventTransport | EventTransportFn;
 
   constructor(config: Required<AgentConfig>, private readonly options: CodexProviderOptions = {}) {
-    this.config = config;
+    // `allow-all` is translated here (full access, never asks); a contradicting setting is refused before anything starts.
+    this.config = applyAllowAll(config);
     if (options.eventTransport) this.customTransport = options.eventTransport;
   }
 
@@ -174,6 +177,10 @@ export class CodexProvider implements ProviderExecutor {
       model: this.config.codex.model,
       mcpServers: Object.keys(this.config.mcp || {}),
     });
+    if (isAllowAll(this.config)) logAllowAll(log, describeAllowAll(this.config));
+    if (this.config.interactions?.mode === "ask") {
+      log.warn('interactions.mode "ask" has no effect: Codex never asks anybody, so it runs as "auto" (codex.sandboxMode decides).');
+    }
     log.info("Provider initialized");
   }
 

@@ -155,6 +155,18 @@ describe("CoreRequest.interactionMode", () => {
     expect(await modeOf({ interactionPolicy: { mode: "ask" } })).toBe("ask");
   });
 
+  it("autoAnswerRules is the number of rules of that policy", async () => {
+    const rulesOf = async (opts: Partial<ConstructorParameters<typeof RunRegistry>[0]>) => {
+      const provider = makeProvider();
+      const registry = new RunRegistry({ provider, store: new InMemoryRunStore(), ...opts });
+      void registry.execute(makeInit("t1", "ctx", makePublisher()));
+      await until(() => provider.runs.length === 1);
+      return provider.runs[0]!.req.autoAnswerRules;
+    };
+    expect(await rulesOf({})).toBe(0);
+    expect(await rulesOf({ interactionPolicy: { mode: "allow-all", autoAnswer: [{ match: {}, answer: { decline: true } }] } })).toBe(1);
+  });
+
   it("is absent when the interaction handler declares no policy", async () => {
     const runtime = { ask: async () => ({ outcome: "unavailable" as const, reason: "none" }) };
     expect(await modeOf({ interactions: runtime as never })).toBeUndefined();

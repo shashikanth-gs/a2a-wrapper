@@ -82,7 +82,13 @@ export interface CoreRequest {
    * itself) reads it here instead of from its own configuration, which may not be the runtime's (a programmatic embedder). Absent
    * when the runtime's interaction handler does not declare one.
    */
-  interactionMode?: "auto" | "ask";
+  interactionMode?: "auto" | "ask" | "allow-all";
+  /**
+   * How many `autoAnswer` rules the runtime's interaction policy has, when its interaction handler declares a policy. A provider
+   * that must decide up front whether a request can still need an answer under `allow-all` (rules may decline what is otherwise
+   * accepted) reads it here, like {@link interactionMode}, not from its own configuration.
+   */
+  autoAnswerRules?: number;
   taskId: string;
   contextId: string;
   input: readonly CorePart[];
