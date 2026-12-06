@@ -189,7 +189,7 @@ describe.skipIf(!python)("real bridge subprocess, fake SDK", { timeout: 30_000 }
     const proc = spawn(python!, [resolveBridgePath()], { stdio: ["pipe", "pipe", "pipe"], env: process.env });
     const lines: any[] = [];
     createInterface({ input: proc.stdout }).on("line", (l) => lines.push(JSON.parse(l)));
-    const request = (id: string, command: string, extra: object = {}) => `${JSON.stringify({ protocolVersion: 2, id, command, ...extra })}
+    const request = (id: string, command: string, extra: object = {}) => `${JSON.stringify({ protocolVersion: 3, id, command, ...extra })}
 `;
     try {
       proc.stdin.write(request("o", "open_session", { sessionId: "s", config: {} }));
@@ -208,7 +208,7 @@ describe.skipIf(!python)("real bridge subprocess, fake SDK", { timeout: 30_000 }
     let stderr = "";
     proc.stderr.on("data", (d) => (stderr += d));
     createInterface({ input: proc.stdout }).on("line", (l) => lines.push(l));
-    const request = (id: string, command: string, extra: object = {}) => `${JSON.stringify({ protocolVersion: 2, id, command, ...extra })}\n`;
+    const request = (id: string, command: string, extra: object = {}) => `${JSON.stringify({ protocolVersion: 3, id, command, ...extra })}\n`;
     try {
       proc.stdin.write(request("o", "open_session", { sessionId: "s", config: {} }));
       await until(() => lines.some((l) => l.includes('"requestId":"o"')), 10_000);
@@ -234,10 +234,10 @@ describe.skipIf(!python)("real bridge subprocess, fake SDK", { timeout: 30_000 }
       send("");
       send("[1,2]");
       send(JSON.stringify({ protocolVersion: 1, id: "old", command: "initialize", config: {} }));
-      send(JSON.stringify({ protocolVersion: 2, id: "bad", command: "run" })); // no taskId
-      send(JSON.stringify({ protocolVersion: 2, id: "x", command: "nope" }));
-      send(JSON.stringify({ protocolVersion: 2, id: "c", command: "cancel", taskId: "unknown" }));
-      send(JSON.stringify({ protocolVersion: 2, id: "ok", command: "initialize", config: {} }));
+      send(JSON.stringify({ protocolVersion: 3, id: "bad", command: "run" })); // no taskId
+      send(JSON.stringify({ protocolVersion: 3, id: "x", command: "nope" }));
+      send(JSON.stringify({ protocolVersion: 3, id: "c", command: "cancel", taskId: "unknown" }));
+      send(JSON.stringify({ protocolVersion: 3, id: "ok", command: "initialize", config: {} }));
       await until(() => lines.some((l) => l.requestId === "ok"), 10_000);
     } finally {
       proc.stdin.end();

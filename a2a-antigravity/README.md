@@ -39,6 +39,7 @@ code.
 - MCP server config passthrough for Antigravity-supported stdio and Streamable HTTP transports
 - Multi-turn context continuity — each A2A `contextId` is bound to an Antigravity conversation; resume after a restart needs your own persistent `runStore` and `saveDir` (see [Sessions and resume](#sessions-and-resume))
 - Sideband trace artifacts for lifecycle, tool-call start, thoughts, usage, errors, and structured output (thoughts and structured output are mapped but were not verified live)
+- Permission requests and the model's questions can go to the A2A client (`interactions.mode: "ask"`, see [Permissions and questions](#permissions-and-questions-interactions))
 - Token usage per turn on the completed status (`x-usage` and `urn:a2a-wrapper:usage:v1`); the SDK reports no cost
 - Optional OpenTelemetry tracing of the wrapper (`otel` config, see [the Observability guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/observability.md)); the Antigravity SDK itself is not instrumented (no backend passthrough)
 - JSON config file with layered overrides (JSON → env vars → CLI flags)
@@ -140,7 +141,7 @@ Express Server  (a2a-antigravity, Node/TypeScript)
 AntigravityProvider  (core's ProviderExecutor)
   │  ├─ AntigravityTurn  — one turn: bridge events → artifacts, usage, completion
   │  ├─ EventMapper      — bridge events → sideband trace events
-  │  └─ BridgeClient     — JSONL over stdio (protocol version 2)
+  │  └─ BridgeClient     — JSONL over stdio (protocol version 3)
   ▼
 Private Python subprocess
   │  ├─ src/antigravity/python/bridge.py
@@ -291,6 +292,7 @@ a2a-antigravity [options]
   --python <path>                Python executable for the bridge (default: the venv made by 'setup', else python3)
   --agent-name <name>            Agent display name
   --agent-description <desc>     Agent description
+  --interactions <mode>          auto | ask (default: auto, see Permissions and questions)
   --stream-artifacts             Stream artifact chunks
   --no-stream-artifacts          Buffer artifacts (default)
   --log-level <level>            debug | info | warn | error     (default: info)
@@ -416,13 +418,56 @@ process that outlived the server is not looked for.
 - `timeouts.bridgeStartup` (default 30000 ms) limits the Python import check at
   start-up and every request to the bridge (open a session, start a turn, cancel).
 
-## Permissions and questions
+## Permissions and questions (`interactions`)
 
-None reach the A2A caller. The bridge installs no ask or approval handler in the
-SDK: `antigravity.policies` allows or denies tools, a denial is visible only to
-the model, and no permission or question ever makes a task `input-required` (an
-`interrupt` without content still parks the task there until the next message).
-`google-antigravity` 0.1.24 no longer has `ASK_QUESTION` in its default tool set.
+By default nobody is asked: `antigravity.policies` allows or denies tools, a denial is visible only to the model, and no
+permission or question makes a task `input-required` (an `interrupt` without content still parks the task there until the
+next message). Set `interactions.mode` to `ask` to send permission requests and the model's questions to the A2A client:
+
+```json
+{
+  "interactions": {
+    "mode": "ask",
+    "timeoutMs": 600000,
+    "onTimeout": "fail",
+    "autoAnswer": [
+      { "match": { "tool": "run_command" }, "answer": { "decline": true } }
+    ]
+  }
+}
+```
+
+Also `--interactions ask` and `INTERACTIONS_MODE=ask`.
+
+- **What is asked.** Every tool call that could act: shell commands, file edits, MCP tools (including `subAgents`), the
+  SDK's sub-agents and the tools they call, workflows, web access, images, schedules and any tool the wrapper does not
+  know. Not asked: `finish`, `ask_question`, and the read tools (`view_file`, `list_directory`, `search_directory`,
+  `find_file`) while every path they name is inside the workspace. A read that leaves the workspace is asked about.
+- **Policies still apply.** What `antigravity.policies` explicitly denies stays denied and is not asked about
+  (`denyAll` asks nothing and turns questions off). An `allow` rule does **not** skip the question: `allowAll` and custom
+  allows are asked too. With `sdkDefault`, `run_command` is asked about, not denied.
+- The task goes to `input-required`; the status message names the call ("Use run_command", "Use server/tool"), shows its
+  arguments and lists `1. Allow`, `2. Deny` with a short reply code. Reply on the same task: `1 K7M2` (the code is required
+  to approve), `no`, or `{ "interactionId": "...", "optionId": "allow" | "reject" }`. **Only an explicit allow approves**; a
+  deny, cancel, timeout, interrupt, shutdown or dead bridge runs nothing. The SDK takes a yes or no only: there is no
+  "always allow", and no feedback reaches the model with a denial.
+- **Questions.** In ask mode the wrapper enables the SDK's `ask_question` tool and, because the harness requires it, sets
+  the agent behavior to interactive, which may change how the model behaves. Reply
+  `{ "interactionId": "...", "answers": { "q0": { "optionIds": ["1"] } } }` or with free text. A question nobody answers is
+  skipped. SDK 0.1.24 does not pass on whether a question allows several choices. If you set
+  `capabilities.enabledTools`, include `ask_question` yourself; `disabledTools` or a deny rule turns it off.
+- **`autoAnswer`**: rules answered without a person, first match wins. With `mode: "auto"` and rules, the same calls are
+  held, what no rule answers is denied and questions are not enabled. `match` fields are `kind`, `tool` (the SDK tool
+  name, or `server/tool`), `action` (`execute`, `edit`, `read`, `subagent`, `schedule`, `fetch`, `mcp`) and `risk`
+  (`high` for shell, edits, sub-agents, workflows and schedules, else `medium`).
+- `timeoutMs` (default 10 minutes) and `onTimeout`: `fail` (default) ends the task, `deny` lets the run go on, denied. The
+  prompt timeout (`timeouts.prompt`) does not run while a person decides, and starts again afterwards.
+- A restart loses pending requests.
+
+**Limits.** The gate is the SDK's policy callback: it covers what the harness asks it about, and it is not a sandbox. An
+approved command can do anything the server's user can. In live tests with 0.1.24 the harness did **not** keep file tools
+inside the configured workspaces, with or without `interactions`: use a container or VM for isolation, and read the paths
+before you approve. The endpoint has no authentication: anyone who can reach the port can answer.
 
 ## Breaking changes and migration
 
@@ -489,6 +534,7 @@ server or of the Python process.
 | `BIND_HOST` | No | Bind address (`server.hostname`). `HOSTNAME` is still read when it holds an IP address or `localhost`; a machine or container name in it (Docker and many shells set one) is ignored |
 | `ADVERTISE_HOST` | No | Hostname embedded in agent card URLs |
 | `STREAM_ARTIFACTS` | No | Set `"true"` to stream artifact chunks (any other value turns it off) |
+| `INTERACTIONS_MODE` | No | `auto` \| `ask`, same as `--interactions` |
 | `LOG_LEVEL` | No | `debug` \| `info` \| `warn` \| `error` |
 | `AGENT_NAME` / `AGENT_DESCRIPTION` | No | Agent card name and description; each sets only its own field |
 
@@ -640,7 +686,7 @@ The wrapper supports these policy modes under `antigravity.policies`:
 - `custom`: pass explicit allow/deny rules (`policy.allow(tool)` / `policy.deny(tool)`, in the order given; at least
   one rule is required).
 
-A denial is not reported to the A2A caller (see [Permissions and questions](#permissions-and-questions)).
+With the default `interactions.mode: "auto"` a denial is not reported to the A2A caller (see [Permissions and questions](#permissions-and-questions-interactions)).
 
 For a deny-by-default config that allows only shell commands:
 
@@ -743,12 +789,13 @@ validate the file against the schema). Only `agentCard.name` and `agentCard.desc
 | `antigravity.responseSchema` | unset | JSON schema (object, or a string handed to the SDK as is) for structured output. Not verified live |
 | `antigravity.skillsPaths` | unset | Skill directories passed to the SDK |
 | `antigravity.pythonPath` | `python3` (the managed environment is preferred, see [Python Runtime Setup](#python-runtime-setup)) | Python for the bridge |
-| `antigravity.bridgePath` | bundled `bridge.py` | Custom bridge (must speak bridge protocol version 2) |
+| `antigravity.bridgePath` | bundled `bridge.py` | Custom bridge (must speak bridge protocol version 3) |
 | `antigravity.provider.authMode` / `apiKey` / `project` / `location` | `sdkDefault` / unset | See [Model Access](#model-access) |
 | `antigravity.capabilities.enableSubagents` | unset (SDK default) | The SDK's own sub-agents |
 | `antigravity.capabilities.enabledTools` / `disabledTools` | unset | Built-in tools to expose or hide (not both) |
 | `antigravity.capabilities.compactionThreshold` | unset | Token threshold, passed as the SDK's `CompactionConfig` |
 | `antigravity.policies.mode` / `rules` | `sdkDefault` | See [Command Policy and `run_command`](#command-policy-and-run_command) |
+| `interactions.mode` / `timeoutMs` / `onTimeout` / `autoAnswer` | `auto` / `600000` / `fail` / none | See [Permissions and questions](#permissions-and-questions-interactions) |
 | `session.reuseByContext` / `ttl` / `idleTtl` / `cleanupInterval` | `true` / `3600000` / unset / `300000` | See [Sessions and resume](#sessions-and-resume). `session.titlePrefix` is accepted and ignored |
 | `features.streamArtifactChunks` | `false` | Stream the response artifact in chunks instead of one final artifact |
 | `features.emitReasoning` / `emitToolEvents` / `trackUsage` | `true` | See [Sideband Events](#sideband-events) |
@@ -788,9 +835,14 @@ and usage, which the SDK reports **per turn** (input tokens of three turns of on
 conversation: 7493, 7574, 7653).
 
 **Not** checked: structured output, thought events (this model produced none),
-built-in tools such as `run_command`, Vertex/ADC, Linux and macOS, and whether the
+built-in tools such as `run_command` without `interactions`, Vertex/ADC, Linux and macOS, and whether the
 model backend stops generating after a halt request (the turn itself ends within
 milliseconds).
+
+With `interactions.mode: "ask"` (same SDK, model and platform): allow and deny of `run_command`, `create_file` and an MCP
+tool, nothing on disk or in the MCP server before the answer or after a deny; cancel while waiting and a follow-up;
+`onTimeout: "deny"`; explicit policy denies; a sub-agent and the shell command inside it; a read outside the workspace; a
+model question.
 
 The tests include a real bridge subprocess over a fake SDK, and an opt-in test
 against the real SDK (`A2A_ANTIGRAVITY_REAL_SDK_PYTHON`).

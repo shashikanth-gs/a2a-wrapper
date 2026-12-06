@@ -124,7 +124,7 @@ All five do the same on the outside: streaming, multi-turn conversations by `con
 | [Docker image](docs/guides/docker.md) (build it yourself) | Yes | Yes | Yes | Yes | Yes |
 | Latest on npm | [![npm](https://img.shields.io/npm/v/a2a-copilot.svg?label=)](https://www.npmjs.com/package/a2a-copilot) | [![npm](https://img.shields.io/npm/v/a2a-claude.svg?label=)](https://www.npmjs.com/package/a2a-claude) | [![npm](https://img.shields.io/npm/v/a2a-opencode.svg?label=)](https://www.npmjs.com/package/a2a-opencode) | [![npm](https://img.shields.io/npm/v/a2a-codex.svg?label=)](https://www.npmjs.com/package/a2a-codex) | [![npm](https://img.shields.io/npm/v/a2a-antigravity.svg?label=)](https://www.npmjs.com/package/a2a-antigravity) |
 
-Two gaps to know before you choose: **Codex and Antigravity cannot ask anyone for permission.** With Codex the sandbox mode is the guardrail, with Antigravity the policy rules are. Details, limits and what was tested for each provider are in [Choose a provider](docs/getting-started/choose-a-provider.md).
+Two gaps to know before you choose: **Codex cannot ask anyone for permission**; its sandbox mode is the guardrail. Details, limits and what was tested for each provider are in [Choose a provider](docs/getting-started/choose-a-provider.md).
 
 ## How it works
 

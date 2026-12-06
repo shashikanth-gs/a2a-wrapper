@@ -25,6 +25,33 @@ class McpStreamableHttpServer(_Kwargs):
   pass
 
 
+class BuiltinTools(str, enum.Enum):
+  VIEW_FILE = "view_file"
+  CREATE_FILE = "create_file"
+  RUN_COMMAND = "run_command"
+  ASK_QUESTION = "ask_question"
+
+  @classmethod
+  def default(cls):
+    return [cls.VIEW_FILE, cls.CREATE_FILE, cls.RUN_COMMAND]
+
+
+class AgentBehavior(str, enum.Enum):
+  INTERACTIVE = "interactive"
+
+
+class ToolCall(_Kwargs):
+  pass
+
+
+class QuestionResponse(_Kwargs):
+  pass
+
+
+class QuestionHookResult(_Kwargs):
+  pass
+
+
 class SessionContinuationMode(str, enum.Enum):
   RESUME = "resume"
 

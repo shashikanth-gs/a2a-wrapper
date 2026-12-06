@@ -11,6 +11,7 @@ tests assert about the SDK side is appended to `$FAKE_SDK_LOG`.
 import asyncio
 import json
 import os
+import pathlib
 import subprocess
 import sys
 import tempfile
@@ -88,6 +89,18 @@ class _Response:
       raise RuntimeError("Error 400, Message: API key not valid. Please pass a valid API key.")
     if prompt.startswith("noise"):
       print("library chatter on stdout")
+    if prompt.startswith("tool "):
+      # `tool <name>[,<name>...] [server]`: the harness's gate for those calls, concurrently.
+      words = prompt.split()
+      server = words[2] if len(words) > 2 else None
+      allowed = await asyncio.gather(*(agent._gate(name, server) for name in words[1].split(",")))
+      for name, ok in zip(words[1].split(","), allowed):
+        if self.halted.is_set():
+          raise types.AntigravityCancelledError("The request was cancelled by the client.")
+        _log(f"{'ran' if ok else 'blocked'} {name}")
+        yield Text(f"{name}={'ran' if ok else 'blocked'};")
+    if prompt.startswith("question"):
+      yield Text(await agent._question())
     if prompt.startswith("think"):
       yield Thought("pondering")
       yield ToolCall("view_file", {"path": "a.txt", "api_key": "sk-live"}, "call-1")
@@ -121,6 +134,38 @@ class Agent:
     self.conversation_id = None
     self._resume = self.config.get("conversation_id")
     self._history = []
+
+  async def _gate(self, name, server):
+    """The tool-call policies as the harness applies them: a static deny first, else the `ask_user` handler."""
+    policies = self.config.get("policies")
+    if policies is None:
+      return name != "run_command"  # the SDK's default
+    # `name^`: the call names a path outside the workspace.
+    outside = name.endswith("^")
+    name = name.rstrip("^")
+    root = (self.config.get("workspaces") or [os.getcwd()])[0]
+    path = os.path.join(root, "..", "x") if outside else os.path.join(root, "a b")
+    target = f"{server}/{name}" if server else name
+    if any(p[0] == "deny_all" or (p[0] == "deny" and p[1] in (target, f"{server}/*")) for p in policies):
+      return False
+    for p in policies:
+      if p[0] == "ask_user":
+        return await p[2](types.ToolCall(name=name, args={"command_line": "do it", "path": pathlib.Path(path).as_uri()}, server_name=server))
+    return True
+
+  async def _question(self):
+    hooks = self.config.get("hooks")
+    if not hooks:
+      return "no question hook"
+    cap = self.config["capabilities"]
+    _log(f"tools {','.join(t.value for t in cap.enabled_tools)} {cap.agent_behavior.value}")
+    option = lambda i, text: types.ToolCall(id=i, text=text)
+    spec = types.ToolCall(questions=[types.ToolCall(question="Which color?", options=[option("1", "red"), option("2", "blue")], is_multi_select=False)])
+    result = await hooks[0].run(None, spec)
+    r = result.responses[0]
+    if getattr(r, "skipped", False):
+      return f"skipped cancelled={result.cancelled}"
+    return f"picked {r.selected_option_ids} {r.freeform_response!r}"
 
   def _file(self, conversation_id):
     return os.path.join(self.save_dir, f"{conversation_id}.db")

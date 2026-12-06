@@ -45,12 +45,12 @@ This is where the providers differ most, and where a wrong assumption is expensi
 
 | | a2a-copilot | a2a-claude | a2a-opencode | a2a-codex | a2a-antigravity |
 |---|---|---|---|---|---|
-| Can ask the A2A client for permission | Yes (`interactions.mode: "ask"`) | Yes | Yes | **No** | **No** |
-| Can pass the model's questions to the client | Yes (`ask_user`) | Yes (`AskUserQuestion`) | Yes (`question` tool) | No | No |
+| Can ask the A2A client for permission | Yes (`interactions.mode: "ask"`) | Yes | Yes | **No** | Yes |
+| Can pass the model's questions to the client | Yes (`ask_user`) | Yes (`AskUserQuestion`) | Yes (`question` tool) | No | Yes (`ask_question`) |
 | What decides when nobody is asked (the default) | Every permission request is approved | `claude.permissionMode`, default `acceptEdits`: edits allowed, other prompts denied | Every request is allowed, questions get the first option | `codex.sandboxMode`, default `workspace-write` with network off; `approvalPolicy` is `never` | `antigravity.policies`: SDK default, `allowAll`, `denyAll` or custom rules |
 | Strongest built-in guardrail | Run it in a container or VM | `permissionMode: "plan"` or `dontAsk`; `bypassPermissions` needs an explicit second flag | OpenCode's own permission config | `read-only` sandbox | `denyAll`, or custom rules |
 
-Codex has no approval flow in the exec SDK the wrapper uses, and the Antigravity wrapper has no handler for one. For both, decide up front what the agent may do. The [Security Guide](../guides/security.md) goes through each wrapper.
+Codex has no approval flow in the exec SDK the wrapper uses: decide up front what the agent may do. The [Security Guide](../guides/security.md) goes through each wrapper.
 
 ## Tools
 
@@ -80,7 +80,7 @@ Automated tests run against fakes and recorded sessions, on Linux in CI. Live ru
 
 | Wrapper | Verified live | Not verified live |
 |---|---|---|
-| a2a-antigravity | Send, streaming, multi-turn, resume after restart, cancel, queue and interrupt, one MCP stdio tool call, per-turn usage (model `gemini-3.1-flash-lite`) | Structured output, thought events, built-in tools such as `run_command`, Vertex/ADC, MCP over HTTP, sub-agents |
+| a2a-antigravity | Send, streaming, multi-turn, resume after restart, cancel, queue and interrupt, one MCP stdio tool call, per-turn usage, permission prompts and a model question (model `gemini-3.1-flash-lite`) | Structured output, thought events, built-in tools such as `run_command` without prompts, Vertex/ADC, MCP over HTTP, A2A `subAgents` |
 | a2a-opencode | Runs against a real OpenCode 2.3.2 server (per its changeset) | |
 | a2a-copilot, a2a-claude | Both complete real turns against the fake LLM in [`examples/mock-ollama`](../../examples/mock-ollama/) | See each README |
 | a2a-codex | Covered by recorded-scenario (golden) tests | A successful turn on a bare `OPENAI_API_KEY`, without `codex login` |

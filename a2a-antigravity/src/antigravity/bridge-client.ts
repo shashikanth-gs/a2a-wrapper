@@ -16,6 +16,7 @@ import {
   BRIDGE_PROTOCOL_VERSION,
   parseBridgeMessage,
   type BridgeAck,
+  type BridgeAnswer,
   type BridgeConfig,
   type BridgeMessage,
   type BridgeRequest,
@@ -40,6 +41,8 @@ export interface BridgeLike {
   run(sessionId: string, taskId: string, prompt: string, onEvent: (event: BridgeRunEvent) => void | Promise<void>): Promise<BridgeRunEvent>;
   /** Halt a turn (the SDK's halt request). Idempotent; a task that is not running is ignored. */
   cancel(taskId: string): Promise<void>;
+  /** Answer a `permission_request` or `question_request` of a running turn. Ignored when it no longer waits. */
+  answer(taskId: string, askId: string, answer: BridgeAnswer): Promise<void>;
   closeSession(sessionId: string): Promise<void>;
   shutdown(): Promise<void>;
 }
@@ -321,6 +324,18 @@ export class BridgeClient implements BridgeLike {
     });
   }
 
+  async answer(taskId: string, askId: string, answer: BridgeAnswer): Promise<void> {
+    if (!this.proc) return; // the bridge is gone, and what it was holding with it
+    await this.sendAndWait({
+      ...answer,
+      protocolVersion: BRIDGE_PROTOCOL_VERSION,
+      id: randomUUID(),
+      command: "answer",
+      taskId,
+      askId,
+    });
+  }
+
   async closeSession(sessionId: string): Promise<void> {
     this.sessions.delete(sessionId);
     if (!this.proc) return;
@@ -382,7 +397,15 @@ export class BridgeClient implements BridgeLike {
       antigravity: this.config.antigravity,
       mcp: this.config.mcp,
       logLevel: this.config.logging.level,
+      ...this.interactionsForBridge(),
     };
+  }
+
+  /** Only when something can answer: otherwise the SDK's policies apply exactly as configured. */
+  private interactionsForBridge(): Pick<BridgeConfig, "interactions"> {
+    const i = this.config.interactions;
+    const ask = i?.mode === "ask";
+    return ask || (i?.autoAnswer?.length ?? 0) > 0 ? { interactions: { permissions: true, questions: ask } } : {};
   }
 
   private sendAndWait(request: BridgeRequest): Promise<BridgeAck> {
@@ -430,7 +453,13 @@ export class BridgeClient implements BridgeLike {
 
     if ("taskId" in msg && msg.taskId) {
       const active = this.activeRuns.get(msg.taskId);
-      if (!active) return;
+      if (!active || active.broken) {
+        // Nobody is there to ask: the bridge must not wait.
+        if (msg.kind === "permission_request" || msg.kind === "question_request") {
+          void this.answer(msg.taskId, msg.askId, { approved: false }).catch(() => undefined);
+        }
+        return;
+      }
       const terminal = isTerminal(msg);
       if (terminal) this.activeRuns.delete(msg.taskId);
       const event = msg;

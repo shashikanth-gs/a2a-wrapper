@@ -26,6 +26,9 @@
       "apiKey": "${GEMINI_API_KEY}"
     }
   },
+  "interactions": {
+    "mode": "auto"
+  },
   "features": {
     "streamArtifactChunks": false,
     "emitReasoning": true,

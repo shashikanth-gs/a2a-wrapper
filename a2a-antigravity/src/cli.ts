@@ -41,6 +41,8 @@ Options:
   --stream-artifacts           Stream artifact chunks
   --no-stream-artifacts        Buffer artifacts (default)
   --log-level <level>          debug | info | warn | error     (default: info)
+  --interactions <mode>        auto | ask  (default: auto = nobody is asked, antigravity.policies decide;
+                               ask = permissions and questions go to the A2A client)
   --help                       Show this help message
   --version                    Show version
 
@@ -59,6 +61,7 @@ Environment variables:
   ANTIGRAVITY_PYTHON           Python executable for the bridge.
   A2A_ANTIGRAVITY_VENV         Exact managed Python venv directory (wins over A2A_ANTIGRAVITY_HOME).
   A2A_ANTIGRAVITY_HOME         Base directory for managed Python environment (<dir>/venv).
+  INTERACTIONS_MODE            "auto" | "ask" (same as --interactions).
   LOG_LEVEL                    Log level override.
 
 Examples:
@@ -115,6 +118,7 @@ function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig> 
       "stream-artifacts": { type: "boolean" },
       "no-stream-artifacts": { type: "boolean" },
       "log-level": { type: "string" },
+      interactions: { type: "string" },
       help: { type: "boolean", short: "h" },
       version: { type: "boolean", short: "v" },
     },
@@ -172,6 +176,13 @@ function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig> 
   if (values["no-stream-artifacts"]) featureOverrides.streamArtifactChunks = false;
   if (Object.keys(featureOverrides).length > 0) {
     overrides.features = featureOverrides as AgentConfig["features"];
+  }
+
+  if (values.interactions === "auto" || values.interactions === "ask") {
+    overrides.interactions = { mode: values.interactions };
+  } else if (values.interactions !== undefined) {
+    console.error(`--interactions must be "auto" or "ask", got "${String(values.interactions)}"`);
+    process.exit(1);
   }
 
   if (values["log-level"]) {

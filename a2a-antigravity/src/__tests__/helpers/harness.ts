@@ -15,7 +15,7 @@ import {
 } from "@a2a-wrapper/core";
 import { AntigravityProvider } from "../../antigravity/provider.js";
 import { BridgeRequestFailed, type BridgeLike } from "../../antigravity/bridge-client.js";
-import type { BridgeRunEvent } from "../../antigravity/bridge-protocol.js";
+import type { BridgeAnswer, BridgeRunEvent } from "../../antigravity/bridge-protocol.js";
 import { registryOptionsOf } from "../../server/index.js";
 import { DEFAULTS } from "../../config/defaults.js";
 import type { AgentConfig } from "../../config/types.js";
@@ -139,6 +139,10 @@ export class FakeBridge implements BridgeLike {
     this.canceled.push(taskId);
     if (!this.honourCancel) return;
     for (const c of this.calls) if (c.taskId === taskId && c.live && !c.live.ended) c.live.pushAll({ kind: "canceled", message: "Canceled" });
+  }
+  readonly answers: Array<{ askId: string; answer: BridgeAnswer }> = [];
+  async answer(_taskId: string, askId: string, answer: BridgeAnswer): Promise<void> {
+    this.answers.push({ askId, answer });
   }
   async closeSession(sessionId: string): Promise<void> {
     this.closed.push(sessionId);

@@ -68,7 +68,7 @@ Before a2a-copilot 2.0 a cancel marked the task without stopping the Copilot tur
 
 By default a wrapper is headless. Nobody is asked anything, and what the agent may do is decided by the backend's own settings (see the table in [Choose a provider](../getting-started/choose-a-provider.md#permissions)).
 
-a2a-copilot, a2a-claude and a2a-opencode can instead pass permission requests and the model's questions to the A2A client. **a2a-codex and a2a-antigravity cannot**; they have no `interactions` section.
+a2a-copilot, a2a-claude, a2a-opencode and a2a-antigravity can instead pass permission requests and the model's questions to the A2A client. **a2a-codex cannot**; it has no `interactions` section.
 
 ```json
 {
@@ -109,10 +109,10 @@ sequenceDiagram
 - `autoAnswer` rules answer without a person, first match wins. In `auto` mode with rules, whatever no rule answers is denied.
 - A restart loses pending requests, see [Restarts and persistence](restarts-and-persistence.md).
 
-The options differ per backend (Claude offers allow once and deny; OpenCode also offers always allow, which writes a rule into the project), and so do the `match` fields. Each wrapper's README has a "Permissions and questions" section with the exact shapes: [a2a-copilot](../../a2a-copilot/README.md#permissions-and-questions-interactions), [a2a-claude](../../a2a-claude/README.md#permissions-and-questions-interactions), [a2a-opencode](../../a2a-opencode/README.md#permissions-and-questions-interactions).
+The options differ per backend (Claude and Antigravity offer allow once and deny; OpenCode also offers always allow, which writes a rule into the project), and so do the `match` fields. Each wrapper's README has a "Permissions and questions" section with the exact shapes: [a2a-copilot](../../a2a-copilot/README.md#permissions-and-questions-interactions), [a2a-claude](../../a2a-claude/README.md#permissions-and-questions-interactions), [a2a-opencode](../../a2a-opencode/README.md#permissions-and-questions-interactions), [a2a-antigravity](../../a2a-antigravity/README.md#permissions-and-questions-interactions).
 
 Remember that the endpoint has no authentication: anyone who can reach the port can answer a prompt. See the [Security Guide](security.md).
 
 ## How this page was checked
 
-The behaviour here is taken from the source and from the wrappers' recorded-scenario tests. Delivery modes and permission prompts were not exercised against a live backend while writing this page.
+The behaviour here is taken from the source and from the wrappers' recorded-scenario tests. Delivery modes and permission prompts were not exercised against a live backend while writing this page; a2a-antigravity's prompts were checked live later (see its README).
