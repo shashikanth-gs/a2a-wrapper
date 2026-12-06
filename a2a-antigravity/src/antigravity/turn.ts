@@ -11,6 +11,9 @@
  *   conversation that was asked for (`session-not-found`, before anything is published).
  * - **Usage is per turn.** The SDK's `ChatResponse.usage_metadata` is `last_turn_usage` (the connection's cumulative usage minus
  *   the usage at the start of the turn), so each `usage` event is a delta and is recorded as a call: no running total to diff.
+ * - **Asking.** A `permission_request` or `question_request` is put to `run.ask` without holding up the events behind it,
+ *   and the answer goes back through the bridge. Only an explicit allow approves. The prompt timeout does not run while a
+ *   person decides, and starts again afterwards.
  * - **Abort.** `abort` sends the SDK's halt request (through the bridge) and waits, bounded, for the turn to end. A cancel that
  *   arrives before the run was sent is not lost, and a turn whose signal is already aborted is never sent.
  */
@@ -35,9 +38,10 @@ import {
 import type { AgentConfig } from "../config/types.js";
 import { logger } from "../utils/logger.js";
 import type { BridgeLike } from "./bridge-client.js";
-import type { BridgeRunEvent, BridgeUsage } from "./bridge-protocol.js";
+import type { BridgeAnswer, BridgeRunEvent, BridgeUsage } from "./bridge-protocol.js";
 import { isConversationId } from "./conversation.js";
 import { EventMapper, sanitizeMessage, usageToCallRecord } from "./event-mapper.js";
+import { denial, toAnswer, toInteraction, type BridgeAsk } from "./interactions.js";
 
 const log = logger.child("turn");
 
@@ -85,6 +89,11 @@ export class AntigravityTurn {
   private abandon!: (error: Error) => void;
   private abandonTimer: ReturnType<typeof setTimeout> | undefined;
   private timedOut = false;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  /** Requests waiting for an answer; the prompt timeout is stopped while there are any. */
+  private pausedAsks = 0;
+  /** Withdraws what is still being asked when the bridge run is over. */
+  private readonly asks = new AbortController();
   /** The resumed conversation is not the one that was asked for. */
   private lost = false;
   private lifecycleStarted = false;
@@ -155,7 +164,6 @@ export class AntigravityTurn {
     let finalText = "";
     let chunkStarted = false;
     let usageRecorded = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
 
     /** The lifecycle bookend `agent_started`, published before the first output (and only once the conversation is confirmed). */
     const ensureStarted = async (): Promise<void> => {
@@ -171,7 +179,11 @@ export class AntigravityTurn {
     };
 
     const onEvent = async (event: BridgeRunEvent): Promise<void> => {
-      if (this.done || this.lost) return;
+      const asked = event.kind === "permission_request" || event.kind === "question_request";
+      if (this.done || this.lost) {
+        if (asked) this.reply(event.askId, denial());
+        return;
+      }
       if (event.kind === "conversation") {
         await this.onConversation(event.conversationId);
         if (!this.lost) await ensureStarted();
@@ -180,6 +192,10 @@ export class AntigravityTurn {
       // The bridge no longer knows the session: not a failure of the turn, the conversation has to be resumed or started again.
       if (event.kind === "failed" && event.code === "SESSION_NOT_FOUND" && !this.lifecycleStarted) return;
       await ensureStarted();
+      if (asked) {
+        void this.ask(event);
+        return;
+      }
       if (event.kind === "completed" || event.kind === "failed") this.lifecycleClosed = true;
       await mapper.handleEvent(event);
 
@@ -208,12 +224,9 @@ export class AntigravityTurn {
       const timeoutMs = cfg.timeouts.prompt ?? 600_000;
       const runPromise = this.opts.bridge.run(this.opts.sessionId, req.taskId, prompt, onEvent);
       runPromise.catch(() => undefined); // its outcome is read below; a late rejection after the turn ended is not unhandled
-      timer = setTimeout(() => {
-        this.timedOut = true;
-        this.requestCancel();
-      }, timeoutMs);
-      timer.unref?.();
+      this.startTimer();
       const terminal = await Promise.race([runPromise, this.abandoned]);
+      this.asks.abort();
 
       if (run.signal.aborted) {
         // Core already published `canceled` (or the interrupt continues with the next turn).
@@ -295,10 +308,54 @@ export class AntigravityTurn {
       run.fail({ message, code: this.timedOut ? "timeout" : failureCode(undefined, message) });
     } finally {
       this.done = true;
-      if (timer) clearTimeout(timer);
+      this.asks.abort();
+      this.clearTimer();
       if (this.abandonTimer) clearTimeout(this.abandonTimer);
       this.markFinished();
     }
+  }
+
+  private startTimer(): void {
+    this.clearTimer();
+    this.timer = setTimeout(() => {
+      this.timedOut = true;
+      this.requestCancel();
+    }, this.cfg.timeouts.prompt ?? 600_000);
+    this.timer.unref?.();
+  }
+
+  private clearTimer(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = undefined;
+  }
+
+  /** Put one request of the bridge to core and send the answer back. Never rejects. */
+  private async ask(event: BridgeAsk): Promise<void> {
+    if (!this.opts.bridge.answer) {
+      // No way to send an answer back, so nothing can be approved: halt the turn rather than leave it waiting.
+      log.warn("The bridge asks but has no answer(); canceling the turn", { taskId: this.request.taskId });
+      this.requestCancel();
+      return;
+    }
+    if (this.cancelRequested) return this.reply(event.askId, denial());
+    this.pausedAsks++;
+    this.clearTimer();
+    let answer = denial();
+    try {
+      answer = toAnswer(event, await this.run_.ask(toInteraction(event), { signal: this.asks.signal }));
+    } catch (e) {
+      log.warn("Could not ask", { taskId: this.request.taskId, error: e instanceof Error ? e.message : String(e) });
+    } finally {
+      this.pausedAsks--;
+      if (this.pausedAsks === 0 && !this.done && !this.cancelRequested) this.startTimer();
+    }
+    this.reply(event.askId, answer);
+  }
+
+  private reply(askId: string, answer: BridgeAnswer): void {
+    this.opts.bridge.answer?.(this.request.taskId, askId, answer).catch((e: unknown) => {
+      log.warn("Failed to answer the bridge", { taskId: this.request.taskId, error: e instanceof Error ? e.message : String(e) });
+    });
   }
 
   /** End the turn with a failure that no bridge event announced: close the lifecycle, then fail. */

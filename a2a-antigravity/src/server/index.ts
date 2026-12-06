@@ -8,7 +8,7 @@
 
 import { createRequire } from "node:module";
 import { createProviderServer, buildAgentCard } from "@a2a-wrapper/core";
-import type { ProviderServerHandle, RunStore, TaskStore, EventTransport, EventTransportFn } from "@a2a-wrapper/core";
+import type { InteractionPolicy, ProviderServerHandle, RunStore, TaskStore, EventTransport, EventTransportFn } from "@a2a-wrapper/core";
 
 import type { AgentConfig } from "../config/types.js";
 import { AntigravityProvider } from "../antigravity/provider.js";
@@ -43,7 +43,8 @@ export interface AntigravityServerOptions {
 type RunRegistryOptionsOf = NonNullable<NonNullable<Parameters<typeof createProviderServer>[2]>["registry"]>;
 
 /**
- * The run runtime's options for a config: session lifetime (hard maximum age, optional idle expiry), store.
+ * The run runtime's options for a config: interaction policy (what the operator set; core fills the defaults), session
+ * lifetime (hard maximum age, optional idle expiry), store.
  *
  * `session.ttl` is the maximum age of a context's conversation, measured from its creation and never extended by use, exactly
  * as before: it is `bindingMaxAgeMs`; `ttl <= 0` means a context never reuses a conversation (the provider binds nothing). The
@@ -53,6 +54,7 @@ export function registryOptionsOf(config: Required<AgentConfig>, runStore?: RunS
   const ttl = config.session.ttl ?? 3_600_000;
   const idle = config.session.idleTtl;
   return {
+    ...(config.interactions ? { interactionPolicy: config.interactions as Partial<InteractionPolicy> } : {}),
     ...(config.session.reuseByContext !== false && ttl > 0 ? { bindingMaxAgeMs: ttl } : {}),
     ...(idle !== undefined && idle > 0 ? { bindingTtlMs: idle } : {}),
     ...(runStore ? { store: runStore } : {}),

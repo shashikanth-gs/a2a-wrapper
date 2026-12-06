@@ -1725,7 +1725,7 @@ assumption: a message metadata entry under that URI whose value is the string, o
 | Copilot | `onPermissionRequest` or pending-RPC to `ask`; `mode: immediate` to `steer` (read the `delivery` event for the outcome); `session.abort()` to `abort` | stop using `approveAll`; wire `ask_user`/elicitation; pass `handle` (requestId) and implement `reattach` via `continuePendingWork` |
 | Codex (done, 3.19) | exec SDK: abort + `resumeThread` only | `run.bind` of the `thread.started` id and `resumeThread` on the next turn (#100); `session-not-found` for `no rollout found`; rollout-file `probeSession`; no `steer` and no `ask` (core queues and says so); per-turn usage as `recordCall`; to get permissions and steering the provider would have to move to `codex app-server` (experimental: `requestApproval` to `ask`, `turn/steer` to `steer`) |
 | OpenCode | `permission.asked` / `question.asked` / `form.created` to `ask`; v2 `delivery` to `steer`; `interrupt` to `abort` | stop auto-replying `always`; v1/v2 split behind one handler; `handle` plus re-list for `reattach`; note a reject cancels every pending permission in that session |
-| Antigravity (done, 3.20) | abort via `halt_request`; resume by `conversation_id`; SDK has `ask_user` and hooks | done: bridge protocol 2, `bind` and resume, per-turn usage; not done: `ask_user`, question hooks, native steer (core queues) |
+| Antigravity (done, 3.20) | abort via `halt_request`; resume by `conversation_id`; SDK has `ask_user` and hooks | done: `bind` and resume, per-turn usage, `ask_user` and question hooks (bridge protocol 3); not done: native steer (core queues) |
 
 ## 6. What this changes versus the first design doc
 

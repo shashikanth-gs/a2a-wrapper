@@ -10,6 +10,7 @@
 import type {
   AgentCardConfig,
   EventsConfig,
+  InteractionsConfig,
   MemoryConfig,
   OtelAntigravityConfig,
   SubAgentsConfig,
@@ -17,7 +18,7 @@ import type {
 
 // ─── Agent Card Config ──────────────────────────────────────────────────────
 
-export type { AgentCardConfig, SkillConfig } from "@a2a-wrapper/core";
+export type { AgentCardConfig, SkillConfig, InteractionsConfig } from "@a2a-wrapper/core";
 
 // ─── Server Config ──────────────────────────────────────────────────────────
 
@@ -212,6 +213,12 @@ export interface AgentConfig {
   mcp?: Record<string, McpServerConfig>;
   events?: EventsConfig;
   memory?: MemoryConfig;
+  /**
+   * Whether permission requests and the model's questions go to the A2A client. The default (`mode: "auto"`, no rules):
+   * nobody is asked and `antigravity.policies` decides. With `mode: "ask"` every tool call that could act is asked about,
+   * whatever the policies allow; what they explicitly deny stays denied. `autoAnswer` rules also work in `auto` mode.
+   */
+  interactions?: InteractionsConfig;
   subAgents?: SubAgentsConfig;
   /** Optional OpenTelemetry settings (see docs/observability.md). */
   /** Wrapper-level OTel only (no Hook F backend passthrough yet). */

@@ -26,7 +26,7 @@ export function sanitizeMessage(msg: unknown): string {
     .substring(0, 2000);
 }
 
-function sanitizeData(data: unknown): unknown {
+export function sanitizeData(data: unknown): unknown {
   if (data === null || data === undefined) return data;
   if (typeof data !== "object") return data;
   if (Array.isArray(data)) return data.map(sanitizeData);

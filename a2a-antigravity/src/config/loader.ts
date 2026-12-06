@@ -91,6 +91,12 @@ export function loadEnvOverrides(): Partial<AgentConfig> {
     cfg.features = { streamArtifactChunks: streamArtifacts === "true" };
   }
 
+  // Interactions: ask the A2A client for permissions and questions instead of the headless default
+  const interactionsMode = process.env["INTERACTIONS_MODE"];
+  if (interactionsMode === "auto" || interactionsMode === "ask") {
+    cfg.interactions = { mode: interactionsMode };
+  }
+
   const logLevel = process.env["LOG_LEVEL"];
   if (logLevel) {
     cfg.logging = { level: logLevel };

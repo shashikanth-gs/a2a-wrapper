@@ -12,3 +12,7 @@ def allow(tool):
 
 def deny(tool):
   return ("deny", tool)
+
+
+def ask_user(tool, handler=None, name=""):
+  return ("ask_user", tool, handler)

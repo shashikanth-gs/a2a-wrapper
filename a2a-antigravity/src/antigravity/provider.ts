@@ -11,8 +11,10 @@
  * - A bound conversation keeps its SDK session (an `Agent` and its harness process) open between messages, in `live`, so the
  *   next turn does not spawn a harness again; `release` closes it.
  * - `abort` sends the SDK's halt request through the bridge and confirms when the turn has ended.
- * - There is no `steer` and nothing is asked of a person: the bridge hands the SDK no ask or approval handler, and its tool
- *   policy (`antigravity.policies`) denies silently. Core queues a message that arrives at a running task and says so.
+ * - There is no `steer`: core queues a message that arrives at a running task and says so.
+ * - By default nothing is asked of a person: the tool policy (`antigravity.policies`) decides and denies silently. With
+ *   `interactions` (mode `ask`, or rules) the bridge holds every tool call that could act until `run.ask` answers it, and in
+ *   ask mode enables the model's `ask_question` (`bridge.py` has the precedence with the configured policies).
  * - `abortOrphan`, `probeSession` and `release` serve context bindings and the restart sweep.
  */
 

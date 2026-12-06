@@ -55,6 +55,7 @@ export const DEFAULTS: Required<AgentConfig> = {
     transport: "a2a",
   },
   memory: undefined as unknown as Required<AgentConfig>["memory"],
+  interactions: undefined as unknown as Required<AgentConfig>["interactions"],
   subAgents: undefined as unknown as Required<AgentConfig>["subAgents"],
   otel: undefined as unknown as Required<AgentConfig>["otel"],
   configDir: process.cwd(),

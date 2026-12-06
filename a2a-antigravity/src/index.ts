@@ -9,6 +9,7 @@ export { AntigravityProvider, SESSION_FORMAT } from "./antigravity/provider.js";
 export type { AntigravityProviderOptions } from "./antigravity/provider.js";
 export { BridgeClient, BridgeRequestFailed } from "./antigravity/bridge-client.js";
 export type { BridgeLike } from "./antigravity/bridge-client.js";
+export type { BridgeAnswer, BridgeQuestion } from "./antigravity/bridge-protocol.js";
 export { EventMapper } from "./antigravity/event-mapper.js";
 export { ANTIGRAVITY_BACKEND_PATHS } from "./antigravity/backend-paths.js";
 export type {
@@ -25,6 +26,7 @@ export type {
   AntigravityCapabilitiesConfig,
   AntigravityPolicyConfig,
   FeatureFlags,
+  InteractionsConfig,
   McpStdioServerConfig,
   McpHttpServerConfig,
   McpServerConfig,

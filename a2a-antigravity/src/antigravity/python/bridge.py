@@ -9,8 +9,13 @@ The bridge is deliberately small:
 It imports google-antigravity lazily so Node builds/tests do not require the
 Python SDK. A missing SDK becomes a structured SDK_NOT_INSTALLED bridge error.
 
-Protocol version 2 (Node and this file ship in one package; a custom
+Protocol version 3 (Node and this file ship in one package; a custom
 `antigravity.bridgePath` must speak the same version):
+- With `config.interactions.permissions`, every tool call that could act is held
+  until Node answers: a `permission_request` event, then an `answer` command.
+  With `questions` too, the model's `ask_question` arrives as a
+  `question_request`. Anything left unanswered when its turn is canceled or ends,
+  its session closes or stdin closes is denied (skipped).
 - `open_session` may carry `conversationId`: the SDK conversation to RESUME
   (needs the same `antigravity.saveDir` the conversation was created with).
   A conversation the SDK does not have is a `SESSION_NOT_FOUND` ack error.
@@ -31,13 +36,28 @@ import os
 import re
 import sys
 import time
+import uuid
 from typing import Any
+from urllib.parse import urlparse
+from urllib.request import url2pathname
 
 
-PROTOCOL_VERSION = 2
+PROTOCOL_VERSION = 3
+QUESTION_SETTLE_SECONDS = 1.0
 
 sessions: dict[str, dict[str, Any]] = {}
 active_tasks: dict[str, dict[str, Any]] = {}
+# askId -> {"future", "taskId"}: requests waiting for Node's `answer`.
+pending_asks: dict[str, dict[str, Any]] = {}
+# sessionId -> seconds a request may go without any answer for its turn before the bridge gives up on Node.
+ask_limits: dict[str, float] = {}
+
+# Builtin tools that talk to the caller, and tools that only read. The latter are not asked about while every path they
+# name is inside the workspace. Everything else (shell, file edits, MCP, sub-agents, workflows, web access, images,
+# schedules, and any tool these lists do not know) is asked about.
+UNASKED_TOOLS = frozenset({"finish", "ask_question"})
+READ_TOOLS = frozenset({"view_file", "list_directory", "search_directory", "find_file"})
+_PATH_KEY = re.compile(r"path|directory|uri", re.IGNORECASE)
 stdout_lock = asyncio.Lock()
 # The protocol channel. main() moves it to a private file descriptor.
 _protocol_out = sys.stdout
@@ -106,6 +126,7 @@ def _build_capabilities(types: Any, cfg: dict[str, Any] | None) -> Any | None:
       "enable_subagents": cfg.get("enableSubagents"),
       "enabled_tools": cfg.get("enabledTools"),
       "disabled_tools": cfg.get("disabledTools"),
+      "agent_behavior": cfg.get("agentBehavior"),  # set by the bridge itself (questions)
   })
   return types.CapabilitiesConfig(**payload) if payload else None
 
@@ -131,6 +152,243 @@ def _build_policies(policy: Any, cfg: dict[str, Any] | None) -> list[Any] | None
         result.append(policy.deny(tool))
     return result
   raise ValueError(f"Unsupported antigravity.policies.mode: {mode}")
+
+
+def _gate_rules(cfg: dict[str, Any] | None) -> list[tuple[str, str]]:
+  """The operator's own rules as (tool, decision). `sdkDefault` and `allowAll` have no explicit deny."""
+  mode = (cfg or {}).get("mode", "sdkDefault")
+  if mode in ("sdkDefault", "allowAll", None):
+    return []
+  if mode == "denyAll":
+    return [("*", "deny")]
+  if mode == "custom":
+    return [
+        ("invoke_subagent" if r["tool"] == "start_subagent" else r["tool"], r["decision"])
+        for r in (cfg or {}).get("rules") or []
+        if r.get("tool") and r.get("decision") in ("allow", "deny")
+    ]
+  raise ValueError(f"Unsupported antigravity.policies.mode: {mode}")
+
+
+def _denied_by_rules(rules: list[tuple[str, str]], tool: str, server: str | None) -> bool:
+  """The SDK's precedence: the exact tool before `server/*` before `*`, and deny before allow at the same level."""
+  matches = []
+  for target, decision in rules:
+    if target == "*":
+      scope = 2
+    elif server and target == f"{server}/*":
+      scope = 1
+    elif target == (f"{server}/{tool}" if server else tool):
+      scope = 0
+    else:
+      continue
+    matches.append((scope, 0 if decision == "deny" else 1))
+  return bool(matches) and min(matches)[1] == 0
+
+
+def _workspaces(ag: dict[str, Any]) -> list[str] | None:
+  workspaces = ag.get("workspaces")
+  if not workspaces and ag.get("workingDirectory"):
+    workspaces = [ag.get("workingDirectory")]
+  return workspaces
+
+
+# Two characters at least, so that a drive letter is not taken for a scheme.
+_SCHEME = re.compile(r"^\s*[A-Za-z][A-Za-z0-9+.-]+:")
+
+
+def _local_path(value: str) -> str | None:
+  """The absolute local path a string names, or `None` when that is not certain: a scheme other than `file`, a `file` URI
+  with a host other than localhost, a query or fragment, a UNC or relative path, or anything unparseable."""
+  try:
+    if _SCHEME.match(value):
+      uri = urlparse(value)
+      if uri.scheme.lower() != "file" or uri.netloc.lower() not in ("", "localhost") or uri.query or uri.fragment:
+        return None
+      value = url2pathname(uri.path)
+    if "\0" in value or value.startswith(("//", "\\\\")) or not os.path.isabs(value):
+      return None
+    return value
+  except (ValueError, OSError):
+    return None
+
+
+def _named_paths(value: Any, path_like: bool = False) -> list[Any]:
+  """Every value under a path-like key, and every `file:` URI, however deeply nested."""
+  if isinstance(value, dict):
+    return [p for k, v in value.items() for p in _named_paths(v, path_like or bool(_PATH_KEY.search(str(k))))]
+  if isinstance(value, (list, tuple)):
+    return [p for v in value for p in _named_paths(v, path_like)]
+  if value is None or value == "" or isinstance(value, bool):
+    return []
+  if path_like or (isinstance(value, str) and value.lstrip().lower().startswith("file:")):
+    return [value]
+  return []
+
+
+def _reads_inside(args: dict[str, Any], roots: list[str]) -> bool:
+  """Whether the call names at least one path and all of them are certainly in a configured workspace. The harness itself
+  does not contain reads (seen live), so anything else is asked about."""
+  named = _named_paths(args)
+  if not roots or not named:
+    return False
+  real_roots = [os.path.normcase(os.path.realpath(r)) for r in roots]
+
+  def inside(value: Any) -> bool:
+    path = _local_path(value) if isinstance(value, str) else None
+    if path is None:
+      return False
+    try:
+      real = os.path.normcase(os.path.realpath(path))
+    except (ValueError, OSError):
+      return False
+    return any(real == root or real.startswith(root.rstrip(os.sep) + os.sep) for root in real_roots)
+
+  return all(inside(v) for v in named)
+
+
+def _gated_policies(policy: Any, cfg: dict[str, Any] | None, session_id: str, roots: list[str]) -> list[Any]:
+  """The policies of a session that asks.
+
+  An explicit deny stays a deny. No allow rule reaches the SDK, so that every other call comes to the handler: the
+  handler applies the operator's rules and asks about whatever could act. An `allow` never skips the question.
+  """
+  rules = _gate_rules(cfg)
+  if (cfg or {}).get("mode") == "denyAll":
+    return [policy.deny_all()]
+
+  # Also enforced by the SDK itself: the denies that no more specific allow rule exempts a tool from.
+  static = []
+  for target, decision in rules:
+    if decision != "deny" or target == "*":
+      continue
+    if target.endswith("/*") and any(d == "allow" and t.startswith(target[:-1]) for t, d in rules):
+      continue
+    static.append(policy.deny(target))
+
+  async def ask_before(tool_call: Any, reason: str = "") -> bool:
+    tool = str(tool_call.name)
+    server = getattr(tool_call, "server_name", None) or None
+    if _denied_by_rules(rules, tool, server):
+      return False
+    if server is None and tool in UNASKED_TOOLS:
+      return True
+    args = _dump(getattr(tool_call, "args", None) or {})
+    if server is None and tool in READ_TOOLS and isinstance(args, dict) and _reads_inside(args, roots):
+      return True
+    answer = await _ask(session_id, {
+        "kind": "permission_request",
+        "tool": tool,
+        "server": server,
+        "args": _display_args(args),
+    })
+    return answer is not None and answer.get("approved") is True
+
+  return [*static, policy.ask_user("*", handler=ask_before, name="a2a_ask")]
+
+
+def _display_args(args: Any) -> Any:
+  """`file:` URIs (how the harness passes paths) as paths, so the person sees what is about to be touched."""
+  if isinstance(args, dict):
+    return {k: _display_args(v) for k, v in args.items()}
+  if isinstance(args, list):
+    return [_display_args(v) for v in args]
+  if isinstance(args, str) and args.lower().startswith("file:"):
+    # Only a URI that certainly names a local file is shortened; anything else is shown as it came.
+    return _local_path(args) or args
+  return args
+
+
+async def _ask(session_id: str, request: dict[str, Any]) -> dict[str, Any] | None:
+  """Put a request to Node and wait for its answer. `None`: nobody can answer it (deny)."""
+  session = sessions.get(session_id)
+  task_id = session.get("taskId") if session else None
+  state = active_tasks.get(task_id) if task_id else None
+  if not state or state.get("sessionId") != session_id or state.get("canceled"):
+    return None
+  ask_id = uuid.uuid4().hex
+  future: asyncio.Future = asyncio.get_running_loop().create_future()
+  pending_asks[ask_id] = {"future": future, "taskId": task_id}
+  try:
+    await _announce_conversation(session, task_id, session_id, state)
+    await emit({**request, "taskId": task_id, "askId": ask_id})
+    return await _answer_or_give_up(future, state, ask_limits.get(session_id))
+  finally:
+    pending_asks.pop(ask_id, None)
+
+
+async def _answer_or_give_up(future: asyncio.Future, state: dict[str, Any], limit: float | None) -> dict[str, Any] | None:
+  """A backstop: Node answers or expires every request itself. Requests are presented one at a time, so the limit runs
+  again from each answer the turn gets."""
+  asked_at = time.monotonic()
+  while limit is not None:
+    remaining = max(asked_at, state.get("answered_at", asked_at)) + limit - time.monotonic()
+    if remaining <= 0:
+      logging.getLogger("a2a-antigravity-bridge").warning("No answer to a request in time; denied")
+      return None
+    done, _ = await asyncio.wait({future}, timeout=remaining)
+    if done:
+      break
+  return await future
+
+
+def _drop_asks(task_id: str) -> None:
+  """Resolve the open requests of a task as unanswered."""
+  for pending in list(pending_asks.values()):
+    if pending["taskId"] == task_id and not pending["future"].done():
+      pending["future"].set_result(None)
+
+
+def _question_hook(types: Any, session_id: str) -> Any:
+  from google.antigravity.hooks import hooks
+
+  class A2AQuestionHook(hooks.OnInteractionHook):
+    """The model's `ask_question`, answered by the A2A client."""
+
+    async def run(self, context: Any, data: Any) -> Any:
+      questions = [
+          {
+              "question": q.question,
+              "options": [{"id": o.id, "text": o.text} for o in q.options],
+              "multi": bool(getattr(q, "is_multi_select", False)),
+          }
+          for q in data.questions
+      ]
+      session = sessions.get(session_id) or {}
+      state = active_tasks.get(session.get("taskId"))
+      if state is not None:
+        state["asked_question"] = True
+      answer = await _ask(session_id, {"kind": "question_request", "questions": questions})
+      given = (answer or {}).get("answers")
+      responses = []
+      for index in range(len(questions)):
+        a = given[index] if given and index < len(given) else {}
+        option_ids = a.get("optionIds") or None
+        text = a.get("text") or ""
+        if option_ids or text:
+          responses.append(types.QuestionResponse(selected_option_ids=option_ids, freeform_response=text))
+        else:
+          responses.append(types.QuestionResponse(skipped=True))
+      return types.QuestionHookResult(responses=responses, cancelled=given is None)
+
+  return A2AQuestionHook()
+
+
+def _with_question_tool(types: Any, cfg: dict[str, Any] | None) -> dict[str, Any] | None:
+  """The capabilities for questions: the interactive behaviour, and `ask_question` unless the operator's tool lists leave it out.
+
+  Both are needed: in the (default) autonomous behaviour the harness cancels a question without handing it to the SDK.
+  """
+  result = {**(cfg or {}), "agentBehavior": types.AgentBehavior.INTERACTIVE}
+  if result.get("enabledTools") is not None:
+    # An explicit list of tools is the operator's: ask_question is there only if they put it there.
+    return result if types.BuiltinTools.ASK_QUESTION.value in result["enabledTools"] else cfg
+  disabled = [types.BuiltinTools(t) for t in result.pop("disabledTools", None) or []]
+  if types.BuiltinTools.ASK_QUESTION in disabled:
+    return cfg
+  tools = [t for t in types.BuiltinTools.default() if t not in disabled]
+  result["enabledTools"] = [*tools, types.BuiltinTools.ASK_QUESTION]
+  return result
 
 
 def _build_mcp_servers(types: Any, mcp: dict[str, Any] | None) -> list[Any] | None:
@@ -168,15 +426,13 @@ def _build_mcp_servers(types: Any, mcp: dict[str, Any] | None) -> list[Any] | No
   return servers or None
 
 
-def _build_local_config(bridge_config: dict[str, Any], conversation_id: str | None = None) -> Any:
+def _build_local_config(bridge_config: dict[str, Any], conversation_id: str | None = None, session_id: str = "") -> Any:
   Agent, LocalAgentConfig, types, policy = _sdk()
   ag = bridge_config.get("antigravity") or {}
   provider = ag.get("provider") or {}
   auth_mode = provider.get("authMode") or "sdkDefault"
 
-  workspaces = ag.get("workspaces")
-  if not workspaces and ag.get("workingDirectory"):
-    workspaces = [ag.get("workingDirectory")]
+  workspaces = _workspaces(ag)
 
   # CapabilitiesConfig.compaction_threshold is deprecated since google-antigravity 0.1.2x;
   # the threshold now lives on CompactionConfig at the agent-config level.
@@ -185,10 +441,24 @@ def _build_local_config(bridge_config: dict[str, Any], conversation_id: str | No
   if threshold:
     compaction = types.CompactionConfig(token_threshold=threshold)
 
+  interactions = bridge_config.get("interactions") or {}
+  capabilities = ag.get("capabilities")
+  hooks = None
+  if interactions.get("permissions"):
+    if interactions.get("askTimeoutMs"):
+      ask_limits[session_id] = interactions["askTimeoutMs"] / 1000
+    policies = _gated_policies(policy, ag.get("policies"), session_id, _workspaces(ag) or [])
+    if interactions.get("questions") and not _denied_by_rules(_gate_rules(ag.get("policies")), "ask_question", None):
+      capabilities = _with_question_tool(types, capabilities)
+      hooks = [_question_hook(types, session_id)]
+  else:
+    policies = _build_policies(policy, ag.get("policies"))
+
   payload = _omit_none({
       "system_instructions": ag.get("systemInstructions"),
-      "capabilities": _build_capabilities(types, ag.get("capabilities")),
-      "policies": _build_policies(policy, ag.get("policies")),
+      "capabilities": _build_capabilities(types, capabilities),
+      "policies": policies,
+      "hooks": hooks,
       "mcp_servers": _build_mcp_servers(types, bridge_config.get("mcp")),
       "workspaces": workspaces,
       "conversation_id": ag.get("conversationId"),
@@ -231,7 +501,7 @@ async def handle_open_session(msg: dict[str, Any]) -> None:
   session_id = msg["sessionId"]
   conversation_id = msg.get("conversationId") or None
   try:
-    Agent, config = _build_local_config(msg.get("config") or {}, conversation_id)
+    Agent, config = _build_local_config(msg.get("config") or {}, conversation_id, session_id)
     agent = Agent(config)
     await agent.__aenter__()
     sessions[session_id] = {
@@ -307,6 +577,7 @@ async def _run_task(task_id: str, session_id: str, prompt: str, state: dict[str,
 
   try:
     async with session["lock"]:
+      session["taskId"] = task_id  # whom the SDK's permission and question callbacks belong to
       state["in_chat"] = True
       try:
         response = await session["agent"].chat(prompt)
@@ -382,6 +653,10 @@ async def _run_task(task_id: str, session_id: str, prompt: str, state: dict[str,
         "details": _error_details(exc),
     })
   finally:
+    # The turn is over: nothing it still waits for can be approved any more.
+    _drop_asks(task_id)
+    if session.get("taskId") == task_id:
+      session.pop("taskId", None)
     active_tasks.pop(task_id, None)
 
 
@@ -409,6 +684,13 @@ async def handle_cancel(msg: dict[str, Any]) -> None:
   if active:
     # Cancelling the task clears `in_chat`; remember where it was.
     active["was_in_chat"] = bool(active.get("in_chat"))
+    # First, so that nothing waits for an answer while the turn is being halted, and nothing new is asked.
+    active["canceled"] = True
+    _drop_asks(task_id)
+    if active.get("asked_question"):
+      # Let the SDK send the question's response before the halt: seen live, otherwise the harness sometimes closes the
+      # connection and the next turn of the session fails.
+      await asyncio.sleep(QUESTION_SETTLE_SECONDS)
     response = active.get("response")
     if response is not None:
       with contextlib.suppress(Exception):
@@ -419,10 +701,24 @@ async def handle_cancel(msg: dict[str, Any]) -> None:
   await ack(msg["id"])
 
 
+async def handle_answer(msg: dict[str, Any]) -> None:
+  """Node's answer to a request. An unknown or already resolved one is ignored."""
+  pending = pending_asks.get(msg.get("askId"))
+  if pending and pending["taskId"] == msg.get("taskId") and not pending["future"].done():
+    state = active_tasks.get(pending["taskId"])
+    if state is not None:
+      state["answered_at"] = time.monotonic()
+    pending["future"].set_result(msg)
+  await ack(msg["id"])
+
+
 async def _close_session(session_id: str) -> None:
   session = sessions.pop(session_id, None)
-  for active in list(active_tasks.values()):
+  ask_limits.pop(session_id, None)
+  for task_id, active in list(active_tasks.items()):
     if active.get("sessionId") == session_id and active.get("task") is not None:
+      active["canceled"] = True
+      _drop_asks(task_id)
       active["task"].cancel()
   if session:
     with contextlib.suppress(Exception):
@@ -500,6 +796,8 @@ async def dispatch(msg: dict[str, Any]) -> None:
     await handle_run(msg)
   elif command == "cancel":
     await handle_cancel(msg)
+  elif command == "answer":
+    await handle_answer(msg)
   elif command == "close_session":
     await handle_close_session(msg)
   elif command == "shutdown":

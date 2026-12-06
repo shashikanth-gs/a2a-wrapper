@@ -5,6 +5,9 @@
  * events instead of A2A/Core types so TypeScript remains the owner of wrapper
  * semantics and Python stays a thin SDK adapter.
  *
+ * Version 3 adds the request/response channel of `interactions`: the bridge holds a tool call (`permission_request`) or the
+ * model's question (`question_request`) until an `answer` command arrives.
+ *
  * Version 2 (version 1 had no way to resume a conversation or to tell Node which SDK conversation a session is):
  * - `open_session` may carry `conversationId`, the SDK conversation to resume, and its ack carries `conversationId`.
  * - `conversation` events announce the SDK conversation id of a turn as soon as the SDK has one.
@@ -14,23 +17,42 @@
 
 import type { AntigravityConfig, McpServerConfig } from "../config/types.js";
 
-export const BRIDGE_PROTOCOL_VERSION = 2;
+export const BRIDGE_PROTOCOL_VERSION = 3;
 
 export interface BridgeConfig {
   antigravity: AntigravityConfig;
   mcp?: Record<string, McpServerConfig>;
   logLevel?: string;
+  /** Present when a person or a rule answers: hold every tool call that could act (`permissions`); `questions` in ask mode. */
+  interactions?: {
+    permissions: boolean;
+    questions: boolean;
+    /** The bridge's own backstop: a request unanswered this long is denied. Longer than the interaction timeout. */
+    askTimeoutMs?: number;
+  };
+}
+
+/** The answer to a `permission_request` (`approved`) or a `question_request` (`answers`, one per question; absent: not answered). */
+export interface BridgeAnswer {
+  approved?: boolean;
+  answers?: Array<{ optionIds?: string[]; text?: string }>;
+}
+
+export interface BridgeQuestion {
+  question: string;
+  options: Array<{ id: string; text: string }>;
+  multi?: boolean;
 }
 
 export type BridgeRequest =
   | {
-      protocolVersion: 2;
+      protocolVersion: 3;
       id: string;
       command: "initialize";
       config: BridgeConfig;
     }
   | {
-      protocolVersion: 2;
+      protocolVersion: 3;
       id: string;
       command: "open_session";
       sessionId: string;
@@ -39,7 +61,7 @@ export type BridgeRequest =
       config: BridgeConfig;
     }
   | {
-      protocolVersion: 2;
+      protocolVersion: 3;
       id: string;
       command: "run";
       taskId: string;
@@ -47,19 +69,26 @@ export type BridgeRequest =
       prompt: string;
     }
   | {
-      protocolVersion: 2;
+      protocolVersion: 3;
       id: string;
       command: "cancel";
       taskId: string;
     }
+  | ({
+      protocolVersion: 3;
+      id: string;
+      command: "answer";
+      taskId: string;
+      askId: string;
+    } & BridgeAnswer)
   | {
-      protocolVersion: 2;
+      protocolVersion: 3;
       id: string;
       command: "close_session";
       sessionId: string;
     }
   | {
-      protocolVersion: 2;
+      protocolVersion: 3;
       id: string;
       command: "shutdown";
     };
@@ -116,6 +145,21 @@ export type BridgeRunEvent =
       toolName: string;
       toolId?: string | null;
       args?: Record<string, unknown>;
+    }
+  | {
+      /** A tool call the SDK holds until it is answered. `server` is set for MCP tools. */
+      kind: "permission_request";
+      taskId: string;
+      askId: string;
+      tool: string;
+      server?: string | null;
+      args?: Record<string, unknown>;
+    }
+  | {
+      kind: "question_request";
+      taskId: string;
+      askId: string;
+      questions: BridgeQuestion[];
     }
   | {
       /** Usage of THIS turn only (the SDK's `ChatResponse.usage_metadata` is the turn's, not a running total). */
