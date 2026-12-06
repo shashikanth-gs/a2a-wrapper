@@ -75,10 +75,16 @@ case $name in
     docker run -d --name "$mock" --network "$network" --network-alias mock-ollama \
       -v "$PWD/examples/mock-ollama:/mock:ro" -e MOCK_OLLAMA_HOST=0.0.0.0 -e MOCK_OLLAMA_PORT=11434 \
       --entrypoint node "$image" /mock/server.mjs >/dev/null
+    mock_ready=no
     for _ in $(seq 1 30); do
-      docker exec "$mock" node -e "fetch('http://127.0.0.1:11434/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))" && break
+      if docker exec "$mock" node -e "fetch('http://127.0.0.1:11434/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"; then
+        mock_ready=yes; break
+      fi
       sleep 1
     done
+    if [ "$mock_ready" != yes ]; then
+      echo "$name: the stub did not become ready"; docker logs "$mock" 2>&1 | tail -20; exit 1
+    fi
 
     # Values named "ollama" are placeholders the stub ignores. They are not credentials.
     if [ "$name" = copilot ]; then
@@ -98,7 +104,12 @@ case $name in
     fi
     # The model traffic must have come from the agent container.
     if [ "$name" = copilot ]; then llm_path=/v1/responses; else llm_path=/v1/messages; fi
-    docker logs "$mock" 2>&1 | grep -q "POST $llm_path" || { echo "$name: the stub saw no POST $llm_path"; docker logs "$mock"; exit 1; }
+    # Read the whole log first: grep -q closing the pipe early would fail the pipeline under pipefail.
+    mock_log=$(docker logs "$mock" 2>&1)
+    case $mock_log in
+      *"POST $llm_path"*) ;;
+      *) echo "$name: the stub saw no POST $llm_path"; echo "$mock_log"; exit 1 ;;
+    esac
     echo "$name: a blocking task and a streamed task were answered from inside the container"
     ;;
 esac
