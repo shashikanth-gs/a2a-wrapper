@@ -119,6 +119,8 @@ export interface TurnOptions {
   reconnect?: ReconnectConfig;
   /** Was the session resumed rather than created for this turn? */
   reused: boolean;
+  /** The MCP servers the session can reach (their tools are asked as `<server>_<tool>`), to tell an MCP request from any other. */
+  mcpServers?: Iterable<string>;
 }
 
 /** One output segment: the turn itself, then one per held message that starts its own execution. */
@@ -680,7 +682,7 @@ export class OpenCodeTurn {
     this.pendingAsks.set(req.id, ac);
     let reply: { reply: ReturnType<typeof legacyPermissionReply>; message?: string };
     try {
-      const result = await this.ask(permissionInteraction(req, origin), { signal: ac.signal });
+      const result = await this.ask(permissionInteraction(req, origin, this.opts.mcpServers), { signal: ac.signal });
       if (this.opts.interactions !== "ask" && nobodyWasAsked(result)) reply = { reply: legacyPermissionReply(this.autoApprove) };
       else reply = permissionReply(result);
     } catch (e) {

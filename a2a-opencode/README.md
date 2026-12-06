@@ -563,13 +563,22 @@ OpenCode's `question` tool through the A2A client instead:
   "once" | "always" | "reject", "feedback": "..." }`. Only an explicit allow approves; a timeout, a cancel or any unusable reply
   rejects, and the model is told (the `feedback` is what it sees). **"Always allow" saves the proposed patterns as project rules in
   OpenCode** and is offered with the patterns it would save; a **deny rejects every other pending request of that session too**
-  (OpenCode's own behaviour: the other asks are withdrawn). Sessions that already exist keep the rules they were created with.
+  (OpenCode's own behaviour: the other asks are withdrawn). Sessions that already exist keep the rules they were created with, so a
+  context that was created before the MCP rules below existed (or in `auto` mode) keeps running tools unasked until it gets a new session.
+- **MCP tools ask.** OpenCode names an MCP tool `<server>_<tool>` (the server name with every character outside `A-Za-z0-9_-` turned into
+  `_`; on 2.x the `execute` tool asks once per MCP tool it calls, under that name). A new `ask` session gets one `<server>_*` rule per MCP
+  server it can reach: the servers in `mcp` (including the reserved `a2a-subagents`) and any server the OpenCode server already reports.
+  The status message reads "Allow vault_vault_code?", and `autoAnswer` sees it as `action: "mcp"`, `risk: "medium"`, `tool` the full name
+  above (`subject.detail` has `mcpServer` and `mcpTool`). Allow runs the call once; a deny, a timeout or a cancel blocks it and the model is
+  told. **Not covered:** a server that is added to the OpenCode server after the session was created has no rule in that session.
+  The same release renamed the fetch and sub-agent rules to OpenCode's real names (`webfetch`/`websearch`/`codesearch`, and `subagent` on
+  2.x), which also never asked before.
 - **Questions** (the `question` tool, 2.x forms) arrive as a `question` interaction (header, options with descriptions, `multi`,
   free text accepted). Reply `{ "interactionId": "...", "answers": { "q0": { "optionIds": ["1"] } } }` (or free text); a declined
   question is rejected on the server.
 - **`autoAnswer`**: rules answered without a person, first match wins, in both modes (with `mode: "auto"`, what no rule answers
   keeps the wrapper's own answer above). `match` fields are `kind`, `risk` (`low` for reads, `medium` for fetches and MCP tools,
-  `high` for shell and edits), `tool` (OpenCode's permission name, for example `bash`, `shell`, `edit`, `webfetch`, `mcp`) and
+  `high` for shell and edits), `tool` (OpenCode's permission name, for example `bash`, `shell`, `edit`, `webfetch`, `subagent`, or an MCP tool's `<server>_<tool>`) and
   `action` (`execute`, `edit`, `read`, `fetch`, `mcp`).
 - `timeoutMs` (default 10 minutes) and `onTimeout`: `fail` (default) ends the task, `deny` lets the run go on with the request
   rejected. The prompt timeout (`timeouts.prompt`) does not run while a person decides, and starts again afterwards.
@@ -579,7 +588,10 @@ OpenCode's `question` tool through the A2A client instead:
   and, when it leads to the task's session, routes the request exactly like the task's own: through `interactions`, tagged
   ("Allow bash? (sub-agent: Explore ...)", `subject.detail.subSession`), and answered on the child's request id. A chain that cannot be
   resolved (the lookup fails, or it is deeper than 5) is **denied** in `ask` mode and gets the wrapper's own answer in `auto` mode
-  (as before); requests of unrelated sessions are ignored. Usage of sub-sessions is not counted (see Usage and cost).
+  (as before); requests of unrelated sessions are ignored. **OpenCode 1.x limit:** a 1.x server does not give a sub-session the rules of
+  its parent, so once the `task` request is allowed the sub-agent runs its shell commands, edits and MCP tools **without asking** (2.x
+  sub-sessions inherit the rules and ask, verified). Deny `task` (an `autoAnswer` rule `{ "match": { "tool": "task" }, "answer": { "decline": true } }`)
+  if sub-agents must not run on 1.x. Usage of sub-sessions is not counted (see Usage and cost).
 - After a wrapper restart a task waiting for an answer fails with "server restarted" and its session is stopped by `abortOrphan`.
 
 ## Usage and cost

@@ -20,6 +20,7 @@ import type {
   JsonObject,
   Question,
 } from "@a2a-wrapper/core";
+import { mcpServerOf } from "./sessions.js";
 import type { PermissionReplyValue, PermissionRequest, QuestionRequest } from "./types.js";
 
 export const ONCE: InteractionOption = { id: "once", label: "Allow once", kind: "allow_once", scope: "call" };
@@ -45,7 +46,7 @@ function json(o: Record<string, unknown>): JsonObject {
   return JSON.parse(JSON.stringify(o)) as JsonObject;
 }
 
-function subjectOf(req: PermissionRequest): InteractionSubject {
+function subjectOf(req: PermissionRequest, mcpServers?: Iterable<string>): InteractionSubject {
   const name = String(req.permission ?? "");
   const patterns = (Array.isArray(req.patterns) ? req.patterns : []).filter((p): p is string => typeof p === "string");
   const meta = (req.metadata ?? {}) as Record<string, unknown>;
@@ -59,6 +60,9 @@ function subjectOf(req: PermissionRequest): InteractionSubject {
   if (READ_TOOLS.has(name)) return { ...base, action: "read", risk: "low" };
   if (FETCH_TOOLS.has(name)) return { ...base, action: "fetch", risk: "medium" };
   if (name === "mcp" || name === "execute") return { ...base, action: "mcp", risk: "medium" };
+  // An MCP tool is asked under `<server>_<tool>`, a name no other rule can tell apart: the configured servers say which it is.
+  const mcp = mcpServerOf(name, mcpServers);
+  if (mcp) return { ...base, action: "mcp", risk: "medium", detail: { ...(base.detail ?? {}), mcpServer: mcp.server, mcpTool: mcp.tool } };
   return { ...base, risk: "medium" };
 }
 
@@ -72,7 +76,7 @@ export interface SubSessionOrigin {
 
 const originMeta = (o: SubSessionOrigin): JsonObject => json({ subSession: { id: o.sessionId, title: o.title } });
 
-export function permissionInteraction(req: PermissionRequest, origin?: SubSessionOrigin): CoreInteractionRequest {
+export function permissionInteraction(req: PermissionRequest, origin?: SubSessionOrigin, mcpServers?: Iterable<string>): CoreInteractionRequest {
   const name = String(req.permission ?? "a tool");
   const always = (Array.isArray(req.always) ? req.always : []).filter((p): p is string => typeof p === "string");
   const message = str((req as unknown as { message?: unknown }).message);
@@ -85,7 +89,7 @@ export function permissionInteraction(req: PermissionRequest, origin?: SubSessio
     kind: "permission",
     title: origin ? `Allow ${name}? (sub-agent${origin.title ? `: ${origin.title}` : ""})` : `Allow ${name}?`,
     description: lines.join("\n").slice(0, 4000),
-    subject: origin ? { ...subjectOf(req), detail: { ...(subjectOf(req).detail ?? {}), ...originMeta(origin) } } : subjectOf(req),
+    subject: origin ? { ...subjectOf(req, mcpServers), detail: { ...(subjectOf(req, mcpServers).detail ?? {}), ...originMeta(origin) } } : subjectOf(req, mcpServers),
     options: [ONCE, ALWAYS, REJECT],
   } as CoreInteractionRequest;
 }

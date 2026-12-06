@@ -124,6 +124,23 @@ export class OpenCodeProvider implements ProviderExecutor {
     };
   }
 
+  /**
+   * The MCP servers sessions can reach: the configured ones, plus any the OpenCode server reports (its own configuration). Their tools
+   * are asked as `<server>_<tool>`, which is what a session's rules and the interaction's subject are built from. Only kept under `ask`.
+   */
+  private readonly mcpServers = new Set<string>();
+
+  private async refreshMcpServers(): Promise<Set<string>> {
+    for (const name of Object.keys(this.config.mcp ?? {})) this.mcpServers.add(name);
+    try {
+      const status = await this.client?.mcpStatus(this.config.opencode.projectDirectory || undefined);
+      if (status && typeof status === "object") for (const name of Object.keys(status)) this.mcpServers.add(name);
+    } catch (e) {
+      log.warn("Could not list the OpenCode server's MCP servers; only the configured ones are covered", { error: (e as Error).message });
+    }
+    return this.mcpServers;
+  }
+
   /** `ask`: permission requests and questions reach the A2A client. Otherwise the headless default. */
   private get askMode(): boolean {
     return this.config.interactions?.mode === "ask";
@@ -295,7 +312,7 @@ export class OpenCodeProvider implements ProviderExecutor {
    * does not know is reported `session-not-found` (before anything is published): core forgets the binding and runs the turn
    * once more without it.
    */
-  private async openSession(req: CoreRequest, interactionMode: "auto" | "ask"): Promise<{ sessionId: string; reused: boolean }> {
+  private async openSession(req: CoreRequest, interactionMode: "auto" | "ask", mcpServers?: Iterable<string>): Promise<{ sessionId: string; reused: boolean }> {
     const client = this.client;
     if (!client) throw new Error("OpenCode client is not initialized");
     const ref = this.reuseSessions ? req.session?.ref : undefined;
@@ -304,9 +321,14 @@ export class OpenCodeProvider implements ProviderExecutor {
       log.debug("Reusing session", { contextId: req.contextId, sessionId: ref });
       return { sessionId: ref, reused: true };
     }
+    const ask = interactionMode === "ask";
     const session = await client.sessionCreate(this.directory, {
       title: this.sessionTitle(req.contextId),
-      permission: sessionPermissions({ ask: interactionMode === "ask", autoApprove: this.config.features.autoApprovePermissions !== false }),
+      permission: sessionPermissions({
+        ask,
+        autoApprove: this.config.features.autoApprovePermissions !== false,
+        ...(ask && mcpServers ? { mcpServers } : {}),
+      }),
       ...this.sessionDefaults(),
     });
     log.info("Session ready", { sessionId: session.id, contextId: req.contextId });
@@ -323,9 +345,12 @@ export class OpenCodeProvider implements ProviderExecutor {
     // provider's own configuration: an embedder can build the runtime with another policy.
     const interactionMode: "auto" | "ask" = req.interactionMode ?? (this.askMode ? "ask" : "auto");
 
+    // Under `ask` every MCP server the session can reach asks (its rules) and is named in the question (the interaction's subject).
+    const mcpServers = interactionMode === "ask" ? await this.refreshMcpServers() : undefined;
+
     let opened: { sessionId: string; reused: boolean };
     try {
-      opened = await this.openSession(req, interactionMode);
+      opened = await this.openSession(req, interactionMode, mcpServers);
     } catch (error) {
       if (req.session?.ref && isSessionNotFound(error)) {
         // Reported before anything was published: core forgets the binding and runs this turn again with a fresh session.
@@ -374,6 +399,7 @@ export class OpenCodeProvider implements ProviderExecutor {
       ...(this.streamReconnect ? { reconnect: this.streamReconnect } : {}),
       ...(this.config.timeouts.steerAck !== undefined ? { steerAckMs: this.config.timeouts.steerAck } : {}),
       reused,
+      ...(mcpServers ? { mcpServers } : {}),
     });
     this.turns.set(req.taskId, turn);
     try {
