@@ -89,11 +89,11 @@ The OpenCode server must listen on an address the container can reach.
 
 ## The container is the sandbox
 
-Codex's own sandbox cannot start inside Docker, so the Codex image runs [`agents/docker/config.json`](../../a2a-codex/agents/docker/config.json) with `sandboxMode: "danger-full-access"` and network access on. The agent can run any command **inside the container**. That includes reading everything mounted there: your repository, its own API key or saved login, and any other volume.
+Codex's own sandbox cannot start inside Docker, so the Codex image runs [`agents/docker/config.json`](../../a2a-codex/agents/docker/config.json) with `interactions.mode: "allow-all"`, which sets `sandboxMode: "danger-full-access"`, `approvalPolicy: "never"` and network access on. The agent can run any command **inside the container**. That includes reading everything mounted there: your repository, its own API key or saved login, and any other volume.
 
 - Mount only what the agent should have. Never mount your home directory or the Docker socket.
 - Do not add `--privileged`.
-- If you pass your own Codex config, set `sandboxMode` to `danger-full-access` in it too, or its shell commands fail.
+- If you pass your own Codex config, set `interactions.mode` to `allow-all` in it too (or `sandboxMode` to `danger-full-access`), or its shell commands fail.
 - Do not use that config outside a container.
 
-The other wrappers apply their own tool permissions, which work the same in a container as outside one; see [Security](security.md).
+The other wrappers apply their own tool permissions, which work the same in a container as outside one; see [Security](security.md). In a container you can throw away, `INTERACTIONS_MODE=allow-all` (or `interactions.mode: "allow-all"` in your config) turns every wrapper's permissions off in one setting: [what it sets per wrapper](running-tasks.md#allow-all-no-permissions-at-all).

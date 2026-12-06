@@ -108,7 +108,7 @@ wrapper does not add it to prompts.
 | `--agent-name <name>` | `AGENT_NAME` | `agentCard.name` |
 | `--agent-description <desc>` | `AGENT_DESCRIPTION` | `agentCard.description` |
 | `--stream-artifacts`, `--no-stream-artifacts` | `STREAM_ARTIFACTS=true` | `features.streamArtifactChunks` |
-| `--interactions <auto\|ask>` | `INTERACTIONS_MODE` | `interactions.mode` |
+| `--interactions <auto\|ask\|allow-all>` | `INTERACTIONS_MODE` | `interactions.mode` |
 | `--log-level <level>` | `LOG_LEVEL` | `logging.level` (`debug`, `info`, `warn`, `error`) |
 | `--help`, `-h` / `--version`, `-v` | | Print usage / the package version |
 
@@ -730,6 +730,21 @@ route permission requests and Claude's `AskUserQuestion` tool through the A2A cl
 - Also `--interactions ask` and `INTERACTIONS_MODE=ask`.
 - After a restart a task waiting for an answer cannot continue (the pending SDK request lives in the CLI process). With
   persistent stores it is failed with "server restarted"; with the default in-memory stores the task is simply gone.
+
+### `allow-all`: no permissions at all
+
+`interactions.mode: "allow-all"` (`--interactions allow-all`, `INTERACTIONS_MODE=allow-all`) means nobody is ever asked and everything is accepted.
+
+> **Use it only inside a container or VM you can throw away.** The wrapper logs a loud warning and one line with the effective access at start-up.
+
+| What it sets | |
+|---|---|
+| `claude.permissionMode` | `"bypassPermissions"` |
+| `claude.dangerouslyAllowBypassPermissions` | Implied `true` (the loud warning replaces the extra flag) |
+| `AskUserQuestion` | Added to `disallowedTools`, so no question can block a turn |
+| `allowedTools` / `disallowedTools` | Still apply: `disallowedTools` is how a tool stays denied |
+
+Refused at start-up, with a message naming both settings: an explicit `claude.permissionMode` other than `bypassPermissions` (`plan`, `default`, `dontAsk`, and also an explicit `acceptEdits`), an explicit `dangerouslyAllowBypassPermissions: false`, and an `autoAnswer` **decline** rule (`bypassPermissions` never asks, so a rule could not deny anything). Leaving `permissionMode` out is fine: the default `acceptEdits` is replaced.
 
 ## Programmatic use and migration (breaking release)
 

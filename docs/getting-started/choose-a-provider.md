@@ -46,11 +46,12 @@ This is where the providers differ most, and where a wrong assumption is expensi
 | | a2a-copilot | a2a-claude | a2a-opencode | a2a-codex | a2a-antigravity |
 |---|---|---|---|---|---|
 | Can ask the A2A client for permission | Yes (`interactions.mode: "ask"`) | Yes | Yes | **No** | Yes |
+| What `interactions.mode: "allow-all"` sets (nobody asked, everything accepted; containers and VMs only) | Approves every request | `permissionMode: "bypassPermissions"` | Allow-all ruleset, auto-approve, auto-answer | `danger-full-access`, `approvalPolicy: "never"`, network on | `policies.mode: "allowAll"`, no questions |
 | Can pass the model's questions to the client | Yes (`ask_user`) | Yes (`AskUserQuestion`) | Yes (`question` tool) | No | Yes (`ask_question`) |
 | What decides when nobody is asked (the default) | Every permission request is approved | `claude.permissionMode`, default `acceptEdits`: edits allowed, other prompts denied | Every request is allowed, questions get the first option | `codex.sandboxMode`, default `workspace-write` with network off; `approvalPolicy` is `never` | `antigravity.policies`: SDK default, `allowAll`, `denyAll` or custom rules |
 | Strongest built-in guardrail | Run it in a container or VM | `permissionMode: "plan"` or `dontAsk`; `bypassPermissions` needs an explicit second flag | OpenCode's own permission config | `read-only` sandbox | `denyAll`, or custom rules |
 
-Codex has no approval flow in the exec SDK the wrapper uses: decide up front what the agent may do. The [Security Guide](../guides/security.md) goes through each wrapper.
+Codex has no approval flow in the exec SDK the wrapper uses: decide up front what the agent may do (`interactions.mode: "allow-all"` is the one-line way to say "everything"). An explicit setting that contradicts `allow-all` is refused at start-up. See [Permission prompts and questions](../guides/running-tasks.md#allow-all-no-permissions-at-all). The [Security Guide](../guides/security.md) goes through each wrapper.
 
 ## Tools
 

@@ -113,6 +113,7 @@ Core owns the A2A protocol and `@a2a-js/sdk`; this package only knows the Codex 
 | `ADVERTISE_HOST` | No | Hostname embedded in agent card URLs (default: `localhost`) |
 | `AGENT_NAME`, `AGENT_DESCRIPTION` | No | Override `agentCard.name` / `agentCard.description`. Each sets only its own field |
 | `STREAM_ARTIFACTS` | No | Set `"true"` to stream artifact chunks; any other non-empty value forces buffered (default: buffered) |
+| `INTERACTIONS_MODE` | No | `auto` (default) or `allow-all` (see `allow-all` below); `ask` runs as `auto`; any other value is ignored |
 | `A2A_EVENTS_TRANSPORT`, `A2A_EVENTS_HTTP_URL` | No | Override `events.transport` (`a2a` \| `http` \| `both`) and `events.httpUrl` |
 | `CODEX_HOME` | No | Codex's own home directory (default `~/.codex`): credentials, the model cache and the thread files. Read by the Codex CLI and by the wrapper |
 | `CODEX_CA_CERTIFICATE` | No | Path to a CA certificate PEM file. Read by the Codex CLI, not by the wrapper |
@@ -253,7 +254,22 @@ Notes on the keys above, and keys not shown:
 | `untrusted` | **Rejected at startup**: the Codex CLI no longer supports it |
 | `on-request` | **Rejected at startup** — interactive approvals are incompatible with headless A2A execution |
 
-**There are no approvals and no questions to answer.** a2a-codex drives Codex through the exec SDK (`@openai/codex-sdk`, one `codex exec` process per turn), which has no channel for asking a person: Codex runs with the approval policy above, and a tool call it cannot run unapproved fails inside Codex. So, unlike a2a-copilot, a2a-claude and a2a-opencode, there is no `interactions` config section and a task never goes to `input-required`. (For MCP tools that need approval under `never`, see `defaultToolsApprovalMode` in the MCP section.) Interactive approvals would need Codex's app-server protocol, which is experimental and not used here.
+### `allow-all`
+
+`interactions.mode: "allow-all"` (`--interactions allow-all`, `INTERACTIONS_MODE=allow-all`) is one setting for "no permissions, everything accepted":
+
+> **Use it only inside a container or VM you can throw away.** The wrapper logs a loud warning and one line with the effective access at start-up.
+
+| What it sets | |
+|---|---|
+| `codex.sandboxMode` | `"danger-full-access"` |
+| `codex.approvalPolicy` | `"never"` |
+| `codex.networkAccessEnabled` | `true` |
+| MCP servers | `defaultToolsApprovalMode: "approve"` for every enabled server that does not set it (under `never` an unapproved MCP tool call fails) |
+
+It is what the Docker image config sets by hand. Refused at start-up: an explicit `sandboxMode` other than `danger-full-access` (`read-only`, and also an explicit `workspace-write`), `networkAccessEnabled: false`, an MCP `defaultToolsApprovalMode` / `toolApprovalModes` other than `approve`, and an `autoAnswer` decline rule (nothing could honour it). `interactions.mode: "ask"` has no effect (Codex never asks) and runs as `auto`, with a warning.
+
+**Apart from that there are no approvals and no questions to answer.** a2a-codex drives Codex through the exec SDK (`@openai/codex-sdk`, one `codex exec` process per turn), which has no channel for asking a person: Codex runs with the approval policy above, and a tool call it cannot run unapproved fails inside Codex. So, unlike a2a-copilot, a2a-claude and a2a-opencode, `interactions` only has `auto` and `allow-all` and a task never goes to `input-required`. (For MCP tools that need approval under `never`, see `defaultToolsApprovalMode` in the MCP section.) Interactive approvals would need Codex's app-server protocol, which is experimental and not used here.
 
 ## AGENTS.md and `.agents/skills/`
 
@@ -450,6 +466,7 @@ Options:
   --model <model>              Codex model                     (default: auto = first model your account lists;
                                                                 list them with: codex debug models)
   --sandbox <mode>             Sandbox mode                    (read-only | workspace-write | danger-full-access)
+  --interactions <mode>        auto | allow-all                (allow-all = danger-full-access, approvalPolicy never, network on)
   --agent-name <name>          Agent display name
   --agent-description <desc>   Agent description
   --stream-artifacts           Stream artifact chunks (spec-correct, streaming clients)
@@ -576,13 +593,13 @@ kill $SERVER_PID
 - **Buffered mode is the safe default.** `streamArtifactChunks: false` is the default. Some A2A clients (including the A2A Inspector) work best with complete, non-appending artifacts. Enable streaming only if your client handles `append: true` artifact updates.
 - **MCP config is baked at startup.** MCP servers are registered with the Codex SDK at construction time. Runtime MCP registration is not possible — all servers must be declared in `config.json` before the agent starts.
 - **One thread per A2A context.** Each A2A `contextId` maps to exactly one Codex thread (resumed by id, also after a restart when the run store is durable). Turns within a context are serialized by core's lane. Concurrent turns on the same context are queued, not parallelized.
-- **No steering, no approvals.** The exec SDK cannot talk to a running turn and cannot ask a person: `steer` is answered by core with an honest `queued` (`steer-unsupported`) and `interrupt` aborts the turn; there is no `interactions` section and no `input-required`. Both would need Codex's experimental app-server protocol, which this wrapper does not use.
+- **No steering, no approvals.** The exec SDK cannot talk to a running turn and cannot ask a person: `steer` is answered by core with an honest `queued` (`steer-unsupported`) and `interrupt` aborts the turn; the `interactions` section only knows `auto` and `allow-all`, and there is no `input-required`. Both would need Codex's experimental app-server protocol, which this wrapper does not use.
 - **`timeouts.prompt` is not applied** (it never was for Codex): a turn runs until Codex ends it or the task is canceled.
 - **Text only.** Only the text parts of a message are sent to Codex; file and data parts are ignored. The answer is one text artifact; there is no structured (JSON schema) output.
 - **No cost in usage.** `x-usage` has token counts only.
 - **No authentication** on the HTTP endpoints, and the task and run stores are in memory unless you embed the wrapper and pass your own.
 - In `streamArtifactChunks` mode the stored task holds the response text twice (the chunks, then the last-chunk marker with the full text, both appended). This is the behaviour of earlier releases and is kept.
-- **Docker: Codex's own sandbox cannot start in a container.** The image therefore runs with `sandboxMode: "danger-full-access"` and treats the container as the sandbox; see the [Docker guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/docker.md#the-container-is-the-sandbox).
+- **Docker: Codex's own sandbox cannot start in a container.** The image therefore runs with `interactions.mode: "allow-all"` (`sandboxMode: "danger-full-access"`, network on) and treats the container as the sandbox; see the [Docker guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/docker.md#the-container-is-the-sandbox).
 - **ChatGPT subscription: OAuth tokens expire.** When using ChatGPT Plus/Pro authentication (via `codex login`), the tokens in `~/.codex/auth.json` are short-lived. When they expire the agent returns auth errors; re-run `codex login` on the host to refresh. For long-running or unattended deployments, `OPENAI_API_KEY` is more reliable.
 - **ChatGPT subscription: model.** The default `auto` picks a model your account lists, so the desktop app's default in `~/.codex/config.toml` is ignored. A model you pin yourself must be in `codex debug models`; Codex rejects others with "model not supported when using Codex with a ChatGPT account".
 

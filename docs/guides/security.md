@@ -41,6 +41,8 @@ Each wrapper has its own guardrails. They limit what the *backend* may do inside
 | `a2a-opencode` | `--auto-approve` / `AUTO_APPROVE` (**on by default**) | `--no-auto-approve`, with `interactions.mode: "ask"` where a human can approve, otherwise a container with a scratch workspace | Leaving auto-approve on with a real workspace and a network-reachable port |
 | `a2a-antigravity` | `antigravity.policies` (see "Command Policy and `run_command`" in its README) | Keep `run_command` disabled unless the workspace is trusted, or use `interactions.mode: "ask"` | Enabling `run_command` on untrusted input |
 
+Every wrapper also accepts `interactions.mode: "allow-all"` (`--interactions allow-all`, `INTERACTIONS_MODE=allow-all`): nobody is ever asked and everything is accepted (Claude `bypassPermissions`, Codex `danger-full-access` with network on, Antigravity `allowAll`, OpenCode and Copilot approve everything). It logs a warning at start-up and is for containers and VMs only; settings that contradict it are refused at start-up. See [Permission prompts and questions](running-tasks.md#allow-all-no-permissions-at-all).
+
 `a2a-codex` never asks the A2A client. With `interactions.mode: "ask"` (Claude, Copilot, OpenCode, Antigravity) remember that the endpoint is unauthenticated: whoever can reach it can answer.
 
 See each package README for the exact options.

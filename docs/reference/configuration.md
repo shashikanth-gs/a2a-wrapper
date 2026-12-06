@@ -54,7 +54,7 @@ flowchart LR
 | `subAgents` | Other A2A agents as tools. See [Sub-agents](../guides/sub-agents.md) | core |
 | `memory` | Instructions and skills written into the workspace at start-up, in the backend's own format | core |
 | `events` | Sideband events: `enabled`, `transport` (`a2a`, `http`, `both`), `httpUrl`, `httpHeaders`, `httpTimeout` | core |
-| `interactions` | Permission prompts: `mode` (`auto`, `ask`), `timeoutMs`, `onTimeout`, `autoAnswer`. a2a-copilot, a2a-claude, a2a-opencode only. See [Working with a running task](../guides/running-tasks.md#permission-prompts-and-questions) | core |
+| `interactions` | Permission prompts: `mode` (`auto`, `ask`, `allow-all`), `timeoutMs`, `onTimeout`, `autoAnswer`. `ask` is for a2a-copilot, a2a-claude, a2a-opencode and a2a-antigravity; a2a-codex only has `auto` and `allow-all`. See [Working with a running task](../guides/running-tasks.md#permission-prompts-and-questions) | core |
 | `otel` | OpenTelemetry. See [Observability](../guides/observability.md) | core |
 | `copilot`, `claude`, `opencode`, `codex`, `antigravity` | The backend: model, workspace, system prompt, permissions or sandbox, and so on | wrapper |
 

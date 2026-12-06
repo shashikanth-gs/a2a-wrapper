@@ -35,6 +35,16 @@ describe("allow-all translation", () => {
     expect(() => new CodexProvider(ctx.config)).not.toThrow();
   });
 
+  it("MCP tools are pre-approved (Codex cannot prompt under never); an explicit non-approve mode is refused", () => {
+    ctx.config.interactions = { mode: "allow-all" };
+    ctx.config.mcp = { a: { type: "stdio", command: "x" }, b: { type: "http", url: "http://x", defaultToolsApprovalMode: "approve" }, c: { type: "stdio", command: "x", enabled: false } };
+    new CodexProvider(ctx.config);
+    expect(ctx.config.mcp["a"]).toMatchObject({ defaultToolsApprovalMode: "approve" });
+    expect(ctx.config.mcp["c"]).not.toHaveProperty("defaultToolsApprovalMode");
+    ctx.config.mcp["b"] = { type: "http", url: "http://x", defaultToolsApprovalMode: "prompt", toolApprovalModes: { t: "writes" } };
+    expect(() => new CodexProvider(ctx.config)).toThrow(/mcp\.b\.defaultToolsApprovalMode is "prompt"[\s\S]*mcp\.b\.toolApprovalModes\.t is "writes"/);
+  });
+
   it("interactions.mode ask runs as auto (Codex has no ask flow)", () => {
     ctx.config.interactions = { mode: "ask" };
     expect(() => new CodexProvider(ctx.config)).not.toThrow();

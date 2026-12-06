@@ -133,7 +133,7 @@ export function resolveConfig(
   }
   // The mode may come from any layer, the settings it contradicts from any other.
   assertAllowAllCompatible(
-    { ...(written as Pick<AgentConfig, "codex">), interactions: (merged as { interactions?: AgentConfig["interactions"] }).interactions },
+    { ...(written as Pick<AgentConfig, "codex" | "mcp">), interactions: (merged as { interactions?: AgentConfig["interactions"] }).interactions },
     true,
   );
 

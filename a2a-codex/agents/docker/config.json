@@ -1,7 +1,7 @@
 {
   "$comment": [
     "Default config of the a2a-codex Docker image.",
-    "sandboxMode is danger-full-access: the container is the sandbox. Codex's own sandbox cannot start inside Docker.",
+    "interactions.mode allow-all sets sandboxMode danger-full-access, approvalPolicy never and network access on: the container is the sandbox. Codex's own sandbox cannot start inside Docker.",
     "Do not use this config outside a container.",
     "Do not store credentials in this file."
   ],
@@ -28,12 +28,12 @@
     "advertiseHost": "localhost",
     "advertiseProtocol": "http"
   },
+  "interactions": {
+    "mode": "allow-all"
+  },
   "codex": {
     "workingDirectory": "${WORKSPACE_DIR}",
     "model": "${CODEX_MODEL}",
-    "sandboxMode": "danger-full-access",
-    "approvalPolicy": "never",
-    "networkAccessEnabled": true,
     "webSearchMode": "disabled",
     "skipGitRepoCheck": false,
     "additionalDirectories": [],

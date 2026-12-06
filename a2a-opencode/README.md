@@ -285,7 +285,7 @@ a2a-opencode [options]
   -d, --directory <path>          Project directory for OpenCode
   --agent-name <name>             Agent display name               (default: "OpenCode A2A Agent")
   --agent-description <desc>      Agent description
-  --interactions <mode>           auto | ask   (default: auto = nobody is asked)
+  --interactions <mode>           auto | ask | allow-all   (default: auto = nobody is asked)
   --auto-approve                  Auto-approve all tool permissions (default: on)
   --no-auto-approve               Do not auto-approve: requests are rejected unless --interactions ask
   --auto-answer                   Auto-answer questions            (default: on)
@@ -442,7 +442,7 @@ Only the string `true` turns a boolean variable on; any other non-empty value tu
 | `DIRECTORY` | Project directory for OpenCode. (`WORKSPACE_DIR` is a separate variable read only by `server.sh` / `start.sh` to choose where `opencode serve` runs — set `DIRECTORY` to the same path if you want both to agree.) | _(empty)_ |
 | `AUTO_APPROVE` | Auto-approve tool permissions (`false`: requests are rejected unless `INTERACTIONS_MODE=ask`) | `true` |
 | `AUTO_ANSWER` | Auto-answer questions with the first option (`false`: questions are rejected unless `INTERACTIONS_MODE=ask`) | `true` |
-| `INTERACTIONS_MODE` | `auto` (nobody is asked) or `ask` (permissions and questions go to the A2A client) | `auto` |
+| `INTERACTIONS_MODE` | `auto` (nobody is asked), `ask` (permissions and questions go to the A2A client) or `allow-all` (nobody is ever asked, everything is accepted) | `auto` |
 | `STREAM_ARTIFACTS` | Stream chunks in real time | `false` |
 | `LOG_LEVEL` | `debug`\|`info`\|`warn`\|`error` | `info` |
 | `AGENT_NAME` | Override agent card name. | _(from config)_ |
@@ -600,6 +600,20 @@ OpenCode's `question` tool through the A2A client instead:
   (denying it by default would switch sub-agents off); decline it with an `autoAnswer` rule `{ "match": { "tool": "task" }, "answer": { "decline": true } }`
   if sub-agents must not run on 1.x. Usage of sub-sessions is not counted (see Usage and cost).
 - After a wrapper restart a task waiting for an answer fails with "server restarted" and its session is stopped by `abortOrphan`.
+
+### `allow-all`: no permissions at all
+
+`interactions.mode: "allow-all"` (`--interactions allow-all`, `INTERACTIONS_MODE=allow-all`) means nobody is ever asked and everything is accepted.
+
+> **Use it only inside a container or VM you can throw away.** The wrapper logs a loud warning and one line with the effective access at start-up.
+
+| What it sets | |
+|---|---|
+| `features.autoApprovePermissions` | Effectively `true` |
+| `features.autoAnswerQuestions` | Effectively `true` (the first option of every question) |
+| New sessions | Created with the allow-all ruleset (`read`, `edit`, `bash`, `glob`, `grep`, `list`, `task`, `mcp`, `fetch`: OpenCode raises nothing) |
+
+Refused at start-up: an explicit `autoApprovePermissions: false` or `autoAnswerQuestions: false`. With `interactions.autoAnswer` rules, new sessions get the ask ruleset instead (reads stay allowed, everything with a side effect is raised) and core answers each request: a matching `decline` rule denies, anything else is accepted. A rule on a read-only tool never fires.
 
 ## Usage and cost
 

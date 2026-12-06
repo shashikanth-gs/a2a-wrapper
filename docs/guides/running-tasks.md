@@ -68,7 +68,7 @@ Before a2a-copilot 2.0 a cancel marked the task without stopping the Copilot tur
 
 By default a wrapper is headless. Nobody is asked anything, and what the agent may do is decided by the backend's own settings (see the table in [Choose a provider](../getting-started/choose-a-provider.md#permissions)).
 
-a2a-copilot, a2a-claude, a2a-opencode and a2a-antigravity can instead pass permission requests and the model's questions to the A2A client. **a2a-codex cannot**; it has no `interactions` section.
+a2a-copilot, a2a-claude, a2a-opencode and a2a-antigravity can instead pass permission requests and the model's questions to the A2A client (`mode: "ask"`). **a2a-codex cannot**: Codex never asks anybody, so its `interactions` section only knows `auto` and `allow-all`.
 
 ```json
 {
@@ -112,6 +112,30 @@ sequenceDiagram
 The options differ per backend (Claude and Antigravity offer allow once and deny; OpenCode also offers always allow, which writes a rule into the project), and so do the `match` fields. Each wrapper's README has a "Permissions and questions" section with the exact shapes: [a2a-copilot](../../a2a-copilot/README.md#permissions-and-questions-interactions), [a2a-claude](../../a2a-claude/README.md#permissions-and-questions-interactions), [a2a-opencode](../../a2a-opencode/README.md#permissions-and-questions-interactions), [a2a-antigravity](../../a2a-antigravity/README.md#permissions-and-questions-interactions).
 
 Remember that the endpoint has no authentication: anyone who can reach the port can answer a prompt. See the [Security Guide](security.md).
+
+### `allow-all`: no permissions at all
+
+`interactions.mode: "allow-all"` means "accept everything, nobody is ever asked". Core never presents an interaction in this mode, and each wrapper translates it into whatever its backend needs. **Use it only inside a container or VM you can throw away**: every wrapper logs a loud warning at start-up, and one line stating the effective access.
+
+```json
+{ "interactions": { "mode": "allow-all" } }
+```
+
+Also `--interactions allow-all` or `INTERACTIONS_MODE=allow-all`. The default stays `auto`.
+
+| Wrapper | What `allow-all` sets |
+|---|---|
+| a2a-copilot | Every permission request is approved (as `auto` does). `ask_user` is not offered. |
+| a2a-claude | `claude.permissionMode: "bypassPermissions"`, with `dangerouslyAllowBypassPermissions` implied; the `AskUserQuestion` tool is removed. `allowedTools` / `disallowedTools` still apply. |
+| a2a-opencode | `features.autoApprovePermissions` and `features.autoAnswerQuestions` on; new sessions get the allow-all ruleset (read, edit, bash, glob, grep, list, task, mcp, fetch). |
+| a2a-codex | `codex.sandboxMode: "danger-full-access"`, `codex.approvalPolicy: "never"`, `codex.networkAccessEnabled: true`, and every MCP server's tools pre-approved. |
+| a2a-antigravity | `antigravity.policies.mode: "allowAll"`; the model's `ask_question` is not enabled, so no question blocks a turn. |
+
+Rules on top of allow-all:
+
+- **Explicit settings that contradict it are refused at start-up**, with a message naming both settings. Nothing is silently overridden. For example `claude.permissionMode: "plan"`, `codex.sandboxMode: "read-only"`, `features.autoApprovePermissions: false` (OpenCode) or `antigravity.policies.mode: "denyAll"`.
+- **Fine-grained denial stays possible.** `autoAnswer` rules are evaluated first, so a `decline` rule still denies in a2a-copilot, a2a-opencode and a2a-antigravity (with a2a-antigravity also `policies.mode: "custom"` with only `deny` rules). a2a-claude (`bypassPermissions` never asks) and a2a-codex (never asks) cannot honour a decline rule and refuse one at start-up: use `claude.disallowedTools` or the Codex sandbox instead.
+- If a backend still raises a permission, core answers `allow_once` itself. A question, a form or a sign-in cannot be accepted by anybody: the provider gets `unavailable` with the code `policy-allow-all`.
 
 ## How this page was checked
 
