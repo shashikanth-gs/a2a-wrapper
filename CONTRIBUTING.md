@@ -218,7 +218,7 @@ The `a2a-*` workspace glob in the root `package.json` automatically picks up the
    ```bash
    npx changeset
    ```
-5. Open a pull request against `main`. CI will build, typecheck and test on Node.js 20 and 22 (Linux only) and run `npm run check:examples`.
+5. Open a pull request against `main`. CI will build, typecheck and test on Node.js 20 and 22 (Linux only) and run `npm run check:examples`. A pull request that touches code, agent configs or Docker files also runs the `Docker` workflow (`docker/smoke.sh`): it builds each wrapper's image and checks that it starts and reports healthy (build one yourself with `docker build -f a2a-<name>/Dockerfile -t a2a-<name> .`; see [Docker](docs/guides/docker.md)).
 6. Address review feedback and ensure CI passes.
 
 ## Code of Conduct

@@ -987,10 +987,10 @@ Speaks **A2A v1.0 natively** and is **fully backward compatible with v0.3.x clie
 | `GET /.well-known/agent.json` | Legacy agent card path (same card) |
 | `GET /health` | Health check |
 | `GET /mcp/status` | MCP server status as OpenCode reports it, plus the configured server names |
-| `POST /context/build` | Trigger context discovery |
+| `POST /context/build` | Trigger context discovery (experimental, for internal testing; do not expose outside) |
 | `GET /context` | Read the built context file |
 
-None of these endpoints is authenticated by the wrapper, including `/context/build` (which runs a prompt with every tool allowed) and message replies that approve permission requests. Bind it to a trusted network or put an authenticating proxy in front; see [the Security Guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/security.md).
+None of these endpoints is authenticated by the wrapper, including message replies that approve permission requests. Bind it to a trusted network or put an authenticating proxy in front; see [the Security Guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/security.md).
 
 Example JSON-RPC request (`message/send`, v0.3-shaped — still accepted and automatically translated):
 

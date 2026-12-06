@@ -503,7 +503,7 @@ OS / Container boundary
 3. **MCP server permissions** — Each MCP server runs as a separate process (stdio) or connects to an external endpoint (http). Scope their permissions via the `args`, `env`, and `enabledTools` / `disabledTools` settings.
    In headless mode Codex cannot prompt, so MCP tools must be pre-approved or calls fail with `MCP tool call requires approval, but approval policy is never`. Set `defaultToolsApprovalMode: "approve"` on the server (or `toolApprovalModes: { "tool": "approve" }` per tool); values: `auto`, `prompt`, `writes`, `approve`. The `subAgents` bridge is pre-approved automatically.
 
-The HTTP server itself has **no authentication**: anyone who can reach the port can send tasks, cancel them and call `/context/build`, which spends a model turn and overwrites the context file in the workspace with the model's answer. Keep it on a trusted network or behind a gateway that authenticates callers.
+The HTTP server itself has **no authentication**: anyone who can reach the port can send tasks and cancel them. `/context/build` is an experimental endpoint for internal testing and must not be exposed outside (it spends a model turn and overwrites the context file in the workspace). Keep it on a trusted network or behind a gateway that authenticates callers.
 
 ## Docker
 
@@ -546,7 +546,7 @@ console.log(summary);
 - **A failed turn fails the task.** A stream that reports `turn.failed` now ends the task `failed` with the turn's error and a `code` (`auth`, `rate_limit`, `unavailable`, `backend`); it used to complete with an empty answer.
 - **The response artifact id is `response-<taskId>-<turn>`**, so the turns of one task (queue, interrupt) do not replace each other's answer. Do not parse the old ids.
 - **The default model is `auto`.** With no model configured, 1.7.2 let Codex use its own default (for example the one pinned in `~/.codex/config.toml`); now the wrapper picks the first model your account lists. Set `codex.model` or `CODEX_MODEL` to keep a specific one.
-- **`@openai/codex-sdk` is `^0.171.0`** (it was `^0.137.0`), which bundles Codex CLI 0.171.0.
+- **`@openai/codex-sdk` is `^0.171.0`** (it was `^0.137.0`), which bundles Codex CLI 0.171.0. Release 2.1.0 moved it on to `^0.174.0`: see [Upgrading to Codex 0.174](#upgrading-to-codex-0174).
 - New and additive: `queue` / `interrupt` for a running task, MCP `defaultToolsApprovalMode` / `toolApprovalModes`, the `otel` config section, the `taskStore` and `runStore` options.
 
 ## Upgrading to Codex 0.174

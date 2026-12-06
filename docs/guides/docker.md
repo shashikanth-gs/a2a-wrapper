@@ -13,11 +13,11 @@ docker run -p 127.0.0.1:3030:3030 -e ANTHROPIC_API_KEY -v /path/to/repo:/workspa
 REPO=/path/to/repo ANTHROPIC_API_KEY=... docker compose -f docker/compose.yml up --build claude
 ```
 
-CI builds every image and checks that it starts and reports healthy. **Real sign-ins and replies from inside a container have not been tested yet.**
+CI builds every image and checks that it starts and reports healthy, on pull requests that touch the code, the agent configs or the Docker files (the `Docker` workflow). **Real sign-ins and replies from inside a container have not been tested yet.**
 
 ## What all images share
 
-- Node 22 and `git`. Add other build tools your agent needs in an image of your own (`FROM a2a-claude`).
+- Node 22 and `git` (the Antigravity image also has Python 3 and a virtual environment with the pinned `requirements.txt`, so it installs the same versions as `a2a-antigravity setup`). Add other build tools your agent needs in an image of your own (`FROM a2a-claude`).
 - The repository goes in `/workspace`. The process runs as `node` (uid 1000), so the mounted folder must be writable by that user for the agent to edit files.
 - The server listens on `0.0.0.0` inside the container and has **no authentication**. Publish the port on `127.0.0.1`, as above, or put a gateway in front. Set `ADVERTISE_HOST` to the name clients use.
 - A health check on the agent card. If your config changes the port, set `A2A_HEALTH_PORT` to match.

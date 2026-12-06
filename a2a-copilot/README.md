@@ -327,6 +327,24 @@ Also exported: `CopilotProvider`, `buildAgentCard`, `interactionPolicyOf`, `regi
 - Small differences in what a client sees: no redundant `submitted` status after the initial task snapshot; the completed
   status also carries `urn:a2a-wrapper:usage:v1`; a failed status carries a `code`.
 
+#### Upgrading to 3.0 (Copilot SDK 2)
+
+`@github/copilot-sdk` is deprecated; 3.0 uses `@microsoft/copilot-sdk` 2.0.8. Config files, flags, environment variables and
+stored Copilot sessions keep working. What changes:
+
+- An external Copilot CLI server (`copilot.cliUrl`) must speak SDK protocol 4: upgrade it together with the wrapper.
+- `cliUrl` accepts `host:port` or a port, optionally with `http://`; anything else is refused at start-up. With `cliUrl` the
+  `otel.backend.copilot` exporter settings are not passed on (they never reached that server); a warning says so.
+- The platform runtime package is `@microsoft/copilot-sdk-<platform>` (mind offline mirrors and allow-lists).
+- BYOK is sent as a named provider with Copilot's own models switched off. The config is unchanged, and a session created with
+  a BYOK `copilot.provider` can be resumed after the provider is removed from the config.
+- With `interactions.mode: "ask"`, denying a permission request without feedback no longer leaves the task `working` until
+  `timeouts.prompt`: the model is told of the denial and answers it.
+- `interactions.mode: "allow-all"` is new (see [`allow-all`](#allow-all-no-permissions-at-all)), and an MCP request carries
+  `mcpServer` / `mcpTool` for `autoAnswer` rules.
+- **`autoAnswer` decline rules now deny in `auto` mode too.** Before, the pre-tool hook approved every call first and the rule was
+  silently ignored. Without rules nothing changes.
+
 ## Configuration
 
 Config is resolved in priority order: **defaults ← JSON file ← env vars ← CLI flags**
@@ -543,7 +561,7 @@ always done). Set `interactions.mode` to `ask` to route them through the A2A cli
 - `timeoutMs` (default 10 minutes) and `onTimeout`: `fail` (default) ends the task, `deny` lets the run go on with the
   request denied.
 - Also `--interactions ask` and `INTERACTIONS_MODE=ask`.
-- `POST /context/build` runs in its own session that approves every permission, whatever `interactions` says.
+- `POST /context/build` is an experimental endpoint for internal testing and must not be exposed outside. It runs in its own session, which is not subject to `interactions`.
 - Whether the pre-tool hook may approve a tool call itself (nobody could answer) follows the interaction policy of the run
   runtime (core reports it on every request), not only this wrapper's own `interactions` config. They are the same in a
   normal deployment; the difference matters only for a program that builds the runtime with another policy.
@@ -1117,10 +1135,10 @@ Speaks **A2A v1.0 natively** and is **fully backward compatible with v0.3.x clie
 | `POST /a2a/rest/message:send` | v1 HTTP+JSON message send |
 | `POST /a2a/rest/v1/message:send` | v0.3 HTTP+JSON message send |
 | `GET /health` | Health check: `{ "status": "healthy", "agent": "<name>" }` |
-| `POST /context/build` | Runs `copilot.contextPrompt` (or the `prompt` of the JSON body) in a separate Copilot session with every permission approved, and returns the answer and the context file |
+| `POST /context/build` | **Experimental, for internal testing; do not expose outside.** Runs `copilot.contextPrompt` (or the `prompt` of the JSON body) in a separate Copilot session and returns the answer and the context file |
 | `GET /context` | Read `copilot.contextFile` from the workspace as markdown (404 when it does not exist or no workspace is set) |
 
-**No endpoint is authenticated**, including `POST /context/build`. Bind to `127.0.0.1` or put the server behind a gateway that authenticates callers; see the [security notes](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/security.md).
+**No endpoint is authenticated.** `POST /context/build` is experimental and must not be exposed outside. Bind to `127.0.0.1` or put the server behind a gateway that authenticates callers; see the [security notes](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/security.md).
 
 Input and output are text: only the text parts of a message are sent to Copilot as the prompt (file and data parts are ignored), and the answer is one text artifact named `response`. There is no structured-output option.
 

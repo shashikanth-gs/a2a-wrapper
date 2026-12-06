@@ -45,7 +45,7 @@ export interface InteractionSubject {
 
 /**
  * The `risk` of a permission subject by `action`, the same on every provider. A wrapper uses it for the actions it knows;
- * it may only deviate where the backend tells more (Copilot marks a read-only MCP tool `low`).
+ * it may only deviate where the backend tells more (a backend's own hint, such as a read-only flag, goes in `detail`).
  * Reads are `low` (they leave nothing changed), a fetch or an MCP call is `medium` (it leaves the machine or runs code
  * the wrapper cannot see into), a shell command, an edit, a sub-agent or a schedule is `high`.
  */

@@ -10,6 +10,10 @@ An `a2a-*` wrapper turns a coding agent — one that can read files, edit files 
 2. **The default bind address is `0.0.0.0`** (all interfaces) in every wrapper. Change it unless you mean to expose the agent.
 3. **Put the agent in a workspace you can afford to lose** — a scratch clone, a container, or a VM — and keep secrets out of it.
 4. **Use the narrowest permission / sandbox mode that still does the job.**
+5. **Out of the box nobody is asked.** The default `interactions.mode` is `auto`: there is no permission prompt, and what the agent may do is decided by the backend's own settings (a2a-copilot approves every request; a2a-opencode allows everything). `interactions.mode: "allow-all"` is a deliberate opt-in that goes further and is never the default: see [`allow-all`](#allow-all-no-permissions-at-all).
+
+> [!WARNING]
+> **a2a-copilot out of the box = remote code execution for whoever can reach the port.** It binds `0.0.0.0` with no authentication, and in the default `auto` mode it approves every permission request (shell commands and file writes included), as the user and with the GitHub token of the process. Bind to `127.0.0.1` (`--hostname 127.0.0.1`), or run it in a container and publish the port on loopback only, as in [Docker](docker.md).
 
 ## 1. Network exposure
 
@@ -23,7 +27,7 @@ An `a2a-*` wrapper turns a coding agent — one that can read files, edit files 
 
 The bind address can also come from the `BIND_HOST` environment variable, which overrides the config file (the `--hostname` flag overrides both). The older `HOSTNAME` variable is read only when it holds an IP address or `localhost`; the machine or container name that Docker and many shells put there is ignored. The bind address in effect is logged at startup (`A2A server started` with `bind`).
 
-Every route is unauthenticated, not only the A2A transports: the agent card, `/health`, and the wrapper routes such as `/context`, `POST /context/build` (which starts a model run) and OpenCode's `/mcp/status`. In a2a-codex, `POST /context/build` also **writes a file into the workspace**: the model's answer replaces `codex.contextFile` (default `context.md`), and the request may carry its own prompt. So anyone who can reach the port can spend a model turn and overwrite that one file with text they steer. The path is fixed by the config, must be inside the workspace, and is refused when a symlink or junction takes it outside; `GET /context` serves the same file under the same rule. Whoever can reach the port can also cancel a task, answer a pending question and steer a running task.
+Every route is unauthenticated, not only the A2A transports: the agent card, `/health`, and the wrapper routes such as `/context` and OpenCode's `/mcp/status`. `POST /context/build` is an **experimental** endpoint for internal testing. It is not part of the A2A interface and must not be exposed outside: keep it unreachable from outside the host or network, or put a gateway in front that blocks it. It starts a model run, and on a2a-copilot it does so in its own session, which is not subject to `interactions`. In a2a-codex, `POST /context/build` also **writes a file into the workspace**: the model's answer replaces `codex.contextFile` (default `context.md`), and the request may carry its own prompt. So anyone who can reach the port can spend a model turn and overwrite that one file with text they steer. The path is fixed by the config, must be inside the workspace, and is refused when a symlink or junction takes it outside; `GET /context` serves the same file under the same rule. Whoever can reach the port can also cancel a task, answer a pending question and steer a running task.
 
 Behind a reverse proxy, set `server.trustProxy` (Express's `trust proxy` value) only to the proxies you control. It decides whether the caller address comes from `X-Forwarded-For`; that address is used by `otel.propagation.trustedPeers`, which limits who may attach to your traces. It is not an access control for the agent itself.
 
@@ -41,9 +45,55 @@ Each wrapper has its own guardrails. They limit what the *backend* may do inside
 | `a2a-opencode` | `--auto-approve` / `AUTO_APPROVE` (**on by default**) | `--no-auto-approve`, with `interactions.mode: "ask"` where a human can approve, otherwise a container with a scratch workspace | Leaving auto-approve on with a real workspace and a network-reachable port |
 | `a2a-antigravity` | `antigravity.policies` (see "Command Policy and `run_command`" in its README) | Keep `run_command` disabled unless the workspace is trusted, or use `interactions.mode: "ask"` | Enabling `run_command` on untrusted input |
 
-Every wrapper also accepts `interactions.mode: "allow-all"` (`--interactions allow-all`, `INTERACTIONS_MODE=allow-all`): nobody is ever asked and everything is accepted (Claude `bypassPermissions`, Codex `danger-full-access` with network on, Antigravity `allowAll`, OpenCode and Copilot approve everything). It logs a warning at start-up and is for containers and VMs only; settings that contradict it are refused at start-up. See [Permission prompts and questions](running-tasks.md#allow-all-no-permissions-at-all).
+`a2a-codex` never asks the A2A client (`interactions.mode: "ask"` has no effect there; it runs as `auto`, with a warning). With `interactions.mode: "ask"` (Claude, Copilot, OpenCode, Antigravity) remember that the endpoint is unauthenticated: whoever can reach it can answer.
 
-`a2a-codex` never asks the A2A client. With `interactions.mode: "ask"` (Claude, Copilot, OpenCode, Antigravity) remember that the endpoint is unauthenticated: whoever can reach it can answer.
+### Denying one thing: `autoAnswer` rules
+
+`interactions.autoAnswer` rules answer without a person, first match wins, and a `decline` rule is the same on every wrapper that asks. For an MCP call, match on `mcpServer` (and `mcpTool`) instead of the provider-native `tool` name: `{ "match": { "action": "mcp", "mcpServer": "vault" }, "answer": { "decline": true } }`. Things to know before you rely on a rule:
+
+- A rule only fires where the wrapper asks about that call. a2a-opencode asks about MCP tools only in `ask` mode, and a2a-codex never asks.
+- In `auto` mode with rules, whatever no rule answers is **denied** in a2a-claude (with `claude.permissionMode: "default"`, the mode in which something is asked at all) and a2a-antigravity, and still **approved** in a2a-copilot (since 3.0.0 a decline rule there really denies; before, the pre-tool hook approved the call first and the rule was ignored) and as `features.autoApprovePermissions` says in a2a-opencode.
+- `match` is checked at start-up: an unknown key or a value that is not a string or a list of strings is refused (a typo like `mcpserver` would otherwise match everything).
+- `mcpServer` and `mcpTool` are compared after turning every character outside `A-Za-z0-9_-` into `_` on both sides; two servers whose names differ only in such characters are not told apart.
+
+### `allow-all`: no permissions at all
+
+`interactions.mode: "allow-all"` (`--interactions allow-all`, `INTERACTIONS_MODE=allow-all`) turns every permission off in one setting: nobody is ever asked and everything is accepted. **It is not the default** (the default stays `auto`) and it is meant for a container or VM you can throw away. Every wrapper logs a loud warning and one line with the effective access at start-up.
+
+| Wrapper | What it gives the agent |
+|---|---|
+| a2a-claude | `permissionMode: "bypassPermissions"`: even writes into `.git/` and `.claude/` run without a request. `allowedTools` / `disallowedTools` still apply, so use `disallowedTools` to keep something off |
+| a2a-codex | `danger-full-access` sandbox, `approvalPolicy: "never"`, network on, every MCP tool pre-approved: the agent can run any command and reach any host |
+| a2a-antigravity | `policies.mode: "allowAll"` (`run_command` included) and no model questions |
+| a2a-opencode | Allow-all ruleset, auto-approved permissions, first option for every question |
+| a2a-copilot | Every permission request approved (as `auto` already does), `ask_user` not offered |
+
+Settings that contradict it (`claude.permissionMode: "plan"`, `codex.sandboxMode: "read-only"`, `features.autoApprovePermissions: false`, `antigravity.policies.mode: "denyAll"`, and so on) are refused at start-up, naming both settings; a typo such as `allow_all` is an error, not ignored. Details and the per-wrapper rules are in [Permission prompts and questions](running-tasks.md#allow-all-no-permissions-at-all).
+
+Denials that still work in `allow-all`, and those that do not:
+
+- **`autoAnswer` decline rules** are evaluated first and still deny in a2a-copilot, a2a-opencode and a2a-antigravity. a2a-claude and a2a-codex cannot honour them (nothing is asked there) and refuse a rule that is not an explicit approval at start-up: use `claude.disallowedTools`, or leave `allow-all` for Codex's own sandbox.
+- **a2a-opencode, rules mode.** With `autoAnswer` rules, new sessions get the ask ruleset and core answers each request. That ruleset's `*: ask` takes precedence over a `deny` in the OpenCode server's own `opencode.json` (the wrapper cannot read that file), so **a denial configured only on the server stops applying**. State every denial as an `autoAnswer` decline rule; the wrapper logs a warning at start-up.
+- **a2a-antigravity.** The bridge holds the tool calls that could act so that a decline or a `deny` can fire, but never `finish` and `ask_question`, nor a read-only tool whose paths are certainly inside a configured workspace. A rule on one of those never fires: switch it off with `antigravity.disabledTools` / `enabledTools`.
+
+### a2a-opencode in `ask` mode
+
+`interactions.mode: "ask"` is fail-closed since a2a-opencode 2.1.0. Before that release (1.x and 2.x alike) MCP tool calls, web fetches and, on OpenCode 2.x, sub-agent launches **ran without asking** in `ask` mode because the session rules named permissions OpenCode never uses. If you used `ask` mode to gate those, upgrade.
+
+- New sessions start from `*: ask` and allow only reads (`*.env` files still ask), `glob`, `grep`, `list`, `todowrite`/`todoread`, `lsp`, `skill` and `question`. Every MCP tool, web fetch, search and sub-agent launch stops the task at `input-required`.
+- **OpenCode 1.x does not give a sub-session its parent's rules.** Once "Allow task?" is approved, the sub-agent runs its shell commands, edits and MCP tools without asking. On 2.x they ask. Decline `task` with `{ "match": { "tool": "task" }, "answer": { "decline": true } }` if sub-agents must not run on 1.x.
+- A tool that never asks OpenCode for a permission (a custom or plugin tool) cannot be gated by any rule.
+- "Always allow" saves rules into the OpenCode project; a deny rejects every other pending request of that session.
+- The experimental `POST /context/build` is refused with HTTP 403 in `ask` mode.
+
+### a2a-antigravity: what the gate does not cover
+
+With `interactions.mode: "ask"`, every tool call that could act is held until a client allows it. That gate is the SDK's policy callback, so:
+
+- It is **not a sandbox**: an approved command can do anything the server's user can. In live tests with SDK 0.1.24 the harness did **not** keep file tools inside the configured workspaces, with or without `interactions`: use a container or VM for isolation and read the paths before you approve.
+- Not asked: `finish`, `ask_question`, and the read tools (`view_file`, `list_directory`, `search_directory`, `find_file`) when a workspace is configured and every path of the call is an absolute local path inside it. Every other read is asked about.
+- Explicit `antigravity.policies` denies stay denied and are not asked about; an `allow` rule does not skip the question.
+- With the default `auto` and no rules, nothing is asked and `antigravity.policies` alone decides; a denial is visible to the model only.
 
 See each package README for the exact options.
 
@@ -64,6 +114,7 @@ In a planner → implementer → tester chain, each agent is another entry point
 
 - [ ] Bound to `127.0.0.1` or behind an authenticating proxy
 - [ ] Runs in a container or disposable workspace
-- [ ] Narrowest permission / sandbox mode that works
+- [ ] Narrowest permission / sandbox mode that works; `interactions.mode: "allow-all"` only in a container or VM you can throw away
+- [ ] For a2a-copilot: not left on the default bind address and `auto` mode with a reachable port
 - [ ] No secrets in the workspace or config files
 - [ ] Model-provider key has a spending limit

@@ -1,6 +1,6 @@
 # a2a-wrapper documentation
 
-These pages describe the current release of every package (`@a2a-wrapper/core` 3.x, `a2a-copilot`, `a2a-opencode` and `a2a-codex` 2.x, `a2a-claude` and `a2a-antigravity` 1.x). Coming from an earlier major? See [Upgrading](guides/upgrading.md).
+These pages describe the current release of every package (`@a2a-wrapper/core` 3.1, `a2a-copilot` 3.0, `a2a-opencode` and `a2a-codex` 2.1, `a2a-claude` and `a2a-antigravity` 1.1). Coming from an earlier major? See [Upgrading](guides/upgrading.md).
 
 ## Getting started
 
