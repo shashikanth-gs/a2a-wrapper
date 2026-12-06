@@ -255,6 +255,16 @@ describe("R5d interaction shapes: normalizing constructor", () => {
     expect(normalizeInteraction({ kind: "hologram", title: "t" } as never, { id: "x" }).ok).toBe(true);
   });
 
+  it("a subject's mcpServer / mcpTool must be non-empty strings", () => {
+    const base = { kind: "confirm", title: "t" } as const;
+    expect(normalizeInteraction({ ...base, subject: { mcpServer: "vault", mcpTool: "get" } } as never, { id: "x" }).ok).toBe(true);
+    for (const subject of [{ mcpServer: "" }, { mcpTool: 3 }]) {
+      const r = normalizeInteraction({ ...base, subject } as never, { id: "x" });
+      expect(r.ok).toBe(false);
+      expect((r as { errors: string[] }).errors.join(" ")).toMatch(/subject\.mcp(Server|Tool) must be a non-empty string/);
+    }
+  });
+
   it("validates the whole request as JSON: schema defaults and extra fields, but tolerates undefined", () => {
     const form = { kind: "form", title: "t", schema: { properties: { d: { type: "string", default: new Date() as never } } } } as CoreInteractionRequest;
     const r = normalizeInteraction(form, { id: "x" });

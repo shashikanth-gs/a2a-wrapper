@@ -7,9 +7,11 @@ import {
   isApprovingRule,
   nonApprovingRuleConflicts,
   logAllowAll,
+  matchAutoAnswer,
   parseInteractionMode,
   resolveInteractionPolicy,
 } from "../../runtime/interaction-policy.js";
+import { ACTION_RISK } from "../../model/interaction.js";
 
 const perm = (kinds: string[]) =>
   ({ kind: "permission", id: "i", title: "t", options: kinds.map((k, n) => ({ id: `o${n}`, label: k, kind: k })) }) as any;
@@ -84,5 +86,47 @@ describe("allow-all helpers", () => {
     expect(c.map((x) => x.setting)).toEqual(["interactions.autoAnswer[1]", "interactions.autoAnswer[2]"]);
     expect(c[0]!.expected).toMatch(/x\.disallowedTools/);
     expect(nonApprovingRuleConflicts(undefined, "x")).toEqual([]);
+  });
+});
+
+describe("autoAnswer match on the MCP subject (mcpServer / mcpTool)", () => {
+  const ask = (subject: Record<string, unknown>) =>
+    ({
+      kind: "permission",
+      id: "i",
+      title: "t",
+      subject,
+      options: [
+        { id: "allow", label: "Allow", kind: "allow_once" },
+        { id: "reject", label: "Deny", kind: "reject_once" },
+      ],
+    }) as any;
+  const policy = (match: Record<string, unknown>) =>
+    resolveInteractionPolicy({ mode: "auto", autoAnswer: [{ match: match as any, answer: { decline: true } }] });
+
+  it("one rule matches the same server whatever the provider-native tool name", () => {
+    const p = policy({ action: "mcp", mcpServer: "vault" });
+    for (const tool of ["vault/get_secret", "mcp__vault__get_secret", "vault_get_secret"]) {
+      expect(matchAutoAnswer(p, ask({ tool, action: "mcp", mcpServer: "vault", mcpTool: "get_secret" }))).toMatchObject({ outcome: "selected", optionId: "reject" });
+    }
+  });
+
+  it("does not match another server, nor a subject without an MCP server", () => {
+    const p = policy({ mcpServer: "vault" });
+    expect(matchAutoAnswer(p, ask({ action: "mcp", mcpServer: "docs", mcpTool: "x" }))).toBeUndefined();
+    expect(matchAutoAnswer(p, ask({ action: "execute", tool: "vault" }))).toBeUndefined();
+  });
+
+  it("mcpTool and lists work, and combine with mcpServer", () => {
+    const p = policy({ mcpServer: ["vault", "kms"], mcpTool: "get_secret" });
+    expect(matchAutoAnswer(p, ask({ mcpServer: "kms", mcpTool: "get_secret" }))).toBeDefined();
+    expect(matchAutoAnswer(p, ask({ mcpServer: "kms", mcpTool: "list" }))).toBeUndefined();
+    expect(matchAutoAnswer(p, ask({ mcpServer: "docs", mcpTool: "get_secret" }))).toBeUndefined();
+  });
+});
+
+describe("ACTION_RISK", () => {
+  it("is the one risk label per action", () => {
+    expect(ACTION_RISK).toEqual({ read: "low", fetch: "medium", mcp: "medium", execute: "high", edit: "high", subagent: "high", schedule: "high" });
   });
 });

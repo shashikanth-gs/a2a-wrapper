@@ -106,8 +106,26 @@ sequenceDiagram
 - **Only an explicit allow approves.** A timeout, a cancel, or a reply that cannot be understood denies.
 - One request is presented at a time; further ones wait in order.
 - `timeoutMs` defaults to 10 minutes. `onTimeout: "fail"` (default) ends the task, `"deny"` lets the run continue with the request denied.
-- `autoAnswer` rules answer without a person, first match wins. In `auto` mode with rules, whatever no rule answers is denied.
+- `autoAnswer` rules answer without a person, first match wins. In `auto` mode with rules, whatever no rule answers is denied (a2a-copilot approves it, as it always did).
 - A restart loses pending requests, see [Restarts and persistence](restarts-and-persistence.md).
+
+#### Matching rules the same way on every provider
+
+A rule's `match` takes `kind`, `action`, `risk`, `tool`, `mcpServer` and `mcpTool` (each a string or a list; every field given must match). `tool` is provider-native (Copilot and Antigravity `server/tool`, Claude `mcp__server__tool`, OpenCode `server_tool`), so a rule written on it does not carry over. For an MCP call (`action: "mcp"`) every wrapper also sets `mcpServer` (the server as configured) and `mcpTool` (the tool's own name on it), so one rule works across providers:
+
+```json
+{ "match": { "action": "mcp", "mcpServer": "vault" }, "answer": { "decline": true } }
+```
+
+`risk` is the same on every wrapper, by `action`:
+
+| `action` | `risk` |
+|---|---|
+| `read` | `low` |
+| `fetch`, `mcp` | `medium` (a2a-copilot marks an MCP tool the backend says is read-only `low`) |
+| `execute`, `edit`, `subagent`, `schedule` | `high` |
+
+a2a-codex never asks, so it has no subject to match.
 
 The options differ per backend (Claude and Antigravity offer allow once and deny; OpenCode also offers always allow, which writes a rule into the project), and so do the `match` fields. Each wrapper's README has a "Permissions and questions" section with the exact shapes: [a2a-copilot](../../a2a-copilot/README.md#permissions-and-questions-interactions), [a2a-claude](../../a2a-claude/README.md#permissions-and-questions-interactions), [a2a-opencode](../../a2a-opencode/README.md#permissions-and-questions-interactions), [a2a-antigravity](../../a2a-antigravity/README.md#permissions-and-questions-interactions).
 

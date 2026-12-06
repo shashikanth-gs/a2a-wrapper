@@ -671,7 +671,7 @@ Choices made where this section was open:
   unmigrated or half-migrated wrapper keeps its native handling because the default config has NO rules.
 - `autoAnswer` applies in BOTH modes when rules are configured (owner decision): in `auto` mode a rule answers what it
   matches and everything else is `unavailable`, so an operator can reproduce today's approve-everything with one catch-all
-  `{match: {}, answer: {kind: "allow_once"}}` rule. In `ask` mode unmatched interactions go to the client. A rule is `{match: {kind?, risk?, tool?, action?}, answer: {kind} | {optionId} |
+  `{match: {}, answer: {kind: "allow_once"}}` rule. In `ask` mode unmatched interactions go to the client. A rule is `{match: {kind?, risk?, tool?, action?, mcpServer?, mcpTool?}, answer: {kind} | {optionId} |
   {decline: true}}`; `kind` picks the first option of that option kind. Only option-based interactions (permission,
   confirm) can be auto-answered; a rule asking for an option kind the interaction does not offer does not match. The
   answer is recorded `by: {id: "policy", kind: "service"}` (`POLICY_CALLER`), the record is stored `answered`, nothing is

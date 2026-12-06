@@ -570,7 +570,7 @@ OpenCode's `question` tool through the A2A client instead:
   including those of an MCP server that only the OpenCode server's own configuration knows. OpenCode names an MCP tool `<server>_<tool>`
   (the server name with every character outside `A-Za-z0-9_-` turned into `_`; on 2.x the `execute` tool asks once per MCP tool it calls,
   under that name), so the status message reads "Allow vault_vault_code?". For `autoAnswer` it is `action: "mcp"`, `risk: "medium"`,
-  `tool` the full name (`subject.detail` has `mcpServer` and `mcpTool` for the servers in `mcp` or reported by OpenCode). Allow runs the
+  `tool` the full name, and `mcpServer` / `mcpTool` set (also in `subject.detail`) for the servers in `mcp` or reported by OpenCode. Allow runs the
   call once; a deny, a timeout or a cancel blocks it and the model is told. **Limits:** a tool that never asks OpenCode for a permission (a
   custom or plugin tool that does not call the permission check) cannot be gated by any rule, here or anywhere.
 - **Existing sessions.** Under `ask` a session is resumed only when it was created with the current ask rules (the binding records
@@ -584,8 +584,8 @@ OpenCode's `question` tool through the A2A client instead:
 - **`autoAnswer`**: rules answered without a person, first match wins, in both modes (with `mode: "auto"`, what no rule answers
   keeps the wrapper's own answer above). A rule on MCP tools (`action: "mcp"`) only ever applies in `ask` mode: in `auto` mode MCP
   calls are not asked at all. `match` fields are `kind`, `risk` (`low` for reads, `medium` for fetches and MCP tools,
-  `high` for shell and edits), `tool` (OpenCode's permission name, for example `bash`, `shell`, `edit`, `webfetch`, `subagent`, or an MCP tool's `<server>_<tool>`) and
-  `action` (`execute`, `edit`, `read`, `fetch`, `mcp`).
+  `high` for shell and edits), `tool` (OpenCode's permission name, for example `bash`, `shell`, `edit`, `webfetch`, `subagent`, or an MCP tool's `<server>_<tool>`),
+  `action` (`execute`, `edit`, `read`, `fetch`, `mcp`) and `mcpServer` and `mcpTool` (for an MCP call: the configured server and its tool, the same on every wrapper, so `{ "match": { "action": "mcp", "mcpServer": "vault" }, "answer": { "decline": true } }` works everywhere). Prefer `mcpServer` to matching `tool`: it does not depend on how OpenCode joins the names.
 - `timeoutMs` (default 10 minutes) and `onTimeout`: `fail` (default) ends the task, `deny` lets the run go on with the request
   rejected. The prompt timeout (`timeouts.prompt`) does not run while a person decides, and starts again afterwards.
 - Also `--interactions ask` and `INTERACTIONS_MODE=ask`.

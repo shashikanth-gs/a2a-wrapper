@@ -12,6 +12,7 @@
  * option of each question (or rejects). That is {@link legacyPermissionReply} / {@link legacyQuestionAnswers}.
  */
 
+import { ACTION_RISK } from "@a2a-wrapper/core";
 import type {
   CoreInteractionRequest,
   CoreInteractionResult,
@@ -57,15 +58,15 @@ function subjectOf(req: PermissionRequest, mcpServers?: Iterable<string>): Inter
   const base = { tool: name, ...(patterns.length > 0 ? { resources: patterns } : {}), detail };
   if (SHELL_TOOLS.has(name)) {
     const command = str(meta["command"]) ?? (patterns.length === 1 ? patterns[0] : undefined);
-    return { ...base, action: "execute", ...(command ? { command } : {}), risk: "high" };
+    return { ...base, action: "execute", ...(command ? { command } : {}), risk: ACTION_RISK.execute };
   }
-  if (EDIT_TOOLS.has(name)) return { ...base, action: "edit", risk: "high" };
-  if (READ_TOOLS.has(name)) return { ...base, action: "read", risk: "low" };
-  if (FETCH_TOOLS.has(name)) return { ...base, action: "fetch", risk: "medium" };
-  if (name === "mcp" || name === "execute") return { ...base, action: "mcp", risk: "medium" };
+  if (EDIT_TOOLS.has(name)) return { ...base, action: "edit", risk: ACTION_RISK.edit };
+  if (READ_TOOLS.has(name)) return { ...base, action: "read", risk: ACTION_RISK.read };
+  if (FETCH_TOOLS.has(name)) return { ...base, action: "fetch", risk: ACTION_RISK.fetch };
+  if (name === "mcp" || name === "execute") return { ...base, action: "mcp", risk: ACTION_RISK.mcp };
   // An MCP tool is asked under `<server>_<tool>`, a name no other rule can tell apart: the configured servers say which it is.
   const mcp = mcpServerOf(name, mcpServers);
-  if (mcp) return { ...base, action: "mcp", risk: "medium", detail: { ...(base.detail ?? {}), mcpServer: mcp.server, mcpTool: mcp.tool } };
+  if (mcp) return { ...base, action: "mcp", mcpServer: mcp.server, mcpTool: mcp.tool, risk: ACTION_RISK.mcp, detail: { ...(base.detail ?? {}), mcpServer: mcp.server, mcpTool: mcp.tool } };
   return { ...base, risk: "medium" };
 }
 

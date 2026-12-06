@@ -536,8 +536,10 @@ always done). Set `interactions.mode` to `ask` to route them through the A2A cli
   `ask_user` questions are offered to the model only in this mode and arrive as `question` interactions.
 - **`autoAnswer`**: rules answered without a person, first match wins, in both modes. `match` fields are `kind`, `risk`
   (`low` for reads and read-only MCP tools, `medium` for URLs and other MCP tools, `high` for shell and writes), `tool`
-  (`shell`, `write`, `read`, `fetch`, `<server>/<tool>`) and `action`. In `auto` mode a rule decides what it matches and the
-  rest is still approved.
+  (`shell`, `write`, `read`, `fetch`, `<server>/<tool>`, provider-native), `action`, and, for an MCP call (`action: "mcp"`),
+  `mcpServer` and `mcpTool`, which name the configured server and its tool the same way on every wrapper:
+  `{ "match": { "action": "mcp", "mcpServer": "vault" }, "answer": { "decline": true } }`. In `auto` mode a rule decides what it
+  matches (a decline really denies, also for calls the pre-tool hook would otherwise approve) and the rest is still approved.
 - `timeoutMs` (default 10 minutes) and `onTimeout`: `fail` (default) ends the task, `deny` lets the run go on with the
   request denied.
 - Also `--interactions ask` and `INTERACTIONS_MODE=ask`.
@@ -560,7 +562,7 @@ always done). Set `interactions.mode` to `ask` to route them through the A2A cli
 | Context build (`POST /context/build`) | Keeps working: it approves its own MCP requests |
 | `autoAnswer` decline rules | Still honoured (see below) |
 
-In `auto` mode the pre-tool hook answers `allow` for every tool call, so a call never reaches the permission handler and **`autoAnswer` rules are not consulted for it** (they only apply to requests that do reach the handler). In `allow-all` with `autoAnswer` rules the hook leaves the decision to the handler, so a `decline` rule really denies the matching tool; without rules the hook approves directly. Whether rules exist is read from the policy core reports for the turn (`CoreRequest.autoAnswerRules`), like the mode; a permission request that arrives while no turn is running is still checked against the rules in the provider's own configuration. Nothing in Copilot contradicts `allow-all`, so it never refuses a configuration.
+With `autoAnswer` rules the pre-tool hook leaves the decision to the permission handler, in `auto` and in `allow-all` alike, so a `decline` rule really denies the matching tool (before release 2.1 the hook approved every call first in `auto`, and rules were not consulted for it). Without rules the hook approves directly and nothing is routed through core. Whether rules exist is read from the policy core reports for the turn (`CoreRequest.autoAnswerRules`), like the mode; a permission request that arrives while no turn is running is still checked against the rules in the provider's own configuration. Nothing in Copilot contradicts `allow-all`, so it never refuses a configuration.
 
 ## Bring Your Own Model (BYOK)
 

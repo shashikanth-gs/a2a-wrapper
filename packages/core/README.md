@@ -183,7 +183,7 @@ Public symbols are exported from the package root (`@a2a-wrapper/core`). The dep
 | `BaseFeatureFlags` | Shared feature flags (`streamArtifactChunks`, `trackUsage`). |
 | `TimeoutConfig` | Timeout settings (`prompt`, `pollingInterval`, `healthCheck`). |
 | `LoggingConfig` | Logging settings (`level`: `debug`, `info`, `warn` or `error`). |
-| `InteractionsConfig` | The `interactions` config section: `mode` (`auto`, the default, or `ask`), `timeoutMs`, `authTimeoutMs`, `onTimeout` (`fail` or `deny`), `autoAnswer` rules. A wrapper passes it to the run runtime as `registry.interactionPolicy`. |
+| `InteractionsConfig` | The `interactions` config section: `mode` (`auto`, the default, or `ask`), `timeoutMs`, `authTimeoutMs`, `onTimeout` (`fail` or `deny`), `autoAnswer` rules (`match`: `kind`, `risk`, `tool`, `action`, and for MCP calls the provider-independent `mcpServer` and `mcpTool`). A wrapper passes it to the run runtime as `registry.interactionPolicy`. |
 | `BaseMcpServerConfig` | Common MCP server config pattern (`type`, `enabled`). |
 | `EventsConfig` | Event transport config — `enabled`, `transport`, `httpUrl`, `httpTimeout`, `httpHeaders`. |
 | `SkillConfig` | Skill definition (id, name, description, tags, examples). |

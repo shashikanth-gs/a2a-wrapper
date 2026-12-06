@@ -29,14 +29,35 @@ import { isJson } from "./json.js";
 import type { CoreCaller, Open } from "./primitives.js";
 
 export interface InteractionSubject {
+  /** The tool as the provider names it (`server/tool`, `mcp__server__tool`, `server_tool`, ...). Provider-native; use `mcpServer` / `mcpTool` to match across providers. */
   tool?: string;
   action?: string;
+  /** The MCP server this call goes to, as configured (`action` is `"mcp"`). Same value on every provider. */
+  mcpServer?: string;
+  /** The tool's own name on that MCP server, without the provider's server prefix or separator. */
+  mcpTool?: string;
   command?: string;
   /** Paths, URLs, patterns. */
   resources?: readonly string[];
   risk?: Open<"low" | "medium" | "high">;
   detail?: JsonObject;
 }
+
+/**
+ * The `risk` of a permission subject by `action`, the same on every provider. A wrapper uses it for the actions it knows;
+ * it may only deviate where the backend tells more (Copilot marks a read-only MCP tool `low`).
+ * Reads are `low` (they leave nothing changed), a fetch or an MCP call is `medium` (it leaves the machine or runs code
+ * the wrapper cannot see into), a shell command, an edit, a sub-agent or a schedule is `high`.
+ */
+export const ACTION_RISK = Object.freeze({
+  read: "low",
+  fetch: "medium",
+  mcp: "medium",
+  execute: "high",
+  edit: "high",
+  subagent: "high",
+  schedule: "high",
+} as const);
 
 /** A permission option. Shape follows ACP, plus core's own fields. */
 export interface InteractionOption {
@@ -421,7 +442,9 @@ export function normalizeInteraction(
   // The whole request is persisted with the interaction: schema defaults and extra fields included.
   if (!isJson(withoutUndefined(request))) errors.push("request must be JSON-safe");
   if (r.meta !== undefined && !isJson(r.meta)) errors.push("meta must be JSON-safe");
-  const subject = r.subject as { detail?: unknown } | undefined;
+  const subject = r.subject as { detail?: unknown; mcpServer?: unknown; mcpTool?: unknown } | undefined;
+  for (const f of ["mcpServer", "mcpTool"] as const)
+    if (subject?.[f] !== undefined && (typeof subject[f] !== "string" || subject[f] === "")) errors.push(`subject.${f} must be a non-empty string`);
   if (subject?.detail !== undefined && !isJson(subject.detail)) errors.push("subject.detail must be JSON-safe");
   for (const o of (r.options ?? []) as readonly { meta?: unknown }[]) {
     if (o && (o as { meta?: unknown }).meta !== undefined && !isJson((o as { meta?: unknown }).meta))

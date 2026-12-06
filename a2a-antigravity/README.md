@@ -461,8 +461,9 @@ Also `--interactions ask` and `INTERACTIONS_MODE=ask`.
   `capabilities.enabledTools`, include `ask_question` yourself; `disabledTools` or a deny rule turns it off.
 - **`autoAnswer`**: rules answered without a person, first match wins. With `mode: "auto"` and rules, the same calls are
   held, what no rule answers is denied and questions are not enabled. `match` fields are `kind`, `tool` (the SDK tool
-  name, or `server/tool`), `action` (`execute`, `edit`, `read`, `subagent`, `schedule`, `fetch`, `mcp`) and `risk`
-  (`high` for shell, edits, sub-agents, workflows and schedules, else `medium`).
+  name, or `server/tool`), `action` (`execute`, `edit`, `read`, `subagent`, `schedule`, `fetch`, `mcp`), `risk`
+  (`low` for reads, `medium` for fetches and MCP tools, `high` for shell, edits, sub-agents, workflows and schedules; reads were `medium` before, now the
+  same as on every other wrapper) and `mcpServer` and `mcpTool` (for an MCP call: the configured server and its tool, the same on every wrapper, so `{ "match": { "action": "mcp", "mcpServer": "vault" }, "answer": { "decline": true } }` works everywhere).
 - `timeoutMs` (default 10 minutes) and `onTimeout`: `fail` (default) ends the task, `deny` lets the run go on, denied. The
   prompt timeout (`timeouts.prompt`) does not run while a person decides, and starts again afterwards.
 - A restart loses pending requests.

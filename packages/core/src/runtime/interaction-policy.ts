@@ -55,6 +55,10 @@ export interface AutoAnswerMatch {
   tool?: string | readonly string[];
   /** `subject.action` */
   action?: string | readonly string[];
+  /** `subject.mcpServer`: the configured MCP server name, the same on every provider (`tool` is provider-native). */
+  mcpServer?: string | readonly string[];
+  /** `subject.mcpTool`: the tool's own name on its MCP server, the same on every provider. */
+  mcpTool?: string | readonly string[];
 }
 
 /** What a matching rule answers: the first option of this `kind`, or the option with this id, or a decline. */
@@ -180,10 +184,11 @@ const oneOf = (want: string | readonly string[] | undefined, got: string | undef
  * that kind.
  */
 export function matchAutoAnswer(policy: InteractionPolicy, interaction: CoreInteraction): CoreInteractionResult | undefined {
-  const i = interaction as { kind: string; options?: readonly InteractionOption[]; subject?: { risk?: string; tool?: string; action?: string } };
+  const i = interaction as { kind: string; options?: readonly InteractionOption[]; subject?: { risk?: string; tool?: string; action?: string; mcpServer?: string; mcpTool?: string } };
   for (const rule of policy.autoAnswer) {
     const m = rule.match;
-    if (!oneOf(m.kind, i.kind) || !oneOf(m.risk, i.subject?.risk) || !oneOf(m.tool, i.subject?.tool) || !oneOf(m.action, i.subject?.action)) continue;
+    if (!oneOf(m.kind, i.kind) || !oneOf(m.risk, i.subject?.risk) || !oneOf(m.tool, i.subject?.tool) || !oneOf(m.action, i.subject?.action) ||
+      !oneOf(m.mcpServer, i.subject?.mcpServer) || !oneOf(m.mcpTool, i.subject?.mcpTool)) continue;
     if (rule.answer.decline) {
       if (i.kind === "permission" || i.kind === "confirm") {
         const reject = i.options?.find((o) => o.kind === "reject_once" && !o.interrupts) ?? i.options?.find((o) => o.kind === "reject_once");

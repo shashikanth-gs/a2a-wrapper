@@ -14,6 +14,7 @@
  * configuration, not an answer to one request.
  */
 
+import { ACTION_RISK } from "@a2a-wrapper/core";
 import type {
   CoreInteractionRequest,
   CoreInteractionResult,
@@ -44,6 +45,18 @@ function json(o: Record<string, unknown>): JsonObject {
   return JSON.parse(JSON.stringify(o)) as JsonObject;
 }
 
+/**
+ * `mcp__<server>__<tool>` as the SDK names an MCP tool. The server is what sits between the first two `__`; a tool name
+ * may contain `__` itself, a server name cannot (the SDK normalizes it to letters, digits, `-` and `_`).
+ */
+export function mcpOf(toolName: string): { server: string; tool: string } | undefined {
+  if (!toolName.startsWith("mcp__")) return undefined;
+  const rest = toolName.slice("mcp__".length);
+  const at = rest.indexOf("__");
+  if (at <= 0 || at + 2 >= rest.length) return undefined;
+  return { server: rest.slice(0, at), tool: rest.slice(at + 2) };
+}
+
 function subjectOf(toolName: string, input: Record<string, unknown>, opts: CanUseToolOptionsLike): InteractionSubject {
   const resources = [str(input.file_path), str(input.notebook_path), str(input.path), str(input.url), str(opts.blockedPath)].filter(
     (r): r is string => r !== undefined,
@@ -52,12 +65,13 @@ function subjectOf(toolName: string, input: Record<string, unknown>, opts: CanUs
   const base = { tool: toolName, ...(resources.length > 0 ? { resources: [...new Set(resources)] } : {}), detail };
   if (toolName === "Bash") {
     const command = str(input.command);
-    return { ...base, action: "execute", ...(command ? { command } : {}), risk: "high" };
+    return { ...base, action: "execute", ...(command ? { command } : {}), risk: ACTION_RISK.execute };
   }
-  if (EDIT_TOOLS.has(toolName)) return { ...base, action: "edit", risk: "high" };
-  if (READ_TOOLS.has(toolName)) return { ...base, action: "read", risk: "low" };
-  if (FETCH_TOOLS.has(toolName)) return { ...base, action: "fetch", risk: "medium" };
-  if (toolName.startsWith("mcp__")) return { ...base, action: "mcp", risk: "medium" };
+  if (EDIT_TOOLS.has(toolName)) return { ...base, action: "edit", risk: ACTION_RISK.edit };
+  if (READ_TOOLS.has(toolName)) return { ...base, action: "read", risk: ACTION_RISK.read };
+  if (FETCH_TOOLS.has(toolName)) return { ...base, action: "fetch", risk: ACTION_RISK.fetch };
+  const mcp = mcpOf(toolName);
+  if (mcp) return { ...base, action: "mcp", mcpServer: mcp.server, mcpTool: mcp.tool, risk: ACTION_RISK.mcp };
   return { ...base, risk: "medium" };
 }
 
