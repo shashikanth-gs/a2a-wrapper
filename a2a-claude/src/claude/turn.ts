@@ -593,7 +593,7 @@ export class ClaudeTurn {
   /** `canUseTool`: a permission request or an `AskUserQuestion`, asked through the running turn. Never rejects. */
   private readonly canUseTool: CanUseToolLike = async (toolName, input, opts) => {
     const items = toolName === "AskUserQuestion" ? questionItems(input) : undefined;
-    const request = items ? questionInteraction(items) : permissionInteraction(toolName, input, opts);
+    const request = items ? questionInteraction(items) : permissionInteraction(toolName, input, opts, Object.keys(this.cfg.mcp ?? {}));
     this.pausedAsks++;
     this.clearTimer();
     try {

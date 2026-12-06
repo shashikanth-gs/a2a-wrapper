@@ -158,9 +158,19 @@ export function resolveInteractionPolicy(input: Partial<InteractionPolicy> = {})
   for (const r of p.autoAnswer) {
     const a = r?.answer as Partial<Record<"kind" | "optionId" | "decline", unknown>> | undefined;
     const set = a ? ["kind", "optionId", "decline"].filter((k) => a[k as "kind"] !== undefined).length : 0;
-    if (!r || typeof r.match !== "object" || r.match === null || set !== 1)
+    if (!r || typeof r.match !== "object" || r.match === null || Array.isArray(r.match) || set !== 1)
       throw new TypeError("every autoAnswer rule needs a `match` object and exactly one of answer.kind, answer.optionId, answer.decline");
   }
+  // A typo in a match key (`mcpserver`) would be an empty match, which matches everything: refuse it, naming the rule.
+  p.autoAnswer.forEach((r, n) => {
+    for (const [k, v] of Object.entries(r.match as Record<string, unknown>)) {
+      if (!(MATCH_KEYS as readonly string[]).includes(k))
+        throw new TypeError(`interactions.autoAnswer[${n}].match has an unknown key "${k}" (known: ${MATCH_KEYS.join(", ")})`);
+      if (v === undefined) continue;
+      if (!(typeof v === "string" || (Array.isArray(v) && v.every((x) => typeof x === "string"))))
+        throw new TypeError(`interactions.autoAnswer[${n}].match.${k} must be a string or an array of strings`);
+    }
+  });
   return p;
 }
 
@@ -171,11 +181,22 @@ export function timeoutFor(policy: InteractionPolicy, kind: string): number {
     : (policy.timeoutMs ?? DEFAULT_INTERACTION_TIMEOUT_MS);
 }
 
-const oneOf = (want: string | readonly string[] | undefined, got: string | undefined): boolean => {
+/**
+ * A name as the providers write it into a tool name: every character outside `[A-Za-z0-9_-]` becomes `_` (Claude and OpenCode
+ * do this to a server's name, `my.vault` becoming `my_vault`). `mcpServer` and `mcpTool` of a rule and of a subject are compared
+ * after this, on both sides, so a rule written with the configured name matches whichever way a provider spells it.
+ */
+export const normalizeMcpName = (name: string): string => name.replace(/[^A-Za-z0-9_-]/g, "_");
+
+const oneOf = (want: unknown, got: string | undefined, norm: (s: string) => string = (s) => s): boolean => {
   if (want === undefined) return true;
-  if (got === undefined) return false;
-  return typeof want === "string" ? want === got : want.includes(got);
+  if (typeof got !== "string") return false;
+  if (typeof want === "string") return norm(want) === norm(got);
+  return Array.isArray(want) && want.some((w) => typeof w === "string" && norm(w) === norm(got));
 };
+
+/** The keys of an auto-answer `match`. */
+const MATCH_KEYS = ["kind", "risk", "tool", "action", "mcpServer", "mcpTool"] as const;
 
 /**
  * The policy's answer to `interaction`, or `undefined` when no rule answers it (it then goes to
@@ -186,9 +207,9 @@ const oneOf = (want: string | readonly string[] | undefined, got: string | undef
 export function matchAutoAnswer(policy: InteractionPolicy, interaction: CoreInteraction): CoreInteractionResult | undefined {
   const i = interaction as { kind: string; options?: readonly InteractionOption[]; subject?: { risk?: string; tool?: string; action?: string; mcpServer?: string; mcpTool?: string } };
   for (const rule of policy.autoAnswer) {
-    const m = rule.match;
+    const m = (rule.match ?? {}) as AutoAnswerMatch;
     if (!oneOf(m.kind, i.kind) || !oneOf(m.risk, i.subject?.risk) || !oneOf(m.tool, i.subject?.tool) || !oneOf(m.action, i.subject?.action) ||
-      !oneOf(m.mcpServer, i.subject?.mcpServer) || !oneOf(m.mcpTool, i.subject?.mcpTool)) continue;
+      !oneOf(m.mcpServer, i.subject?.mcpServer, normalizeMcpName) || !oneOf(m.mcpTool, i.subject?.mcpTool, normalizeMcpName)) continue;
     if (rule.answer.decline) {
       if (i.kind === "permission" || i.kind === "confirm") {
         const reject = i.options?.find((o) => o.kind === "reject_once" && !o.interrupts) ?? i.options?.find((o) => o.kind === "reject_once");

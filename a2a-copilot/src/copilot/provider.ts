@@ -58,6 +58,7 @@ import {
   questionAnswer,
   questionInteraction,
   rejection,
+  UNAVAILABLE_FEEDBACK,
   type CopilotPermissionRequest,
   type CopilotUserInputRequest,
 } from "./interactions.js";
@@ -88,6 +89,8 @@ interface SessionEntry {
   /** The turn running on the session now: permission requests are asked through it. */
   current?: CopilotTurn;
   lastUsed: number;
+  /** `autoAnswer` rules exist for this session (the pre-tool hook leaves the decision to the permission handler): never approve by default. */
+  hasRules?: boolean;
 }
 
 /** Does this error say the runtime has no such session? */
@@ -338,6 +341,7 @@ export class CopilotProvider implements ProviderExecutor {
     const entry: SessionEntry = {
       session: undefined as unknown as CopilotSession,
       hooks: new McpEvidenceHooks(!(asks || hasRules)),
+      hasRules,
       lastUsed: Date.now(),
     };
     const opts = buildSessionOptions(this.config);
@@ -383,11 +387,14 @@ export class CopilotProvider implements ProviderExecutor {
       const result = await turn.ask(permissionInteraction(request) as never);
       // Core says nobody is asked (policy `auto`, no rule answered) and this wrapper is headless too: approve, exactly as
       // before. An invalid request or an internal failure denies, and so does everything under `ask`.
-      if (!this.askMode && nobodyWasAsked(result)) return approve();
+      // With rules every call comes through here, so "nobody could be asked" must not turn into an approval when the
+      // runtime has no interactions to evaluate them (`interactions-disabled`): a decline rule could not be applied. Fail closed.
+      if (!this.askMode && nobodyWasAsked(result)) return entry.hasRules && result.outcome === "unavailable" && result.code === "interactions-disabled" ? rejection(UNAVAILABLE_FEEDBACK) : approve();
       return permissionResult(result, !this.askMode);
     } catch (e) {
       log.warn("Permission request failed", { error: (e as Error).message });
-      return this.askMode ? rejection() : approve();
+      // With rules a failure must not approve what a decline rule might have denied; without rules the headless default stands.
+      return this.askMode || entry.hasRules ? rejection() : approve();
     }
   }
 

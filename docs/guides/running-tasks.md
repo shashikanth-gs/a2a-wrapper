@@ -106,12 +106,12 @@ sequenceDiagram
 - **Only an explicit allow approves.** A timeout, a cancel, or a reply that cannot be understood denies.
 - One request is presented at a time; further ones wait in order.
 - `timeoutMs` defaults to 10 minutes. `onTimeout: "fail"` (default) ends the task, `"deny"` lets the run continue with the request denied.
-- `autoAnswer` rules answer without a person, first match wins. In `auto` mode with rules, whatever no rule answers is denied (a2a-copilot approves it, as it always did).
+- `autoAnswer` rules answer without a person, first match wins. In `auto` mode with rules, whatever no rule answers is denied (a2a-copilot and a2a-opencode keep their own answer for it: Copilot approves, OpenCode replies as `features.autoApprovePermissions` says).
 - A restart loses pending requests, see [Restarts and persistence](restarts-and-persistence.md).
 
 #### Matching rules the same way on every provider
 
-A rule's `match` takes `kind`, `action`, `risk`, `tool`, `mcpServer` and `mcpTool` (each a string or a list; every field given must match). `tool` is provider-native (Copilot and Antigravity `server/tool`, Claude `mcp__server__tool`, OpenCode `server_tool`), so a rule written on it does not carry over. For an MCP call (`action: "mcp"`) every wrapper also sets `mcpServer` (the server as configured) and `mcpTool` (the tool's own name on it), so one rule works across providers:
+A rule's `match` takes `kind`, `action`, `risk`, `tool`, `mcpServer` and `mcpTool` (each a string or a list; every field given must match). `tool` is provider-native (Copilot and Antigravity `server/tool`, Claude `mcp__server__tool`, OpenCode `server_tool`), so a rule written on it does not carry over. For an MCP call (`action: "mcp"`) every wrapper also sets `mcpServer` (the server as configured) and `mcpTool` (the tool's own name on it), so one rule can name an MCP server on every provider that asks:
 
 ```json
 { "match": { "action": "mcp", "mcpServer": "vault" }, "answer": { "decline": true } }
@@ -122,10 +122,14 @@ A rule's `match` takes `kind`, `action`, `risk`, `tool`, `mcpServer` and `mcpToo
 | `action` | `risk` |
 |---|---|
 | `read` | `low` |
-| `fetch`, `mcp` | `medium` (a2a-copilot marks an MCP tool the backend says is read-only `low`) |
+| `fetch`, `mcp` | `medium` (a2a-copilot puts what the backend says about a read-only MCP tool in `subject.detail.readOnly`, not in `risk`) |
 | `execute`, `edit`, `subagent`, `schedule` | `high` |
 
-a2a-codex never asks, so it has no subject to match.
+Limits of "the same rule everywhere":
+
+- `mcpServer` and `mcpTool` are compared after turning every character outside `A-Za-z0-9_-` into `_` on both sides, because Claude and OpenCode do that to a server's name inside a tool name: a rule `mcpServer: "my.vault"` matches `my_vault`. Two servers whose names differ only in such characters are therefore not told apart.
+- A rule only applies where the wrapper asks at all. a2a-opencode asks about MCP tools only in `ask` mode (or with rules, see its README); in plain `auto` mode OpenCode runs them without a permission request. a2a-claude and a2a-codex never ask under `allow-all`, so a decline rule is refused at start-up there: use `claude.disallowedTools` or the Codex sandbox. a2a-codex never asks, so it has no subject to match.
+- An unknown key or a value that is not a string or a list of strings in `match` is refused at start-up (a typo such as `mcpserver` would otherwise match everything).
 
 The options differ per backend (Claude and Antigravity offer allow once and deny; OpenCode also offers always allow, which writes a rule into the project), and so do the `match` fields. Each wrapper's README has a "Permissions and questions" section with the exact shapes: [a2a-copilot](../../a2a-copilot/README.md#permissions-and-questions-interactions), [a2a-claude](../../a2a-claude/README.md#permissions-and-questions-interactions), [a2a-opencode](../../a2a-opencode/README.md#permissions-and-questions-interactions), [a2a-antigravity](../../a2a-antigravity/README.md#permissions-and-questions-interactions).
 

@@ -445,7 +445,8 @@ export class OpenCodeProvider implements ProviderExecutor {
       ...(this.streamReconnect ? { reconnect: this.streamReconnect } : {}),
       ...(this.config.timeouts.steerAck !== undefined ? { steerAckMs: this.config.timeouts.steerAck } : {}),
       reused,
-      ...(askRuleset ? { mcpServers: this.configuredMcpServers() } : {}),
+      // Labelling only (mcpServer / mcpTool of a request), whatever the mode: the servers do not change what is asked.
+      mcpServers: this.configuredMcpServers(),
     });
     this.turns.set(req.taskId, turn);
     try {

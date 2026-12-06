@@ -256,7 +256,18 @@ describe("ask mode: AskUserQuestion", () => {
 });
 
 describe("the mapping", () => {
-  it("an MCP tool name gives the server and the tool; a tool name may contain __, a malformed name is no MCP tool", () => {
+  it("configured servers settle an ambiguous name: normalised names, __ and trailing _ in a server name, the longest wins", () => {
+    expect(mcpOf("mcp__my_vault__get", ["my.vault"])).toEqual({ server: "my.vault", tool: "get" });
+    expect(mcpOf("mcp__a__b__tool", ["a__b"])).toEqual({ server: "a__b", tool: "tool" });
+    expect(mcpOf("mcp__a___tool", ["a_"])).toEqual({ server: "a_", tool: "tool" });
+    expect(mcpOf("mcp__a__b__tool", ["a", "a__b"])).toEqual({ server: "a__b", tool: "tool" });
+    expect(mcpOf("mcp__a__b__tool", ["a"])).toEqual({ server: "a", tool: "b__tool" });
+    expect(mcpOf("mcp__other__t", ["a"])).toEqual({ server: "other", tool: "t" });
+    const s = (n: string) => (permissionInteraction(n, {}, sdkOpts(), ["my.vault"]) as any).subject;
+    expect(s("mcp__my_vault__get")).toMatchObject({ action: "mcp", mcpServer: "my.vault", mcpTool: "get" });
+  });
+
+  it("an MCP tool name gives the server and the tool; an unknown server splits at the first __, a malformed name is no MCP tool", () => {
     expect(mcpOf("mcp__vault__get_secret")).toEqual({ server: "vault", tool: "get_secret" });
     expect(mcpOf("mcp__my_srv-2__do__it")).toEqual({ server: "my_srv-2", tool: "do__it" });
     for (const bad of ["Bash", "mcp__", "mcp__vault", "mcp__vault__", "mcp____x"]) expect(mcpOf(bad), bad).toBeUndefined();

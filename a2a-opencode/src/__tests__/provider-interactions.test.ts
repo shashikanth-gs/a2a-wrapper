@@ -378,6 +378,25 @@ describe("ask mode: MCP tools ask like every other tool", () => {
     expect(inputRequired((await other.server.stream({ text: "x", contextId: "ctx" })).events)).toBeDefined();
   });
 
+  it("an mcpServer rule matches by server, also in auto mode (the servers label the request whatever the mode), and with a my.vault style name", async () => {
+    const rule = { match: { action: "mcp", mcpServer: "vault" }, answer: { decline: true as const } };
+    const inAsk = bootMcp({ interactions: { ...ask, autoAnswer: [rule] }, script: asking([mcpPerm()]) });
+    expect(inputRequired((await inAsk.server.stream({ text: "x", contextId: "ctx" })).events)).toBeUndefined();
+    expect(inAsk.backend.replies[0]).toMatchObject({ reply: "reject" });
+
+    const inAuto = bootMcp({ interactions: { mode: "auto", autoAnswer: [rule] }, script: asking([mcpPerm()]) });
+    expect(inputRequired((await inAuto.server.stream({ text: "x", contextId: "ctx" })).events)).toBeUndefined();
+    expect(inAuto.backend.replies[0]).toMatchObject({ reply: "reject" });
+
+    const dotted = bootMcp({
+      interactions: { ...ask, autoAnswer: [{ match: { mcpServer: "my.vault", mcpTool: "vault code" }, answer: { decline: true } }] },
+      servers: { "my.vault": vault },
+      script: asking([mcpPerm("per_d", { permission: "my_vault_vault_code" })]),
+    });
+    expect(inputRequired((await dotted.server.stream({ text: "x", contextId: "ctx" })).events)).toBeUndefined();
+    expect(dotted.backend.replies[0]).toMatchObject({ reply: "reject" });
+  });
+
   it("a request from a sub-agent's session names the MCP tool too", async () => {
     const h = bootMcp({ interactions: ask, script: asking([mcpPerm("per_c", { sessionID: "ses_child" })]) });
     h.backend.sessions.set("ses_child", { id: "ses_child", title: "check (@general subagent)" });

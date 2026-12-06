@@ -442,9 +442,13 @@ export function normalizeInteraction(
   // The whole request is persisted with the interaction: schema defaults and extra fields included.
   if (!isJson(withoutUndefined(request))) errors.push("request must be JSON-safe");
   if (r.meta !== undefined && !isJson(r.meta)) errors.push("meta must be JSON-safe");
-  const subject = r.subject as { detail?: unknown; mcpServer?: unknown; mcpTool?: unknown } | undefined;
-  for (const f of ["mcpServer", "mcpTool"] as const)
-    if (subject?.[f] !== undefined && (typeof subject[f] !== "string" || subject[f] === "")) errors.push(`subject.${f} must be a non-empty string`);
+  const subject = r.subject as { detail?: unknown; mcpServer?: unknown; mcpTool?: unknown; action?: unknown } | undefined;
+  for (const f of ["mcpServer", "mcpTool"] as const) {
+    const v = subject?.[f];
+    if (v === undefined) continue;
+    if (typeof v !== "string" || v.trim() === "") errors.push(`subject.${f} must be a non-empty string`);
+    else if ((subject as { action?: unknown }).action !== "mcp") errors.push(`subject.${f} needs subject.action "mcp"`);
+  }
   if (subject?.detail !== undefined && !isJson(subject.detail)) errors.push("subject.detail must be JSON-safe");
   for (const o of (r.options ?? []) as readonly { meta?: unknown }[]) {
     if (o && (o as { meta?: unknown }).meta !== undefined && !isJson((o as { meta?: unknown }).meta))

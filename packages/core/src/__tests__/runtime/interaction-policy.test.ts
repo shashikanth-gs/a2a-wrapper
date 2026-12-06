@@ -8,6 +8,7 @@ import {
   nonApprovingRuleConflicts,
   logAllowAll,
   matchAutoAnswer,
+  normalizeMcpName,
   parseInteractionMode,
   resolveInteractionPolicy,
 } from "../../runtime/interaction-policy.js";
@@ -128,5 +129,31 @@ describe("autoAnswer match on the MCP subject (mcpServer / mcpTool)", () => {
 describe("ACTION_RISK", () => {
   it("is the one risk label per action", () => {
     expect(ACTION_RISK).toEqual({ read: "low", fetch: "medium", mcp: "medium", execute: "high", edit: "high", subagent: "high", schedule: "high" });
+  });
+});
+
+describe("autoAnswer match validation and name normalisation", () => {
+  const rule = (match: unknown) => ({ match: match as never, answer: { decline: true as const } });
+  it("refuses an unknown match key, naming the rule (a typo would match everything)", () => {
+    expect(() => resolveInteractionPolicy({ autoAnswer: [rule({}), rule({ mcpserver: "vault" })] })).toThrow(/autoAnswer\[1\]\.match has an unknown key "mcpserver"/);
+  });
+  it("refuses a value that is not a string or an array of strings", () => {
+    for (const v of [1, true, null, {}, [1], ["a", 2]])
+      expect(() => resolveInteractionPolicy({ autoAnswer: [rule({ tool: v })] }), JSON.stringify(v)).toThrow(/autoAnswer\[0\]\.match\.tool must be a string or an array of strings/);
+    expect(() => resolveInteractionPolicy({ autoAnswer: [rule([])] })).toThrow(/match/);
+    expect(resolveInteractionPolicy({ autoAnswer: [rule({ tool: ["a"], risk: "low", mcpServer: undefined })] }).autoAnswer).toHaveLength(1);
+  });
+  it("matchAutoAnswer never throws on a bad value, it just does not match", () => {
+    const p = { mode: "auto", onTimeout: "fail", autoAnswer: [rule({ tool: { includes: 1 } }), rule({ mcpServer: 5 }), rule(null)] } as never;
+    const i = { kind: "permission", id: "i", title: "t", subject: { tool: "x", mcpServer: "v" }, options: [{ id: "r", label: "r", kind: "reject_once" }] } as never;
+    expect(() => matchAutoAnswer(p, i)).not.toThrow();
+  });
+  it("mcpServer and mcpTool compare after normalising both sides, so my.vault matches my_vault", () => {
+    expect(normalizeMcpName("my.vault tool")).toBe("my_vault_tool");
+    const p = resolveInteractionPolicy({ autoAnswer: [rule({ mcpServer: "my.vault", mcpTool: ["get secret"] })] });
+    const ask = (s: Record<string, unknown>) => ({ kind: "permission", id: "i", title: "t", subject: s, options: [{ id: "r", label: "r", kind: "reject_once" }] }) as never;
+    expect(matchAutoAnswer(p, ask({ action: "mcp", mcpServer: "my_vault", mcpTool: "get_secret" }))).toBeDefined();
+    expect(matchAutoAnswer(p, ask({ action: "mcp", mcpServer: "my.vault", mcpTool: "get secret" }))).toBeDefined();
+    expect(matchAutoAnswer(p, ask({ action: "mcp", mcpServer: "myXvault", mcpTool: "get_secret" }))).toBeUndefined();
   });
 });

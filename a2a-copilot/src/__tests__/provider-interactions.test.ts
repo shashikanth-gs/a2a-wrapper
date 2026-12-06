@@ -116,6 +116,19 @@ describe("default policy (auto): the headless behaviour is unchanged", () => {
     await live.done;
   });
 
+  it("with rules a failing ask denies (fail closed); without rules it still approves, as before", async () => {
+    const rules = [{ match: { tool: "shell" }, answer: { decline: true as const } }];
+    for (const [config, expected] of [[{ interactions: { mode: "auto", autoAnswer: rules } }, "reject"], [{}, "approve-once"]] as const) {
+      const h = boot(config as never);
+      const { live, options } = await running(h);
+      const turn = [...((h.provider as any).live as Map<string, any>).values()][0].current;
+      turn.ask = () => Promise.reject(new Error("boom"));
+      expect((await options.permissions.onRequest(readReq, invocation)).kind, JSON.stringify(config)).toBe(expected);
+      finish(h);
+      await live.done;
+    }
+  });
+
   it("with the runtime reporting rules (the provider none) the hook defers in auto too", async () => {
     const h = boot({}, { interactions: { mode: "auto", autoAnswer: [{ match: { tool: "shell" }, answer: { decline: true } }] } });
     const { live, options } = await running(h);
@@ -342,7 +355,7 @@ describe("the mapping", () => {
     expect(permissionInteraction(shell)).toMatchObject({ kind: "permission", title: "Run a shell command", subject: { tool: "shell", command: "echo hi > perm.txt", risk: "high" } });
     expect(permissionInteraction(readReq)).toMatchObject({ subject: { tool: "read", resources: ["/etc/hosts"], risk: "low" } });
     expect(permissionInteraction({ kind: "write", fileName: "a.txt" })).toMatchObject({ subject: { tool: "write", resources: ["a.txt"], risk: "high" } });
-    expect(permissionInteraction({ kind: "mcp", serverName: "fs", toolName: "read", readOnly: true })).toMatchObject({ subject: { tool: "fs/read", action: "mcp", mcpServer: "fs", mcpTool: "read", risk: "low" } });
+    expect(permissionInteraction({ kind: "mcp", serverName: "fs", toolName: "read", readOnly: true })).toMatchObject({ subject: { tool: "fs/read", action: "mcp", mcpServer: "fs", mcpTool: "read", risk: "medium", detail: { readOnly: true } } });
     expect(permissionInteraction({ kind: "mcp", serverName: "my_srv", toolName: "do__it" })).toMatchObject({ subject: { tool: "my_srv/do__it", mcpServer: "my_srv", mcpTool: "do__it" } });
     expect((permissionInteraction({ kind: "shell" }) as any).subject.mcpServer).toBeUndefined();
     expect(permissionInteraction({ kind: "mcp", serverName: "fs", toolName: "write" })).toMatchObject({ subject: { risk: "medium" } });
@@ -350,11 +363,12 @@ describe("the mapping", () => {
     expect(permissionInteraction({ kind: "memory" })).toMatchObject({ title: "Permission requested (memory)" });
   });
 
-  it("risk labels follow the common table (ACTION_RISK) except a read-only MCP tool, which the backend says is low", () => {
+  it("risk labels follow the common table (ACTION_RISK), also for an MCP tool the backend says is read-only (that is in detail)", () => {
     const risk = (r: object) => (permissionInteraction(r as never) as any).subject.risk;
     expect(risk({ kind: "read", path: "p" })).toBe(ACTION_RISK.read);
     expect(risk({ kind: "url", url: "u" })).toBe(ACTION_RISK.fetch);
     expect(risk({ kind: "mcp", serverName: "s", toolName: "t" })).toBe(ACTION_RISK.mcp);
+    expect(risk({ kind: "mcp", serverName: "s", toolName: "t", readOnly: true })).toBe(ACTION_RISK.mcp);
     expect(risk({ kind: "shell" })).toBe(ACTION_RISK.execute);
     expect(risk({ kind: "write", fileName: "f" })).toBe(ACTION_RISK.edit);
   });

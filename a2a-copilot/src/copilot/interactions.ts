@@ -83,9 +83,9 @@ function subjectOf(r: CopilotPermissionRequest): { subject: InteractionSubject; 
           action: "mcp",
           ...(r.serverName ? { mcpServer: r.serverName } : {}),
           ...(r.toolName ? { mcpTool: r.toolName } : {}),
-          // The backend says the tool only reads: lower than the common label for an MCP call.
-          risk: r.readOnly === true ? ACTION_RISK.read : ACTION_RISK.mcp,
-          detail,
+          // Always the common label; what the backend says about the tool is data, not a lower risk.
+          risk: ACTION_RISK.mcp,
+          detail: { ...detail, ...(r.readOnly === true ? { readOnly: true } : {}) },
         },
       };
     }
