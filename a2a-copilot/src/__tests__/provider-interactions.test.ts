@@ -132,13 +132,34 @@ describe("allow-all: nobody is asked, everything is accepted", () => {
     expect(inputRequired(events)).toBeUndefined();
   });
 
-  it("the mode core reports on the request is what decides (an embedder's runtime), not only this config", async () => {
+  it("the policy core reports on the request decides, not only this config: the runtime has rules, the provider none", async () => {
     const h = boot({}, { interactions: { mode: "allow-all", autoAnswer: [{ match: { tool: "shell" }, answer: { decline: true } }] } });
     const { live, options } = await running(h);
-    // provider config says auto (no rules), the runtime says allow-all: the hook still allows (provider has no rules to ask about)
+    // the hook defers to the permission handler because the runtime has a rule that may decline
+    expect(await options.hooks.handlers.onPreToolUse({ toolName: "x", toolArgs: {} }, { sessionId: "s" })).toEqual({});
+    expect((await options.permissions.onRequest(shell, invocation)).kind).toBe("reject");
+    finish(h);
+    await live.done;
+  });
+
+  it("the policy core reports on the request decides: the provider has rules, the runtime none, so the hook allows", async () => {
+    const h = boot(
+      { interactions: { mode: "allow-all", autoAnswer: [{ match: { tool: "shell" }, answer: { decline: true } }] } },
+      { interactions: { mode: "allow-all" } },
+    );
+    const { live, options } = await running(h);
     expect(await options.hooks.handlers.onPreToolUse({ toolName: "x", toolArgs: {} }, { sessionId: "s" })).toEqual({ permissionDecision: "allow" });
     finish(h);
     await live.done;
+  });
+
+  it("a permission request with no running turn still honours a decline rule (not silently approved)", async () => {
+    const h = boot({ interactions: { mode: "allow-all", autoAnswer: [{ match: { tool: "shell" }, answer: { decline: true } }] } });
+    const { live, options } = await running(h);
+    finish(h);
+    await live.done;
+    expect((await options.permissions.onRequest(shell, invocation)).kind).toBe("reject");
+    expect((await options.permissions.onRequest(readReq, invocation)).kind).toBe("approve-once");
   });
 });
 

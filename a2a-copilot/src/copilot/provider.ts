@@ -25,6 +25,8 @@ import {
   WELL_KNOWN_PATHS,
   bootstrapSubAgents,
   logAllowAll,
+  matchAutoAnswer,
+  resolveInteractionPolicy,
   type InteractionMode,
   buildCopilotTelemetryOptions,
   createCopilotTraceContextProvider,
@@ -306,7 +308,7 @@ export class CopilotProvider implements ProviderExecutor {
         return { entry: live, reused: true };
       }
       try {
-        const entry = await this.openEntry("resume", ref, req.interactionMode);
+        const entry = await this.openEntry("resume", ref, req.interactionMode, req.autoAnswerRules);
         log.info("Session resumed", { contextId: req.contextId, sessionId: ref });
         return { entry, reused: true };
       } catch (e) {
@@ -314,12 +316,12 @@ export class CopilotProvider implements ProviderExecutor {
         throw e;
       }
     }
-    return { entry: await this.openEntry("create", undefined, req.interactionMode), reused: false };
+    return { entry: await this.openEntry("create", undefined, req.interactionMode, req.autoAnswerRules), reused: false };
   }
 
-  private async openEntry(how: "create", id?: undefined, interactionMode?: InteractionMode): Promise<SessionEntry>;
-  private async openEntry(how: "resume", id: string, interactionMode?: InteractionMode): Promise<SessionEntry>;
-  private async openEntry(how: "create" | "resume", id?: string, interactionMode?: InteractionMode): Promise<SessionEntry> {
+  private async openEntry(how: "create", id?: undefined, interactionMode?: InteractionMode, autoAnswerRules?: number): Promise<SessionEntry>;
+  private async openEntry(how: "resume", id: string, interactionMode?: InteractionMode, autoAnswerRules?: number): Promise<SessionEntry>;
+  private async openEntry(how: "create" | "resume", id?: string, interactionMode?: InteractionMode, autoAnswerRules?: number): Promise<SessionEntry> {
     const client = this.client;
     if (!client) throw new Error("Copilot client is not started");
     // Hooks and handlers belong to the session; they reach the running turn through `entry.current`.
@@ -330,7 +332,9 @@ export class CopilotProvider implements ProviderExecutor {
     // `allow-all` approves everything, but an explicit autoAnswer rule (a decline) still has to be asked about: with rules the
     // pre-tool hook leaves the decision to the permission handler, which core answers (rules first, then allow_once).
     const allowAll = interactionMode !== undefined ? interactionMode === "allow-all" : this.allowAllMode;
-    const hasRules = (this.config.interactions?.autoAnswer?.length ?? 0) > 0;
+    // Whether rules exist is the runtime's policy too (core reports their number on the request); the provider's own list is only the
+    // fallback when there is no request.
+    const hasRules = (autoAnswerRules ?? this.config.interactions?.autoAnswer?.length ?? 0) > 0;
     const entry: SessionEntry = {
       session: undefined as unknown as CopilotSession,
       hooks: new McpEvidenceHooks(!(asks || (allowAll && hasRules))),
@@ -366,9 +370,17 @@ export class CopilotProvider implements ProviderExecutor {
   private async onPermission(entry: SessionEntry, request: CopilotPermissionRequest, invocation: unknown): Promise<any> {
     const turn = entry.current;
     const approve = () => approveAll(request as never, invocation as never);
-    if (!turn) return this.askMode ? { kind: "user-not-available" } : approve();
+    if (!turn) {
+      if (this.askMode) return { kind: "user-not-available" };
+      // No running turn, so nobody to ask through: under allow-all the provider's own rules still apply (a decline is never skipped).
+      if (this.allowAllMode && (this.config.interactions?.autoAnswer?.length ?? 0) > 0) {
+        const answered = matchAutoAnswer(resolveInteractionPolicy({ mode: "allow-all", autoAnswer: this.config.interactions?.autoAnswer as never }), permissionInteraction(request) as never);
+        if (answered) return permissionResult(answered, true);
+      }
+      return approve();
+    }
     try {
-      const result = await turn.ask(permissionInteraction(request));
+      const result = await turn.ask(permissionInteraction(request) as never);
       // Core says nobody is asked (policy `auto`, no rule answered) and this wrapper is headless too: approve, exactly as
       // before. An invalid request or an internal failure denies, and so does everything under `ask`.
       if (!this.askMode && nobodyWasAsked(result)) return approve();

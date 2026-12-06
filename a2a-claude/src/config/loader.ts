@@ -11,7 +11,7 @@
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { substituteEnvTokensInString, substituteEnvTokensInRecord, normalizeModel, commonEnvOverrides } from "@a2a-wrapper/core";
+import { substituteEnvTokensInString, substituteEnvTokensInRecord, normalizeModel, commonEnvOverrides, parseInteractionMode } from "@a2a-wrapper/core";
 import { DEFAULTS } from "./defaults.js";
 import { assertAllowAllCompatible } from "../claude/allow-all.js";
 import type { AgentConfig, ClaudeEffortLevel, McpServerConfig } from "./types.js";
@@ -91,10 +91,9 @@ export function loadEnvOverrides(): Partial<AgentConfig> {
   }
 
   // Interactions: ask the A2A client for permissions and questions instead of the headless default
-  const interactionsMode = process.env["INTERACTIONS_MODE"];
-  if (interactionsMode === "auto" || interactionsMode === "ask" || interactionsMode === "allow-all") {
-    cfg.interactions = { mode: interactionsMode };
-  }
+  // A typo ("allow_all") is an error, not a silent fall back to the default
+  const interactionsMode = parseInteractionMode(process.env["INTERACTIONS_MODE"], "INTERACTIONS_MODE");
+  if (interactionsMode) cfg.interactions = { mode: interactionsMode };
 
   // Logging
   const logLevel = process.env["LOG_LEVEL"];

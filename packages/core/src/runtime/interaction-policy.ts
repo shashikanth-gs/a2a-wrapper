@@ -82,6 +82,45 @@ export function parseInteractionMode(value: string | undefined, source = "intera
   throw new TypeError(`${source} must be one of ${INTERACTION_MODES.map((m) => `"${m}"`).join(", ")}, got "${value}"`);
 }
 
+/** Whether a config's `interactions.mode` is `allow-all`. The one place this is decided; every wrapper uses it. */
+export const isAllowAll = (config: { interactions?: { mode?: string } | undefined }): boolean => config.interactions?.mode === "allow-all";
+
+const DENY_LIKE = /reject|den(y|ied)|declin|cancel|abort|refus|block|forbid|^no$|^n$/i;
+const APPROVE_LIKE = /allow|approv|accept|grant|^yes$|^y$|^ok$/i;
+
+/**
+ * Whether an auto-answer rule clearly approves: `answer.kind` of an `allow_*` option kind, or an `answer.optionId` that reads as
+ * an approval and not as a denial. A decline, a `reject_*` kind, a deny-like option id and anything unrecognisable are not approvals.
+ */
+export function isApprovingRule(rule: AutoAnswerRule): boolean {
+  const a = rule.answer as { kind?: string; optionId?: string; decline?: boolean };
+  if (a.decline) return false;
+  if (typeof a.kind === "string") return a.kind.startsWith("allow_");
+  if (typeof a.optionId === "string") return !DENY_LIKE.test(a.optionId) && APPROVE_LIKE.test(a.optionId);
+  return false;
+}
+
+/**
+ * For a backend that cannot ask under `allow-all` (so a rule can only ever say "yes"): one {@link AllowAllConflict} per
+ * `autoAnswer` rule that is not an explicit approval. A rule that cannot be honoured is refused, never silently ignored.
+ * `hint` says what to use instead (for example `claude.disallowedTools`).
+ */
+export function nonApprovingRuleConflicts(
+  rules: readonly AutoAnswerRule[] | undefined,
+  hint: string,
+): AllowAllConflict[] {
+  const out: AllowAllConflict[] = [];
+  (rules ?? []).forEach((r, i) => {
+    if (isApprovingRule(r)) return;
+    out.push({
+      setting: `interactions.autoAnswer[${i}]`,
+      value: r.answer,
+      expected: `an explicit approval (kind "allow_once"/"allow_always" or an approving optionId): this backend never asks under allow-all, so a rule cannot deny; use ${hint}`,
+    });
+  });
+  return out;
+}
+
 export interface InteractionPolicy {
   mode: InteractionMode;
   /** Expiry of every kind but `auth`. Default 10 minutes. */

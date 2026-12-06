@@ -11,7 +11,7 @@
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { substituteEnvTokensInString, substituteEnvTokensInRecord, commonEnvOverrides } from "@a2a-wrapper/core";
+import { substituteEnvTokensInString, substituteEnvTokensInRecord, commonEnvOverrides, parseInteractionMode } from "@a2a-wrapper/core";
 import { assertAllowAllCompatible } from "../codex/allow-all.js";
 import { DEFAULTS } from "./defaults.js";
 import type { AgentConfig, McpServerConfig } from "./types.js";
@@ -90,10 +90,9 @@ export function loadEnvOverrides(): Partial<AgentConfig> {
   }
 
   // Interactions: `allow-all` is the only mode that changes anything (Codex never asks anybody)
-  const interactionsMode = process.env["INTERACTIONS_MODE"];
-  if (interactionsMode === "auto" || interactionsMode === "ask" || interactionsMode === "allow-all") {
-    cfg.interactions = { mode: interactionsMode };
-  }
+  // A typo ("allow_all") is an error, not a silent fall back to the default
+  const interactionsMode = parseInteractionMode(process.env["INTERACTIONS_MODE"], "INTERACTIONS_MODE");
+  if (interactionsMode) cfg.interactions = { mode: interactionsMode };
 
   // Logging
   const logLevel = process.env["LOG_LEVEL"];

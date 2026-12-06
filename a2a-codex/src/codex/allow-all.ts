@@ -5,17 +5,17 @@
  * (`defaultToolsApprovalMode: "approve"` where unset; under `never` Codex cannot prompt, so an unapproved MCP tool call would fail).
  * It is what the Docker image config sets by hand.
  *
- * A decline rule is refused (nothing could honour it). `interactions.mode: "ask"` has nothing to ask through: it runs as `auto`
+ * An `autoAnswer` rule that is not an explicit approval (a decline, a reject) is refused: nothing could honour it. `interactions.mode: "ask"` has nothing to ask through: it runs as `auto`
  * and the provider says so at start-up (not refused: a shared INTERACTIONS_MODE for several wrappers must not stop this one).
  */
 
-import { assertNoAllowAllConflict, type AllowAllConflict } from "@a2a-wrapper/core";
+import { assertNoAllowAllConflict, isAllowAll, nonApprovingRuleConflicts, type AllowAllConflict } from "@a2a-wrapper/core";
 import type { AgentConfig } from "../config/types.js";
 
 /** What the built-in defaults ship; indistinguishable from "not set" once the layers are merged. */
 const DEFAULT_SANDBOX_MODE = "workspace-write";
 
-export const isAllowAll = (config: Pick<AgentConfig, "interactions">): boolean => config.interactions?.mode === "allow-all";
+export { isAllowAll };
 
 /**
  * What contradicts allow-all in `config`.
@@ -46,13 +46,8 @@ export function allowAllConflicts(config: Pick<AgentConfig, "codex" | "interacti
       if (mode !== "approve") out.push({ setting: `mcp.${name}.toolApprovalModes.${tool}`, value: mode, expected: '"approve"' });
     }
   }
-  if ((config.interactions?.autoAnswer ?? []).some((r) => (r.answer as { decline?: boolean }).decline === true)) {
-    out.push({
-      setting: "interactions.autoAnswer (a decline rule)",
-      value: "decline",
-      expected: "no decline rule: Codex never asks, so a rule cannot deny; use codex.sandboxMode",
-    });
-  }
+  // Codex never asks, so a rule can only approve; anything else could not be honoured and is refused, not ignored.
+  out.push(...nonApprovingRuleConflicts(config.interactions?.autoAnswer, "codex.sandboxMode"));
   return out;
 }
 

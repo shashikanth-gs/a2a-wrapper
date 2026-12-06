@@ -611,9 +611,11 @@ OpenCode's `question` tool through the A2A client instead:
 |---|---|
 | `features.autoApprovePermissions` | Effectively `true` |
 | `features.autoAnswerQuestions` | Effectively `true` (the first option of every question) |
-| New sessions | Created with the allow-all ruleset (`read`, `edit`, `bash`, `glob`, `grep`, `list`, `task`, `mcp`, `fetch`: OpenCode raises nothing) |
+| New sessions | Created with the allow-all ruleset: `allow` for `read`, `edit`, `bash`, `glob`, `grep`, `list` and `task`. MCP tools (named `<server>_<tool>`), web fetches (`webfetch`), `external_directory` and `doom_loop` are not in it and fall to OpenCode's own defaults; whatever OpenCode raises for them is answered `allow_once` by core (nobody is asked) |
 
 Refused at start-up: an explicit `autoApprovePermissions: false` or `autoAnswerQuestions: false`. With `interactions.autoAnswer` rules, new sessions get the ask ruleset instead (reads stay allowed, everything with a side effect is raised) and core answers each request: a matching `decline` rule denies, anything else is accepted. A rule on a read-only tool never fires.
+
+**Server-side deny rules.** In that rules mode the ask ruleset's `*: ask` rule takes precedence over a `deny` in the OpenCode server's own `opencode.json` (the wrapper cannot read that file), and core accepts whatever no `autoAnswer` rule declines. A denial configured only on the server therefore stops applying: state every denial as an `autoAnswer` decline rule (the wrapper logs a warning at start-up).
 
 ## Usage and cost
 

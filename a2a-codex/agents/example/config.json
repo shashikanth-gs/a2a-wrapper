@@ -34,9 +34,7 @@
   "codex": {
     "workingDirectory": "${WORKSPACE_DIR}",
     "model": "${CODEX_MODEL}",
-    "sandboxMode": "workspace-write",
     "approvalPolicy": "never",
-    "networkAccessEnabled": false,
     "webSearchMode": "disabled",
     "skipGitRepoCheck": false,
     "additionalDirectories": [],

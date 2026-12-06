@@ -11,14 +11,16 @@ describe("interactions config", () => {
     expect(loadEnvOverrides().interactions).toBeUndefined();
   });
 
-  it("INTERACTIONS_MODE=ask turns asking on; auto is accepted; anything else is ignored", () => {
+  it("INTERACTIONS_MODE=ask turns asking on; auto is accepted; anything else is refused", () => {
     process.env["INTERACTIONS_MODE"] = "ask";
     expect(resolveConfig().interactions).toEqual({ mode: "ask" });
     process.env["INTERACTIONS_MODE"] = "auto";
     expect(resolveConfig().interactions).toEqual({ mode: "auto" });
     process.env["INTERACTIONS_MODE"] = "allow-all";
     expect(resolveConfig().interactions).toEqual({ mode: "allow-all" });
-    process.env["INTERACTIONS_MODE"] = "maybe";
+    process.env["INTERACTIONS_MODE"] = "allow_all";
+    expect(() => resolveConfig()).toThrow(/INTERACTIONS_MODE must be one of "auto", "ask", "allow-all", got "allow_all"/);
+    process.env["INTERACTIONS_MODE"] = "";
     expect(resolveConfig().interactions).toBeUndefined();
   });
 

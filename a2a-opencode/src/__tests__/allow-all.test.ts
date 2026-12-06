@@ -4,9 +4,9 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { stateName, summarizeEvent } from "@a2a-wrapper/core";
-import { FakeBackend, assistant, idle, text, type Script } from "./helpers/fake-backend.js";
-import { serve, useConfig } from "./helpers/harness.js";
+import { InMemoryRunStore, stateName, summarizeEvent } from "@a2a-wrapper/core";
+import { FakeBackend, assistant, idle, reply, text, type Script } from "./helpers/fake-backend.js";
+import { serve, streamText, useConfig } from "./helpers/harness.js";
 import { OpenCodeProvider } from "../opencode/provider.js";
 import { ASK_PERMISSIONS, AUTO_ALLOW_PERMISSIONS } from "../opencode/sessions.js";
 import { nobodyWasAsked } from "../opencode/interactions.js";
@@ -51,6 +51,48 @@ describe("allow-all", () => {
     expect(h.backend.sessions.get("ses_1")?.opts?.permission).toEqual(ASK_PERMISSIONS);
     const by = Object.fromEntries(h.backend.replies.map((r: any) => [r.id, r.reply]));
     expect(by).toEqual({ p1: "once", p2: "reject" });
+  });
+
+  it("allow-all with rules does not resume a session bound under auto (its ruleset allows what a rule must see): a fresh one, stamped", async () => {
+    const store = new InMemoryRunStore();
+    const first = serve(ctx.config, { scripts: [reply("one")] }, { runStore: store }); // auto: the allow-all ruleset
+    await streamText(first.server, "hi", "ctx-aa");
+    await first.server.registry.drain();
+    expect((await store.getBinding("ctx-aa"))?.session.meta).not.toHaveProperty("permissions");
+
+    ctx.config.interactions = { mode: "allow-all", autoAnswer: [{ match: { tool: "bash" }, answer: { decline: true } }] };
+    const second = serve(ctx.config, { scripts: [reply("two"), reply("three")], existingSessions: ["ses_1"] }, { runStore: store });
+    await streamText(second.server, "again", "ctx-aa");
+    await second.server.registry.drain();
+    expect(second.backend.calls.filter((c) => c === "sessionCreate")).toHaveLength(1);
+    expect(second.backend.calls).not.toContain("sessionGet:ses_1");
+    expect((await store.getBinding("ctx-aa"))?.session.meta).toMatchObject({ permissions: "2" });
+
+    await streamText(second.server, "and again", "ctx-aa");
+    expect(second.backend.calls.filter((c) => c === "sessionCreate")).toHaveLength(1); // now resumed
+  });
+
+  it("allow-all without rules resumes a session bound under auto (nothing to see)", async () => {
+    const store = new InMemoryRunStore();
+    const first = serve(ctx.config, { scripts: [reply("one")] }, { runStore: store });
+    await streamText(first.server, "hi", "ctx-bb");
+    await first.server.registry.drain();
+    ctx.config.interactions = { mode: "allow-all" };
+    const second = serve(ctx.config, { scripts: [reply("two")], existingSessions: ["ses_1"] }, { runStore: store });
+    await streamText(second.server, "again", "ctx-bb");
+    expect(second.backend.calls.filter((c) => c === "sessionCreate")).toHaveLength(0);
+  });
+
+  it("an MCP decline rule matches under allow-all (the MCP servers are known to the turn) and the server list is refreshed", async () => {
+    ctx.config.interactions = { mode: "allow-all", autoAnswer: [{ match: { action: "mcp" }, answer: { decline: true } }] };
+    ctx.config.mcp = { vault: { type: "local", command: ["node", "vault.js"] } } as never;
+    const h = boot(asking([perm("m1", { permission: "vault_vault_code", patterns: ["*"], always: ["*"] }), perm("p1")], 2));
+    let listed = 0;
+    h.backend.mcpStatus = async () => { listed++; return { vault: { status: "connected" } }; };
+    await h.server.stream({ text: "x", contextId: "ctx" });
+    expect(listed).toBeGreaterThan(0);
+    const by = Object.fromEntries(h.backend.replies.map((r: any) => [r.id, r.reply]));
+    expect(by).toEqual({ m1: "reject", p1: "once" });
   });
 
   it("policy-allow-all counts as nobody asked", () => {

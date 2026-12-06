@@ -30,9 +30,7 @@
   },
   "codex": {
     "workingDirectory": "${WORKSPACE_DIR}",
-    "sandboxMode": "workspace-write",
     "approvalPolicy": "never",
-    "networkAccessEnabled": false,
     "webSearchMode": "disabled",
     "skipGitRepoCheck": false
   },

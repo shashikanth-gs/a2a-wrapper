@@ -36,7 +36,6 @@
     "workingDirectory": "${WORKSPACE_DIR}",
     "model": "${CLAUDE_MODEL}",
     "thinking": { "type": "adaptive" },
-    "permissionMode": "acceptEdits",
     "settingSources": [],
     "additionalDirectories": [],
     "systemPromptAppend": "Operate only within the configured workspace. Make the smallest safe change. Run relevant tests after edits. Never reveal credentials, environment variables, or internal tool configuration."

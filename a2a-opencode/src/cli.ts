@@ -19,7 +19,7 @@ import { parseArgs } from "node:util";
 import { dirname, resolve } from "node:path";
 import { resolveConfig } from "./config/loader.js";
 import type { AgentConfig } from "./config/types.js";
-import { bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride } from "@a2a-wrapper/core";
+import { bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride, parseInteractionMode } from "@a2a-wrapper/core";
 import { createA2AServer } from "./server/index.js";
 import { logger, LogLevel } from "./utils/logger.js";
 
@@ -144,11 +144,14 @@ function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig> 
   }
 
   // Interactions
-  if (values.interactions === "auto" || values.interactions === "ask" || values.interactions === "allow-all") {
-    overrides.interactions = { mode: values.interactions };
-  } else if (values.interactions !== undefined) {
-    console.error(`--interactions must be "auto", "ask" or "allow-all", got "${String(values.interactions)}"`);
-    process.exit(2);
+  if (values.interactions !== undefined) {
+    try {
+      const mode = parseInteractionMode(values.interactions as string, "--interactions");
+      if (mode) overrides.interactions = { mode };
+    } catch (e) {
+      console.error((e as Error).message);
+      process.exit(2);
+    }
   }
 
   // Agent card name/description

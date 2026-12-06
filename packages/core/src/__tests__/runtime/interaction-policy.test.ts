@@ -3,6 +3,9 @@ import {
   ALLOW_ALL_WARNING,
   allowAllAnswer,
   assertNoAllowAllConflict,
+  isAllowAll,
+  isApprovingRule,
+  nonApprovingRuleConflicts,
   logAllowAll,
   parseInteractionMode,
   resolveInteractionPolicy,
@@ -49,5 +52,37 @@ describe("interactions.mode allow-all (policy)", () => {
     expect(log.warn).toHaveBeenCalledWith(ALLOW_ALL_WARNING);
     expect(ALLOW_ALL_WARNING).toMatch(/container or VM/);
     expect(log.info).toHaveBeenCalledWith(expect.stringContaining("x=y"));
+  });
+});
+
+describe("allow-all helpers", () => {
+  it("isAllowAll reads interactions.mode", () => {
+    expect(isAllowAll({ interactions: { mode: "allow-all" } })).toBe(true);
+    expect(isAllowAll({ interactions: { mode: "ask" } })).toBe(false);
+    expect(isAllowAll({})).toBe(false);
+  });
+
+  it("isApprovingRule: only an explicit approval counts", () => {
+    const rule = (answer: any) => ({ match: {}, answer });
+    expect(isApprovingRule(rule({ kind: "allow_once" }))).toBe(true);
+    expect(isApprovingRule(rule({ kind: "allow_always" }))).toBe(true);
+    expect(isApprovingRule(rule({ optionId: "approved" }))).toBe(true);
+    expect(isApprovingRule(rule({ decline: true }))).toBe(false);
+    expect(isApprovingRule(rule({ kind: "reject_once" }))).toBe(false);
+    expect(isApprovingRule(rule({ kind: "reject_always" }))).toBe(false);
+    expect(isApprovingRule(rule({ kind: "whatever" }))).toBe(false);
+    expect(isApprovingRule(rule({ optionId: "deny" }))).toBe(false);
+    expect(isApprovingRule(rule({ optionId: "denied-allow" }))).toBe(false);
+    expect(isApprovingRule(rule({ optionId: "o1" }))).toBe(false);
+  });
+
+  it("nonApprovingRuleConflicts names each refused rule and the alternative", () => {
+    const c = nonApprovingRuleConflicts(
+      [{ match: {}, answer: { kind: "allow_once" } }, { match: {}, answer: { kind: "reject_once" } }, { match: {}, answer: { decline: true } }],
+      "x.disallowedTools",
+    );
+    expect(c.map((x) => x.setting)).toEqual(["interactions.autoAnswer[1]", "interactions.autoAnswer[2]"]);
+    expect(c[0]!.expected).toMatch(/x\.disallowedTools/);
+    expect(nonApprovingRuleConflicts(undefined, "x")).toEqual([]);
   });
 });

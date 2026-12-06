@@ -121,7 +121,7 @@ Remember that the endpoint has no authentication: anyone who can reach the port 
 { "interactions": { "mode": "allow-all" } }
 ```
 
-Also `--interactions allow-all` or `INTERACTIONS_MODE=allow-all`. The default stays `auto`.
+Also `--interactions allow-all` or `INTERACTIONS_MODE=allow-all`. The default stays `auto`. An unknown value (for example `allow_all`) is refused with a clear error, never ignored.
 
 | Wrapper | What `allow-all` sets |
 |---|---|
@@ -134,7 +134,7 @@ Also `--interactions allow-all` or `INTERACTIONS_MODE=allow-all`. The default st
 Rules on top of allow-all:
 
 - **Explicit settings that contradict it are refused at start-up**, with a message naming both settings. Nothing is silently overridden. For example `claude.permissionMode: "plan"`, `codex.sandboxMode: "read-only"`, `features.autoApprovePermissions: false` (OpenCode) or `antigravity.policies.mode: "denyAll"`.
-- **Fine-grained denial stays possible.** `autoAnswer` rules are evaluated first, so a `decline` rule still denies in a2a-copilot, a2a-opencode and a2a-antigravity (with a2a-antigravity also `policies.mode: "custom"` with only `deny` rules). a2a-claude (`bypassPermissions` never asks) and a2a-codex (never asks) cannot honour a decline rule and refuse one at start-up: use `claude.disallowedTools` or the Codex sandbox instead.
+- **Fine-grained denial stays possible.** `autoAnswer` rules are evaluated first, so a `decline` rule still denies in a2a-copilot, a2a-opencode and a2a-antigravity (with a2a-antigravity also `policies.mode: "custom"` with only `deny` rules). a2a-claude (`bypassPermissions` never asks) and a2a-codex (never asks) cannot honour a rule that is not an explicit approval (a decline, a `reject_*`) and refuse it at start-up: use `claude.disallowedTools` or the Codex sandbox instead.
 - If a backend still raises a permission, core answers `allow_once` itself. A question, a form or a sign-in cannot be accepted by anybody: the provider gets `unavailable` with the code `policy-allow-all`.
 
 ## How this page was checked

@@ -485,6 +485,8 @@ before you approve. The endpoint has no authentication: anyone who can reach the
 | `policies.mode: "custom"` with only `deny` rules | Kept: those tools stay denied, everything else is allowed (the bridge holds each call that could act and core accepts it; nothing is presented) |
 | `interactions.autoAnswer` rules | Evaluated first: a `decline` rule denies |
 
+**What a rule cannot reach.** When deny rules or `autoAnswer` rules exist, the bridge holds the tool calls that could act so core can decline them, but it never holds `finish` and `ask_question`, nor a read-only tool whose paths are certainly inside a configured workspace (the same set the `ask` gate skips). A decline rule or a `deny` entry for one of those never fires; deny them with the SDK tool lists instead (`antigravity.disabledTools` / `enabledTools`) if they must not run.
+
 Refused at start-up: `policies.mode: "denyAll"`, and a `custom` list with any `allow` rule (an allow list narrows access to the listed tools; allow-all means all of them). `sdkDefault` and `allowAll` are not contradictions.
 
 ## Breaking changes and migration

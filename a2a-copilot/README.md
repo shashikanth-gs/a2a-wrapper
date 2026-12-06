@@ -560,7 +560,7 @@ always done). Set `interactions.mode` to `ask` to route them through the A2A cli
 | Context build (`POST /context/build`) | Keeps working: it approves its own MCP requests |
 | `autoAnswer` decline rules | Still honoured (see below) |
 
-In `auto` mode the pre-tool hook answers `allow` for every tool call, so a call never reaches the permission handler and **`autoAnswer` rules are not consulted for it** (they only apply to requests that do reach the handler). In `allow-all` with `autoAnswer` rules the hook leaves the decision to the handler, so a `decline` rule really denies the matching tool; without rules the hook approves directly. Nothing in Copilot contradicts `allow-all`, so it never refuses a configuration.
+In `auto` mode the pre-tool hook answers `allow` for every tool call, so a call never reaches the permission handler and **`autoAnswer` rules are not consulted for it** (they only apply to requests that do reach the handler). In `allow-all` with `autoAnswer` rules the hook leaves the decision to the handler, so a `decline` rule really denies the matching tool; without rules the hook approves directly. Whether rules exist is read from the policy core reports for the turn (`CoreRequest.autoAnswerRules`), like the mode; a permission request that arrives while no turn is running is still checked against the rules in the provider's own configuration. Nothing in Copilot contradicts `allow-all`, so it never refuses a configuration.
 
 ## Bring Your Own Model (BYOK)
 

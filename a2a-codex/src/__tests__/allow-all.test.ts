@@ -64,6 +64,21 @@ describe("allow-all contradictions are refused at start-up", () => {
     expect(() => applyAllowAll(ctx.config)).toThrow(/interactions\.autoAnswer/);
   });
 
+  it.each([
+    [{ kind: "reject_once" }],
+    [{ kind: "reject_always" }],
+    [{ optionId: "deny" }],
+    [{ optionId: "o1" }],
+  ])("an autoAnswer rule that is not an explicit approval (%j) is refused", (answer) => {
+    ctx.config.interactions = { mode: "allow-all", autoAnswer: [{ match: { tool: "Bash" }, answer: answer as never }] };
+    expect(() => new CodexProvider(ctx.config)).toThrow(/interactions\.autoAnswer\[0\].*codex\.sandboxMode/s);
+  });
+
+  it("an explicit approval rule is accepted", () => {
+    ctx.config.interactions = { mode: "allow-all", autoAnswer: [{ match: {}, answer: { kind: "allow_once" } }] };
+    expect(() => new CodexProvider(ctx.config)).not.toThrow();
+  });
+
   it("the loader sees what was written: workspace-write and networkAccessEnabled:false are explicit there", () => {
     const f = join(ctx.ws, "c.json");
     writeFileSync(f, JSON.stringify({ interactions: { mode: "allow-all" }, codex: { sandboxMode: "workspace-write", networkAccessEnabled: false } }));

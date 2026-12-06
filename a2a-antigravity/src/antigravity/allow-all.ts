@@ -12,10 +12,10 @@
  *   rule is: an allow list narrows access to the listed tools, allow-all means all of them. Those are refused.
  */
 
-import { assertNoAllowAllConflict, type AllowAllConflict } from "@a2a-wrapper/core";
+import { assertNoAllowAllConflict, isAllowAll, type AllowAllConflict } from "@a2a-wrapper/core";
 import type { AgentConfig } from "../config/types.js";
 
-export const isAllowAll = (config: Pick<AgentConfig, "interactions">): boolean => config.interactions?.mode === "allow-all";
+export { isAllowAll };
 
 /** The deny rules an allow-all session keeps (`policies.mode: "custom"` with deny rules only). */
 export function denyRulesOf(config: Pick<AgentConfig, "antigravity">): string[] {

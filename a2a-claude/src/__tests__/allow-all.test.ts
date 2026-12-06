@@ -55,6 +55,21 @@ describe("allow-all contradictions are refused at start-up", () => {
     expect(() => new ClaudeProvider(ctx.config)).toThrow(/interactions\.autoAnswer.*claude\.disallowedTools/s);
   });
 
+  it.each([
+    [{ kind: "reject_once" }],
+    [{ kind: "reject_always" }],
+    [{ optionId: "deny" }],
+    [{ optionId: "o1" }],
+  ])("an autoAnswer rule that is not an explicit approval (%j) is refused", (answer) => {
+    ctx.config.interactions = { mode: "allow-all", autoAnswer: [{ match: { tool: "Bash" }, answer: answer as never }] };
+    expect(() => new ClaudeProvider(ctx.config)).toThrow(/interactions\.autoAnswer\[0\].*claude\.disallowedTools/s);
+  });
+
+  it("an explicit approval rule is accepted", () => {
+    ctx.config.interactions = { mode: "allow-all", autoAnswer: [{ match: {}, answer: { kind: "allow_once" } }] };
+    expect(() => new ClaudeProvider(ctx.config)).not.toThrow();
+  });
+
   it("the loader sees what was written: acceptEdits and dangerouslyAllowBypassPermissions:false are explicit there", () => {
     const f = join(ctx.ws, "c.json");
     writeFileSync(f, JSON.stringify({ interactions: { mode: "allow-all" }, claude: { permissionMode: "acceptEdits", dangerouslyAllowBypassPermissions: false } }));

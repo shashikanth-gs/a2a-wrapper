@@ -2,17 +2,17 @@
  * `interactions.mode: "allow-all"` for Claude: no permission is asked and everything is accepted. Core says "nobody is ever asked";
  * this file is the Claude translation: `permissionMode: "bypassPermissions"` (with `dangerouslyAllowBypassPermissions` implied),
  * and the `AskUserQuestion` tool removed, so the model never waits for a person. `allowedTools` / `disallowedTools` still apply
- * (`disallowedTools` is how a tool stays denied: `bypassPermissions` never asks, so `autoAnswer` decline rules cannot be honoured
- * and are refused).
+ * (`disallowedTools` is how a tool stays denied: `bypassPermissions` never asks, so an `autoAnswer` rule that is not an explicit
+ * approval cannot be honoured and is refused).
  */
 
-import { assertNoAllowAllConflict, type AllowAllConflict } from "@a2a-wrapper/core";
+import { assertNoAllowAllConflict, isAllowAll, nonApprovingRuleConflicts, type AllowAllConflict } from "@a2a-wrapper/core";
 import type { AgentConfig } from "../config/types.js";
 
 /** The `claude.permissionMode` the built-in defaults ship; indistinguishable from "not set" once the layers are merged. */
 const DEFAULT_PERMISSION_MODE = "acceptEdits";
 
-export const isAllowAll = (config: Pick<AgentConfig, "interactions">): boolean => config.interactions?.mode === "allow-all";
+export { isAllowAll };
 
 /**
  * What contradicts allow-all in `config`.
@@ -30,13 +30,8 @@ export function allowAllConflicts(config: Pick<AgentConfig, "claude" | "interact
   if (explicit && config.claude?.dangerouslyAllowBypassPermissions === false) {
     out.push({ setting: "claude.dangerouslyAllowBypassPermissions", value: false, expected: "true (or unset: allow-all implies it)" });
   }
-  if ((config.interactions?.autoAnswer ?? []).some((r) => (r.answer as { decline?: boolean }).decline === true)) {
-    out.push({
-      setting: "interactions.autoAnswer (a decline rule)",
-      value: "decline",
-      expected: "no decline rule: bypassPermissions never asks, so a rule cannot deny; use claude.disallowedTools",
-    });
-  }
+  // bypassPermissions never asks, so a rule can only approve; anything else could not be honoured and is refused, not ignored.
+  out.push(...nonApprovingRuleConflicts(config.interactions?.autoAnswer, "claude.disallowedTools"));
   return out;
 }
 
