@@ -53,14 +53,14 @@ flowchart LR
 | `options.requireAllAgents` | `true` stops the bridge when any agent's card cannot be fetched at start-up. Default `false`: the bridge serves the agents it reached |
 | `options.cardRefreshMs` | How often the bridge re-reads the cards of the agents it reached, so new or removed skills appear as tools. Default `0`: never |
 
-With this config the model sees tools named `coding__<skillId>` and `research__<skillId>`. The prefix is always the `name` from this config, whatever the agent calls itself in its card. The bridge adds four tools of its own:
+With this config the model sees tools named `coding__<skillId>` and `research__<skillId>`. The prefix is always the `name` from this config, whatever the agent calls itself in its card. An agent whose card lists no skills gets one tool, `<name>__message`, which sends it plain text. The bridge adds four tools of its own:
 
 | Tool | Input | Use |
 |---|---|---|
 | `task_status` | `taskId` | Current state and latest progress of a call that outlived the sync budget |
 | `task_result` | `taskId` | The answer of such a call, or its current state while it runs or waits |
 | `task_cancel` | `taskId` | Ask the sub-agent to cancel the task |
-| `task_reply` | `taskId` and `message`, or `taskId`, `interactionId` and `optionId` | Answer a sub-agent that is waiting for input or approval |
+| `task_reply` | `taskId` plus `message` and/or `data` | Answer a sub-agent that is waiting for input |
 
 ## What happens at start-up
 
@@ -70,13 +70,13 @@ With this config the model sees tools named `coding__<skillId>` and `research__<
 4. The wrapper registers `npx -y a2a-mcp-skillmap@<pinned version>` as a stdio MCP server under the reserved key `a2a-subagents`. You cannot use that key for a server of your own.
 5. The backend launches the bridge, which fetches every agent card itself before it answers. [When a sub-agent is unreachable](#when-a-sub-agent-is-unreachable) describes the outcomes.
 
-The bridge is [`a2a-mcp-skillmap`](https://github.com/shashikanth-gs/a2a-mcp-skillmap), a separate open-source project. Its repository documents response modes, session continuity, the sync budget and approvals in detail. The version is pinned in core, so a new bridge release does not change behaviour until the pin is moved.
+The bridge is [`a2a-mcp-skillmap`](https://github.com/shashikanth-gs/a2a-mcp-skillmap), a separate open-source project. Its repository documents tool results, response modes, session continuity and the sync budget in detail. The version is pinned in core, so a new bridge release does not change behaviour until the pin is moved.
 
 Without a `subAgents` section nothing is started and nothing changes.
 
 ## What a tool call returns
 
-In the default `artifact` mode the sub-agent's answer is in `content`, one MCP block per part: text, image, audio or a link to a file. The bridge adds identifiers in `structuredContent`, and repeats them as one JSON text block at the end of `content` for backends that only pass text to the model:
+Every successful result carries the sub-agent's answer twice, in every response mode: as MCP blocks in `content`, and as plain text in `structuredContent.text`. A backend that hands only `content` to its model and one that reads only `structuredContent` get the same answer.
 
 ```json
 {
@@ -84,75 +84,46 @@ In the default `artifact` mode the sub-agent's answer is in `content`, one MCP b
     { "type": "text", "text": "The function has an off-by-one error in the loop bound." },
     { "type": "text", "text": "{\"sessionId\":\"3f6c…\"}" }
   ],
-  "structuredContent": { "sessionId": "3f6c…" }
+  "structuredContent": {
+    "status": "success",
+    "text": "The function has an off-by-one error in the loop bound.",
+    "sessionId": "3f6c…",
+    "artifacts": [{ "type": "application/json", "parts": [{ "kind": "text" }] }]
+  }
 }
 ```
 
 | Field in `structuredContent` | Meaning |
 |---|---|
+| `status` | `"success"` |
+| `text` | The answer as text. For a task that has not finished, one line that names the task and the tool to call next |
 | `sessionId` | The conversation with that sub-agent. Pass it back as the `sessionId` argument of the next call to a skill of the same agent to continue the conversation. Leave it out to start a new one |
 | `taskId` | Present when the call became a task: it outlived `syncBudgetMs`, or the sub-agent paused. Use it with the four `task_*` tools |
 | `taskState` | `running`, `input-required`, `auth-required`, `completed`, `failed` or `cancelled` |
 | `a2aTaskId` | The task's id at the sub-agent, for matching its logs |
-| `waiting` | What the sub-agent asks for, when `taskState` is `input-required` or `auth-required` |
+| `waiting` | The sub-agent's request, when `taskState` is `input-required` or `auth-required` |
+| `artifacts` | In `artifact` mode a summary of what the answer holds; in `structured` and `raw` mode the full artifacts |
 
-Read these fields by name. The number of text blocks in `content` depends on the answer.
+The last text block of `content` repeats `sessionId`, `taskId`, `taskState`, `a2aTaskId` and `waiting` as one JSON object. Read fields by name: the number of blocks in `content` depends on the answer.
 
-A failed call has `isError: true`, a text block with the message, and `structuredContent.error` with `code`, `message` and `correlationId`. While a task is running or waiting on a conversation, another skill call with the same `sessionId` fails with `SESSION_TASK_RUNNING` and names the `taskId` to check, answer or cancel first.
+`options.responseMode` changes the detail around the answer, not these fields. `artifact` (default) maps each part of the answer to its own MCP block: text, image, audio or a link to a file. `compact` returns the answer as one text block and nothing more than the fields above. `structured` adds the full artifacts and `metadata`, and `raw` also the A2A payload as the sub-agent sent it.
 
-The other response modes change how the answer is shaped, not these fields: `structured` and `raw` put the full result envelope into `structuredContent` next to them, and `compact` reduces `content` to a one-line summary.
+A failed call has `isError: true`, a text block with the message, and `structuredContent.error` with `code`, `message` and `correlationId`. While a task is running or waiting on a conversation, another skill call with the same `sessionId` fails with `SESSION_TASK_RUNNING` and names the task to wait for or cancel first.
 
-## When a sub-agent asks for input or approval
+<!-- approvals:begin (pending final design) -->
 
-A sub-agent can pause to ask a question or to have an action approved, for example a wrapper whose backend wants permission to run a command. The tool call then returns with `taskState: "input-required"` and a `waiting` object:
+## When a sub-agent asks for input
 
-```json
-{
-  "taskId": "b7d1…",
-  "taskState": "input-required",
-  "sessionId": "3f6c…",
-  "waiting": {
-    "interactionId": "perm-42",
-    "kind": "permission",
-    "title": "Run `npm test`?",
-    "risk": "medium",
-    "expiresAt": "2026-01-01T12:05:00.000Z",
-    "options": [
-      { "id": "allow", "label": "Yes", "kind": "allow_once" },
-      { "id": "reject", "label": "No", "kind": "reject_once" }
-    ]
-  }
-}
-```
+A sub-agent can pause its task in the A2A state `input-required` or `auth-required`. The tool result then has `taskState` set to that state and `waiting = { message, parts, messageId }`: the sub-agent's own A2A status message, passed through unchanged.
 
-| Field in `waiting` | Meaning |
-|---|---|
-| `interactionId` | Identifies this request. Send it back with the chosen option |
-| `kind` | What is asked, for example a permission or a question |
-| `title` | The request in one line |
-| `options[]` | The possible answers: `id` to send back, `label` to show, and `kind`, which tells an approving option from a refusing one (a wrapper from this repository sends `allow_once`, `allow_always`, `reject_once` or `reject_always`) |
-| `risk` | The sub-agent's own rating of the action |
-| `expiresAt` | When the sub-agent stops waiting |
+- **Reply.** `task_reply` with `taskId` plus `message` and/or `data` sends an ordinary A2A message on the same task: `message` as a text part, `data` (a JSON object) as a data part.
+- **Elicitation.** When the backend's MCP client supports elicitation over stdio, the bridge shows it the sub-agent's question in a form with one free-text field and sends the answer as the reply.
+- **The bridge never answers on its own.** A declined, cancelled or empty form leaves the task waiting.
+- **`auth-required` is completed with the sub-agent itself.** `task_reply` on it fails with `TASK_AUTH_REQUIRED`.
 
-The sub-agent decides which of these fields it sends. The parent answers with `task_reply`:
+When the sub-agent is a wrapper from this repository, its question text lists numbered options and says how to reply: with an option number or label, and for approving options with the code shown in the text. The wrapper also attaches the structured interaction as a data part, which appears unchanged under `waiting.parts`.
 
-```json
-{ "taskId": "b7d1…", "interactionId": "perm-42", "optionId": "allow" }
-```
-
-or, for a question without options:
-
-```json
-{ "taskId": "b7d1…", "message": "Use the staging database." }
-```
-
-The reply continues the same task and returns its next result: the answer, a task that is still running, or the next request.
-
-**The bridge never answers on its own.** A request stays open until `task_reply` or `task_cancel` is called or the sub-agent's deadline passes. The parent's model sees the request as an ordinary tool result and decides, so say in the parent's `systemPrompt` what it may approve and what it must refuse or pass to its caller.
-
-**A person can be asked directly.** When the backend's MCP client supports form elicitation over stdio, the bridge shows it the request with its title, risk and options. The person's choice is sent to the sub-agent and the tool call returns what came next. If the form is dismissed or times out, the tool call returns the `input-required` result as above and the request is still open.
-
-**`auth-required` is completed outside the bridge.** The sub-agent wants its caller to sign in, and the bridge has no way to do that: `task_reply` fails with `TASK_AUTH_REQUIRED`. Complete the sign-in with the sub-agent itself. Credentials the bridge should send on every request belong in `agents[].auth`.
+<!-- approvals:end -->
 
 ## When a sub-agent is unreachable
 

@@ -204,12 +204,15 @@ Each agent is a plain Node.js HTTP server with three endpoints:
 | `/health` | GET | Health check — used by the startup probe |
 | `/a2a/jsonrpc` | POST | A2A JSON-RPC — handles `message/send` calls from the bridge |
 
-The agent cards declare `application/json` among their `defaultInputModes`. For
-such an agent the bridge sends each tool call as a data part,
+A2A does not define how a caller names the skill it wants. The
+`{ skillId, args }` data part is `a2a-mcp-skillmap`'s own input convention for
+skills with a non-text input mode; it is not part of A2A. The stub cards
+declare `application/json` among their `defaultInputModes`, so the bridge sends
+each tool call as
 `{ "kind": "data", "data": { "skillId": "review", "args": { "message": "..." } } }`,
-and the agents pick the skill from `skillId`. An agent that declares only text
-input receives the `message` argument as a plain text part instead, as any
-other A2A caller would send it.
+and the stubs pick the skill from `skillId`. An agent that declares only text
+input receives the `message` argument as a plain text part, as any other A2A
+caller would send it, and is free to route by that text instead.
 
 The responses are deterministic stubs (no LLM). In a real deployment you'd
 replace the `handleSkill()` function with an actual LLM call.
@@ -268,7 +271,7 @@ After bootstrap, the parent's LLM runtime sees these tools:
 | `task_status` | bridge | Poll the state of a long-running task |
 | `task_result` | bridge | Retrieve the result of a completed task |
 | `task_cancel` | bridge | Cancel a running or waiting task |
-| `task_reply` | bridge | Answer a sub-agent that is waiting for input or approval |
+| `task_reply` | bridge | Answer a sub-agent that is waiting for input (`taskId` plus `message` and/or `data`) |
 
 The `task_*` tools are provided by `a2a-mcp-skillmap` automatically. They
 handle the async case: if an A2A agent takes longer than `syncBudgetMs` to
@@ -283,45 +286,51 @@ Calling `coding__review` in this scenario returns:
 {
   "content": [
     { "type": "text", "text": "[coding-agent / review] Reviewed: …" },
-    { "type": "text", "text": "{\"sessionId\":\"ctx-coding-task-1796593987437\"}" }
+    { "type": "text", "text": "{\"sessionId\":\"ctx-coding-task-1796611116996\"}" }
   ],
-  "structuredContent": { "sessionId": "ctx-coding-task-1796593987437" }
+  "structuredContent": {
+    "status": "success",
+    "text": "[coding-agent / review] Reviewed: …",
+    "sessionId": "ctx-coding-task-1796611116996",
+    "artifacts": [{ "type": "application/json", "name": "response", "parts": [{ "kind": "text" }] }]
+  }
 }
 ```
 
-The answer is in `content`. `structuredContent` carries the identifiers, and
-the last text block repeats them as JSON for runtimes that only hand text to
-the model:
+The answer is there twice, in every response mode: as blocks in `content` and
+as plain text in `structuredContent.text`. The last text block of `content`
+repeats the session and task fields as JSON.
 
-| Field | Meaning |
+| Field in `structuredContent` | Meaning |
 |---|---|
+| `status` | `"success"` |
+| `text` | The answer as text. For an unfinished task, one line naming the task and the tool to call next |
 | `sessionId` | The conversation with that sub-agent. Pass it as the `sessionId` argument of the next call to the same agent to continue it |
 | `taskId`, `taskState` | Present when the call became a task: it outlived `syncBudgetMs`, or the sub-agent paused |
 | `a2aTaskId` | The task's id at the sub-agent |
-| `waiting` | What the sub-agent asks for when `taskState` is `input-required` or `auth-required` |
+| `waiting` | The sub-agent's request when `taskState` is `input-required` or `auth-required` |
+| `artifacts` | In `artifact` mode a summary of what the answer holds |
 
-### When a sub-agent needs input or approval
+<!-- approvals:begin (pending final design) -->
 
-The stub agents here always answer at once. A real sub-agent can pause, for
-example to have a shell command approved. The tool result then has
-`taskState: "input-required"` and a `waiting` object with `interactionId`,
-`kind`, `title`, `options` (each with `id`, `label` and `kind`), `risk` and
-`expiresAt`. The parent answers with `task_reply`:
+### When a sub-agent asks for input
 
-```json
-{ "taskId": "<taskId>", "interactionId": "<waiting.interactionId>", "optionId": "<one of waiting.options[].id>" }
-```
+The stub agents here always answer at once. A real sub-agent can pause its
+task in the A2A state `input-required` or `auth-required`. The tool result
+then has `taskState` set to that state and `waiting = { message, parts, messageId }`:
+the sub-agent's own A2A status message, passed through unchanged.
 
-or, for a question without options, `{ "taskId": "<taskId>", "message": "<answer>" }`.
+- `task_reply` with `taskId` plus `message` and/or `data` sends an ordinary
+  A2A message on the same task: a text part, a data part, or both.
+- When the parent's MCP client supports elicitation over stdio, the bridge
+  shows it the question in a form with one free-text field and sends the
+  answer as the reply.
+- The bridge never answers on its own. A declined, cancelled or empty form
+  leaves the task waiting.
+- `auth-required` is completed with the sub-agent itself; `task_reply` on it
+  fails with `TASK_AUTH_REQUIRED`.
 
-The bridge never answers an approval on its own. When the parent's MCP client
-supports form elicitation over stdio, the bridge asks the person at that
-client directly; otherwise the parent's model decides and calls `task_reply`.
-A task in `auth-required` is completed by signing in with the sub-agent
-itself, outside the bridge.
-
-[Sub-agents: let one agent call others](../../docs/guides/sub-agents.md#when-a-sub-agent-asks-for-input-or-approval)
-has the full description.
+<!-- approvals:end -->
 
 ### When the sub-agents are not running
 

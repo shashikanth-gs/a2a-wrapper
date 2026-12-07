@@ -40,8 +40,9 @@ const AGENT_CARD = {
   url: `${BASE_URL}/a2a/jsonrpc`,
   preferredTransport: "JSONRPC",
   // A structured input mode makes the bridge send { skillId, args } as a data
-  // part. An agent that only declares text input gets the message as a plain
-  // text part, without the skill id.
+  // part. That data part is a2a-mcp-skillmap's own input convention, not part
+  // of A2A. An agent that only declares text input gets the message as a plain
+  // text part, without the skill id, and can route by the text.
   defaultInputModes: ["application/json", "text/plain"],
   defaultOutputModes: ["text"],
   capabilities: { streaming: false, pushNotifications: false },
