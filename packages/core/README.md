@@ -547,7 +547,7 @@ See the [`a2a-mcp-skillmap` GitHub repo](https://github.com/shashikanth-gs/a2a-m
 |---|---|
 | `bootstrapSubAgents(input)` | Single entry point — runs validate → build → write → probe → synthesize and returns the canonical MCP descriptor. |
 | `validateSubAgents(agents, reservedKeys)` | Fail-fast checks (name shape and uniqueness, URL shape, `allowedHosts` and time-limit values, reserved-key collision) plus env-var substitution on `auth.token`. |
-| `validateSubAgentsOptions(options)` | Fail-fast checks on the options handed to skillmap unchanged (`requireAllAgents`, `cardRefreshMs`); returns the ones that are set. |
+| `validateSubAgentsOptions(options)` | Fail-fast checks on the options handed to skillmap unchanged (`syncBudgetMs`, `requireAllAgents`, `cardRefreshMs`); returns the ones that are set. |
 | `buildBridgeConfig(source)` | Produce the JSON document `a2a-mcp-skillmap` consumes. |
 | `resolveBridgeConfigPath(workspaceDir)` | Compute `<workspace>/.a2a/subagents-bridge.json` (or a tmpdir fallback). |
 | `writeBridgeConfig(config, path)` | Write the bridge config with mode `0600`, creating intermediate directories. |

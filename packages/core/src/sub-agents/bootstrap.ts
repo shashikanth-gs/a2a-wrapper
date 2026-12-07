@@ -136,14 +136,6 @@ const DEFAULT_RESPONSE_MODE: NonNullable<SubAgentsOptions["responseMode"]> =
 const DEFAULT_PROBE_TIMEOUT_MS = 5000;
 
 /**
- * Sentinel value meaning "let skillmap use its own default sync budget".
- * When `subAgents.options.syncBudgetMs` is unset we pass `undefined`
- * to `buildBridgeConfig` so the key is omitted from the bridge config
- * entirely, letting skillmap's own default (30 000 ms) apply.
- */
-const SYNC_BUDGET_UNSET = undefined;
-
-/**
  * Root logger name for sub-agent bootstrap output. A child of
  * `createLogger("subagents")`, which keeps these lines distinct from
  * the rest of the parent's logging hierarchy and makes them easy to
@@ -200,9 +192,11 @@ export async function bootstrapSubAgents(
     logger.warn(warning);
   }
 
-  // Options handed to skillmap unchanged. A value skillmap would reject
-  // stops start-up here, with the option named, instead of leaving the
-  // parent running without its sub-agent tools.
+  // Options handed to skillmap unchanged (syncBudgetMs,
+  // requireAllAgents, cardRefreshMs); an unset one is left out so
+  // skillmap's default applies. A value skillmap would reject stops
+  // start-up here, with the option named, instead of leaving the parent
+  // running without its sub-agent tools.
   const passThroughOptions = validateSubAgentsOptions(input.subAgents.options);
 
   // Resolve effective options once so downstream steps share a single
@@ -218,21 +212,12 @@ export async function bootstrapSubAgents(
       ? optionsIn.probeTimeoutMs
       : DEFAULT_PROBE_TIMEOUT_MS;
 
-  // syncBudgetMs: pass through when explicitly set (including 0 to
-  // disable the budget); omit when unset so skillmap uses its default.
-  const syncBudgetMs =
-    typeof optionsIn.syncBudgetMs === "number" &&
-    Number.isFinite(optionsIn.syncBudgetMs) &&
-    optionsIn.syncBudgetMs >= 0
-      ? optionsIn.syncBudgetMs
-      : SYNC_BUDGET_UNSET;
-
   // 2. Build the bridge config document and the absolute path it will
   //    be written to. The path is computed first so write failures
   //    can be logged with full context.
   const bridgeConfig = buildBridgeConfig({
     agents: validation.agents,
-    options: { responseMode, probeTimeoutMs, syncBudgetMs, ...passThroughOptions },
+    options: { responseMode, probeTimeoutMs, ...passThroughOptions },
     parentLogLevel: input.parentLogLevel,
   });
   const bridgeConfigPath = resolveBridgeConfigPath(input.workspaceDir);

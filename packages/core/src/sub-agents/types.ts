@@ -175,6 +175,8 @@ export interface SubAgentsOptions {
    * - Set to `0` to wait indefinitely (no async fallback).
    * - Defaults to `30000` (30 s) when unset — skillmap's own default.
    *
+   * A whole number of 0 or more. Any other value stops start-up.
+   *
    * @see https://www.npmjs.com/package/a2a-mcp-skillmap
    */
   syncBudgetMs?: number;

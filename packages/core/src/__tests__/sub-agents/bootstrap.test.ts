@@ -279,6 +279,40 @@ describe("bootstrapSubAgents — values passed through to skillmap", () => {
     });
   });
 
+  it("writes a whole-number syncBudgetMs and omits it when unset", async () => {
+    const run = (options?: SubAgentsConfig["options"]) =>
+      bootstrapSubAgents({
+        subAgents: { agents: [{ name: "alpha", agentCardUrl: fixture.url }], options },
+        workspaceDir,
+        parentLogLevel: "info",
+        existingMcpKeys: NO_RESERVED,
+      }).then(async (r) => JSON.parse(await fs.readFile(r.bridgeConfigPath, "utf-8")));
+
+    expect((await run({ syncBudgetMs: 0 })).syncBudgetMs).toBe(0);
+    expect((await run({ syncBudgetMs: 12_000 })).syncBudgetMs).toBe(12_000);
+    expect(Object.keys(await run())).not.toContain("syncBudgetMs");
+  });
+
+  it("throws on a fractional syncBudgetMs without creating the bridge config", async () => {
+    await expect(
+      bootstrapSubAgents({
+        subAgents: {
+          agents: [{ name: "alpha", agentCardUrl: fixture.url }],
+          options: { syncBudgetMs: 1500.5 },
+        },
+        workspaceDir,
+        parentLogLevel: "info",
+        existingMcpKeys: NO_RESERVED,
+      }),
+    ).rejects.toMatchObject({
+      name: "SubAgentValidationError",
+      details: { reason: "invalid_option" },
+    });
+    await expect(fs.access(path.join(workspaceDir, ".a2a"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+  });
+
   it("throws on an invalid cardRefreshMs without creating the bridge config", async () => {
     await expect(
       bootstrapSubAgents({

@@ -331,26 +331,39 @@ export function validateSubAgents(
 
 /**
  * Validate the `subAgents.options` values that are passed through to
- * `a2a-mcp-skillmap` unchanged: `requireAllAgents` and `cardRefreshMs`.
- * Returns only the ones that are set, so the caller can spread the
- * result into the bridge options without introducing `undefined` keys.
+ * `a2a-mcp-skillmap` unchanged: `syncBudgetMs`, `requireAllAgents` and
+ * `cardRefreshMs`. Returns only the ones that are set, so the caller
+ * can spread the result into the bridge options without introducing
+ * `undefined` keys.
  *
- * `responseMode`, `probeTimeoutMs` and `syncBudgetMs` are resolved by
+ * `responseMode` and `probeTimeoutMs` are resolved by
  * {@link bootstrapSubAgents}, which falls back to their defaults.
  *
  * @throws {SubAgentValidationError} With reason `invalid_option` when
+ *   `syncBudgetMs` is not a whole number of 0 or more,
  *   `requireAllAgents` is not a boolean, or `cardRefreshMs` is not a
  *   whole number from 0 to 2147483647.
  */
 export function validateSubAgentsOptions(
   options: SubAgentsOptions | undefined,
-): Pick<SubAgentsOptions, "requireAllAgents" | "cardRefreshMs"> {
-  const out: Pick<SubAgentsOptions, "requireAllAgents" | "cardRefreshMs"> = {};
+): Pick<SubAgentsOptions, "syncBudgetMs" | "requireAllAgents" | "cardRefreshMs"> {
+  const out: Pick<SubAgentsOptions, "syncBudgetMs" | "requireAllAgents" | "cardRefreshMs"> = {};
   if (options === undefined || options === null) {
     return out;
   }
 
-  const { requireAllAgents, cardRefreshMs } = options;
+  const { syncBudgetMs, requireAllAgents, cardRefreshMs } = options;
+
+  if (syncBudgetMs !== undefined && syncBudgetMs !== null) {
+    if (typeof syncBudgetMs !== "number" || !Number.isSafeInteger(syncBudgetMs) || syncBudgetMs < 0) {
+      throw new SubAgentValidationError(
+        `subAgents.options.syncBudgetMs must be a whole number of milliseconds, 0 or more, ` +
+          `where 0 waits without limit (got ${JSON.stringify(syncBudgetMs)}).`,
+        { reason: "invalid_option" },
+      );
+    }
+    out.syncBudgetMs = syncBudgetMs;
+  }
 
   if (requireAllAgents !== undefined && requireAllAgents !== null) {
     if (typeof requireAllAgents !== "boolean") {

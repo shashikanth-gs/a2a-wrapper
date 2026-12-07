@@ -49,7 +49,7 @@ flowchart LR
 | `agents[].requestTimeoutMs` | Time limit for one A2A request to the agent, default 60000 |
 | `options.responseMode` | How the bridge shapes results: `artifact` (default), `structured`, `compact` or `raw` |
 | `options.probeTimeoutMs` | Start-up reachability check per agent, default 5000 |
-| `options.syncBudgetMs` | How long a tool call waits before the bridge hands back a task id instead, default 30000; `0` waits without limit |
+| `options.syncBudgetMs` | How long a tool call waits before the bridge hands back a task id instead, default 30000; `0` waits without limit. A whole number: a fraction or a negative value stops start-up |
 | `options.requireAllAgents` | `true` stops the bridge when any agent's card cannot be fetched at start-up. Default `false`: the bridge serves the agents it reached |
 | `options.cardRefreshMs` | How often the bridge re-reads the cards of the agents it reached, so new or removed skills appear as tools. Default `0`: never |
 

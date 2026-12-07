@@ -543,9 +543,7 @@ describe("validateSubAgents — allowedHosts, cardTimeoutMs, requestTimeoutMs", 
 describe("validateSubAgentsOptions", () => {
   it("returns an empty object when options are absent or carry neither value", () => {
     expect(validateSubAgentsOptions(undefined)).toEqual({});
-    expect(
-      validateSubAgentsOptions({ responseMode: "raw", probeTimeoutMs: 1, syncBudgetMs: 2 }),
-    ).toEqual({});
+    expect(validateSubAgentsOptions({ responseMode: "raw", probeTimeoutMs: 1 })).toEqual({});
   });
 
   it("returns the values that are set, including false and 0", () => {
@@ -560,6 +558,25 @@ describe("validateSubAgentsOptions", () => {
       cardRefreshMs: 60_000,
     });
   });
+
+  it("returns syncBudgetMs when it is a whole number, including 0", () => {
+    expect(validateSubAgentsOptions({ syncBudgetMs: 0 })).toEqual({ syncBudgetMs: 0 });
+    expect(validateSubAgentsOptions({ syncBudgetMs: 30_000 })).toEqual({ syncBudgetMs: 30_000 });
+  });
+
+  // skillmap's schema is z.number().int().min(0): any other value makes
+  // the bridge reject its whole config.
+  it.each([[1.5], [-1], ["30000"], [Number.NaN], [Number.POSITIVE_INFINITY]])(
+    "throws invalid_option when syncBudgetMs is %s",
+    (value) => {
+      const err = expectReason(
+        () => validateSubAgentsOptions({ syncBudgetMs: value } as never),
+        "invalid_option",
+      );
+      expect(err.message).toContain("syncBudgetMs");
+      expect(err.message).toContain("whole number");
+    },
+  );
 
   it.each([["true"], [1], [{}]])(
     "throws invalid_option when requireAllAgents is %j",
