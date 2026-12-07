@@ -40,7 +40,7 @@ flowchart LR
 
 | Field | Meaning |
 |---|---|
-| `agents[].name` | Prefix of the tool names. 1 to 32 letters, digits, hyphens or underscores. Must be unique |
+| `agents[].name` | Prefix of the tool names. Letters, digits, hyphens or underscores, at most 32 characters. Must be unique. A longer name is accepted with a warning, and that agent's tools are then named after its agent card |
 | `agents[].agentCardUrl` | Where the agent card is |
 | `agents[].endpointUrlOverride` | Use this URL instead, for example an internal address |
 | `agents[].auth` | `{ "mode": "none" }` (default), `{ "mode": "bearer", "token" }` or `{ "mode": "api_key", "token", "headerName"? }`. `${VAR}` is substituted in `token` |
@@ -49,11 +49,11 @@ flowchart LR
 | `agents[].requestTimeoutMs` | Time limit for one A2A request to the agent, default 60000 |
 | `options.responseMode` | How the bridge shapes results: `artifact` (default), `structured`, `compact` or `raw` |
 | `options.probeTimeoutMs` | Start-up reachability check per agent, default 5000 |
-| `options.syncBudgetMs` | How long a tool call waits before the bridge hands back a task id instead, default 30000; `0` waits without limit. A whole number: a fraction or a negative value stops start-up |
+| `options.syncBudgetMs` | How long a tool call waits before the bridge hands back a task id instead, default 30000; `0` waits without limit. A whole number up to 2147483647: any other value stops start-up |
 | `options.requireAllAgents` | `true` stops the bridge when any agent's card cannot be fetched at start-up. Default `false`: the bridge serves the agents it reached |
 | `options.cardRefreshMs` | How often the bridge re-reads the cards of the agents it reached, so new or removed skills appear as tools. Default `0`: never |
 
-With this config the model sees tools named `coding__<skillId>` and `research__<skillId>`. The prefix is always the `name` from this config, whatever the agent calls itself in its card. An agent whose card lists no skills gets one tool, `<name>__message`, which sends it plain text. The bridge adds four tools of its own:
+With this config the model sees tools named `coding__<skillId>` and `research__<skillId>`. The prefix is the `name` from this config, whatever the agent calls itself in its card. An agent whose card lists no skills gets one tool, `<name>__message`, which sends it plain text. The bridge adds four tools of its own:
 
 | Tool | Input | Use |
 |---|---|---|
@@ -64,7 +64,7 @@ With this config the model sees tools named `coding__<skillId>` and `research__<
 
 ## What happens at start-up
 
-1. The config is validated. A duplicate name or a malformed URL stops start-up.
+1. The config is validated. A duplicate name, a malformed URL or an out-of-range option stops start-up.
 2. The wrapper writes a bridge config to `<workspace>/.a2a/subagents-bridge.json` (or a temporary directory when there is no workspace).
 3. Each agent is probed. An unreachable agent is a warning, not an error: the parent still starts.
 4. The wrapper registers `npx -y a2a-mcp-skillmap@<pinned version>` as a stdio MCP server under the reserved key `a2a-subagents`. You cannot use that key for a server of your own.
@@ -112,12 +112,12 @@ A failed call has `isError: true`, a text block with the message, and `structure
 
 ## When a sub-agent asks for input or approval
 
-A sub-agent can pause its task in the A2A state `input-required`, for example a wrapper whose backend wants an action approved. The parent's model gets this as an ordinary tool result. Its text names the agent, quotes the agent's message between the markers `<<<REMOTE_AGENT_MESSAGE` and `REMOTE_AGENT_MESSAGE>>>` as untrusted content, and lists the three things the model can do. `structuredContent` adds:
+A sub-agent can pause its task in the A2A state `input-required`, for example a wrapper whose backend wants an action approved. The parent's model gets this as an ordinary tool result. Its text names the agent, quotes the agent's message between the markers `<<<REMOTE_AGENT_MESSAGE` and `REMOTE_AGENT_MESSAGE>>>` as untrusted content, and lists the three things the model can do. The status line of a running task is fenced the same way, and remote text cannot close the fence: the bridge removes the markers from it. `structuredContent` adds:
 
 | Field | Meaning |
 |---|---|
 | `agent` | The sub-agent that asks, by its `name` in this config |
-| `requestId` | The bridge's id for this one question |
+| `requestId` | The bridge's id for this one question. A question is identified by the `messageId` of the sub-agent's status message |
 | `waiting` | The sub-agent's own A2A status message, unchanged: `message`, `parts`, `messageId`, `timestamp` |
 
 The bridge tells the parent's model, in its MCP `instructions` and again in the result, to do exactly one of these:
@@ -144,7 +144,7 @@ It sends an ordinary A2A message on the same task, `message` as a text part and 
 | `TASK_AUTH_REQUIRED` | The task is in `auth-required` |
 | `TASK_STATE_UNCONFIRMED` | The bridge could not read the task's current state from the sub-agent |
 
-Two more codes report what happened to a reply that was sent. `TASK_REPLY_REJECTED`: the sub-agent did not accept it; the task still waits and the same `requestId` can be used again. `TASK_REPLY_DELIVERY_UNKNOWN`: the bridge cannot tell whether it arrived and does not send it again; read the task with `task_status` before doing anything else.
+Two more codes report what happened to a reply that was sent. `TASK_REPLY_REJECTED`: the sub-agent did not accept it; the task still waits and the same `requestId` can be used again. `TASK_REPLY_DELIVERY_UNKNOWN`: the bridge cannot tell whether it arrived. That `requestId` is spent and no second reply is sent for it: read the task with `task_status` and continue from what it shows, or stop it with `task_cancel`.
 
 **How the parent asks its own caller** is the parent's business, not the bridge's. With `interactions.mode: "ask"` a wrapper passes its backend's questions to its A2A caller as `input-required` (see [Permission prompts and questions](running-tasks.md#permission-prompts-and-questions)). Say in the parent's `systemPrompt` what it may approve by itself.
 
@@ -193,6 +193,21 @@ bash examples/a2a-subagents-scenario/start-all.sh
 ```
 
 For two real coding agents working on one feature, coordinated by a small planner instead of by tool calls, see [`examples/software-engineering-crew`](../../examples/software-engineering-crew/).
+
+## Upgrading
+
+**Tool names change with the release that pins `a2a-mcp-skillmap` 1.0.** Until then the bridge took the tool prefix from the name on the sub-agent's card. Now it is the `name` in the parent's config: a sub-agent configured as `coding` whose card says `Code Reviewer` used to get a prefix derived from `Code Reviewer` and now gets `coding__review`, `coding__explain` and so on. Where the two names already matched, nothing changes.
+
+Update whatever names the tools:
+
+- the parent's `systemPrompt` and skill files, when they mention a tool by name;
+- allow and deny lists of tools in the parent's config, such as `allowedTools` and `disallowedTools`;
+- `interactions.autoAnswer` rules that match on `mcpTool`;
+- tests and dashboards that look for the tool name in events.
+
+No setting brings the card-derived names back. The new names are `<name>__<skillId>` for every skill on the sub-agent's card.
+
+Also new with that release: results have `structuredContent`, there is a fourth bridge tool `task_reply`, and the bridge starts when at least one sub-agent answers. The sections above describe each.
 
 ## For wrapper authors
 

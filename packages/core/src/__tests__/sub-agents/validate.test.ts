@@ -71,19 +71,23 @@ describe("validateSubAgents — fail-fast errors", () => {
     expect(err.message).toContain(badName);
   });
 
-  // a2a-mcp-skillmap accepts agent names of 1 to 32 characters; a longer
-  // name would make the bridge reject its whole config at start-up.
-  it("throws invalid_name when name is longer than 32 characters, stating both lengths", () => {
+  // a2a-mcp-skillmap accepts agent names of 1 to 32 characters. A longer
+  // name worked before the name was sent to the bridge, so it stays valid:
+  // validation warns and the bridge config leaves the name out.
+  it("accepts a name longer than 32 characters with a warning that names the agent", () => {
     const longName = "a".repeat(33);
     const agents: SubAgentConfig[] = [
       { name: "ok", agentCardUrl: "https://a.example.com/" },
       { name: longName, agentCardUrl: "https://b.example.com/" },
     ];
-    const err = expectReason(() => validateSubAgents(agents, NO_RESERVED), "invalid_name");
-    expect(err.details.index).toBe(1);
-    expect(err.details.subAgentName).toBe(longName);
-    expect(err.message).toContain("33 characters");
-    expect(err.message).toContain("limit is 32");
+
+    const result = validateSubAgents(agents, NO_RESERVED);
+
+    expect(result.agents.map((a) => a.name)).toEqual(["ok", longName]);
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain(longName);
+    expect(result.warnings[0]).toContain("33 characters");
+    expect(result.warnings[0]).toContain("at most 32");
   });
 
   it("accepts a name of exactly 32 characters", () => {
@@ -94,6 +98,7 @@ describe("validateSubAgents — fail-fast errors", () => {
       NO_RESERVED,
     );
     expect(result.agents[0].name).toBe(name);
+    expect(result.warnings).toEqual([]);
   });
 
   // Requirement 1.5: duplicate names throw and list every duplicate.
@@ -566,7 +571,13 @@ describe("validateSubAgentsOptions", () => {
 
   // skillmap's schema is z.number().int().min(0): any other value makes
   // the bridge reject its whole config.
-  it.each([[1.5], [-1], ["30000"], [Number.NaN], [Number.POSITIVE_INFINITY]])(
+  it("accepts syncBudgetMs up to 2147483647, the bridge's upper bound", () => {
+    expect(validateSubAgentsOptions({ syncBudgetMs: 2_147_483_647 })).toEqual({
+      syncBudgetMs: 2_147_483_647,
+    });
+  });
+
+  it.each([[1.5], [-1], ["30000"], [Number.NaN], [Number.POSITIVE_INFINITY], [2_147_483_648]])(
     "throws invalid_option when syncBudgetMs is %s",
     (value) => {
       const err = expectReason(

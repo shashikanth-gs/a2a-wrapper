@@ -73,10 +73,14 @@ export interface SubAgentConfig {
    * Stable identifier for this sub-agent. Becomes the prefix on
    * generated MCP tool names (`{name}__{skillId}`). Required.
    *
-   * 1 to 32 characters: ASCII letters, digits, hyphens, and underscores
-   * (must match `/^[A-Za-z0-9_-]{1,32}$/`, the agent-name rule of
-   * `a2a-mcp-skillmap`). Must be unique across all entries in the
-   * `subAgents.agents` array.
+   * Allowed characters: ASCII letters, digits, hyphens, and underscores
+   * (must match `/^[A-Za-z0-9_-]+$/`). Must be unique across all
+   * entries in the `subAgents.agents` array.
+   *
+   * Keep it to 32 characters, the longest name `a2a-mcp-skillmap`
+   * accepts. A longer name is valid but is not sent to the bridge: a
+   * warning is logged and that sub-agent's tools are named after its
+   * agent card instead.
    */
   name: string;
 
@@ -175,7 +179,7 @@ export interface SubAgentsOptions {
    * - Set to `0` to wait indefinitely (no async fallback).
    * - Defaults to `30000` (30 s) when unset — skillmap's own default.
    *
-   * A whole number of 0 or more. Any other value stops start-up.
+   * A whole number from 0 to 2147483647. Any other value stops start-up.
    *
    * @see https://www.npmjs.com/package/a2a-mcp-skillmap
    */

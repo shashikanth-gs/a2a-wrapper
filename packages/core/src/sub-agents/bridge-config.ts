@@ -24,6 +24,7 @@ import os from "node:os";
 import path from "node:path";
 
 import type { SubAgentConfig, SubAgentsOptions } from "./types.js";
+import { SUB_AGENT_NAME_MAX_LENGTH } from "./validate.js";
 
 // ─── Public Types ───────────────────────────────────────────────────────────
 
@@ -61,8 +62,11 @@ export interface BridgeConfigAgentEntry {
    * tool-name prefix (`{name}__{skillId}`) instead of deriving one from
    * the agent card, so the tool names the parent's model sees always
    * match the names in the parent's config.
+   *
+   * Left out for a name longer than the bridge accepts (32 characters):
+   * skillmap then derives the prefix from the agent card.
    */
-  name: string;
+  name?: string;
   /**
    * Outbound credentials skillmap will present when calling this
    * sub-agent. Omitted entirely when the source `auth` was missing,
@@ -119,7 +123,8 @@ const BRIDGE_CONFIG_FILE_MODE = 0o600;
  * Each agent entry's `url` is taken from {@link SubAgentConfig.endpointUrlOverride}
  * when set, otherwise from {@link SubAgentConfig.agentCardUrl}. The
  * entry's `name` is the sub-agent's configured name, which skillmap
- * uses as the tool-name prefix. The
+ * uses as the tool-name prefix (left out when it is longer than
+ * skillmap accepts). The
  * `auth` block is included verbatim only when the source auth is in
  * `bearer` or `api_key` mode and the resolved token is non-empty —
  * `validateSubAgents` is responsible for env-var substitution and for
@@ -138,7 +143,13 @@ export function buildBridgeConfig(src: BridgeConfigSource): BridgeConfig {
         ? agent.endpointUrlOverride
         : agent.agentCardUrl;
 
-    const entry: BridgeConfigAgentEntry = { url, name: agent.name };
+    const entry: BridgeConfigAgentEntry = { url };
+    // Skillmap rejects its whole config on a name longer than its limit.
+    // Such a name is left out: the bridge names that agent's tools after
+    // its card, and validation has warned about it.
+    if (agent.name.length <= SUB_AGENT_NAME_MAX_LENGTH) {
+      entry.name = agent.name;
+    }
 
     // The validator already drops mode === "none" and empty/unresolved
     // tokens. Defensive guards here keep the output shape correct even

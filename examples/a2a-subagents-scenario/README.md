@@ -250,7 +250,7 @@ Key fields:
 
 | Field | What it does |
 |---|---|
-| `name` | Prefix for MCP tool names: `coding__review`, `coding__explain`. 1 to 32 letters, digits, hyphens or underscores. The bridge uses this name, not the name in the agent card |
+| `name` | Prefix for MCP tool names: `coding__review`, `coding__explain`. Letters, digits, hyphens or underscores, at most 32 characters. The bridge uses this name, not the name in the agent card |
 | `agentCardUrl` | Where the bridge fetches the agent's skill card |
 | `responseMode` | How the bridge shapes A2A responses into MCP content blocks. `"artifact"` (default) unwraps each A2A artifact part into a native MCP content block |
 | `probeTimeoutMs` | How long the parent waits for each agent's card URL to respond at startup |

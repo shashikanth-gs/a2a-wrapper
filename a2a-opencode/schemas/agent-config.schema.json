@@ -996,7 +996,7 @@
           "type": "string"
         },
         "name": {
-          "description": "Stable identifier for this sub-agent. Becomes the prefix on generated MCP tool names (`{name}__{skillId}`). Required.\n\n1 to 32 characters: ASCII letters, digits, hyphens, and underscores (must match `/^[A-Za-z0-9_-]{1,32}$/`, the agent-name rule of `a2a-mcp-skillmap`). Must be unique across all entries in the `subAgents.agents` array.",
+          "description": "Stable identifier for this sub-agent. Becomes the prefix on generated MCP tool names (`{name}__{skillId}`). Required.\n\nAllowed characters: ASCII letters, digits, hyphens, and underscores (must match `/^[A-Za-z0-9_-]+$/`). Must be unique across all entries in the `subAgents.agents` array.\n\nKeep it to 32 characters, the longest name `a2a-mcp-skillmap` accepts. A longer name is valid but is not sent to the bridge: a warning is logged and that sub-agent's tools are named after its agent card instead.",
           "type": "string"
         },
         "requestTimeoutMs": {
@@ -1058,7 +1058,7 @@
           "type": "string"
         },
         "syncBudgetMs": {
-          "description": "Sync budget in milliseconds passed to `a2a-mcp-skillmap` via the bridge config. Controls how long the bridge waits for an A2A agent to respond before switching to async task-handle mode.\n\nWhen the budget expires the bridge immediately returns a `taskId` to the MCP client; the A2A dispatch continues in the background. The LLM can then poll via the built-in `task_result` / `task_status` tools which actively re-query the remote agent before responding.\n\n- Set lower (e.g. `10000`) for interactive use where you want fast   task-handle responses.\n- Set to `0` to wait indefinitely (no async fallback).\n- Defaults to `30000` (30 s) when unset — skillmap's own default.\n\nA whole number of 0 or more. Any other value stops start-up.",
+          "description": "Sync budget in milliseconds passed to `a2a-mcp-skillmap` via the bridge config. Controls how long the bridge waits for an A2A agent to respond before switching to async task-handle mode.\n\nWhen the budget expires the bridge immediately returns a `taskId` to the MCP client; the A2A dispatch continues in the background. The LLM can then poll via the built-in `task_result` / `task_status` tools which actively re-query the remote agent before responding.\n\n- Set lower (e.g. `10000`) for interactive use where you want fast   task-handle responses.\n- Set to `0` to wait indefinitely (no async fallback).\n- Defaults to `30000` (30 s) when unset — skillmap's own default.\n\nA whole number from 0 to 2147483647. Any other value stops start-up.",
           "type": "number"
         }
       },

@@ -279,6 +279,25 @@ describe("bootstrapSubAgents — values passed through to skillmap", () => {
     });
   });
 
+  it("starts with a sub-agent name longer than 32 characters and leaves it out of the bridge config", async () => {
+    const longName = "n".repeat(40);
+    const result = await bootstrapSubAgents({
+      subAgents: {
+        agents: [
+          { name: longName, agentCardUrl: fixture.url },
+          { name: "short", agentCardUrl: fixture.url },
+        ],
+      },
+      workspaceDir,
+      parentLogLevel: "info",
+      existingMcpKeys: NO_RESERVED,
+    });
+
+    const parsed = JSON.parse(await fs.readFile(result.bridgeConfigPath, "utf-8"));
+    expect(parsed.agents).toEqual([{ url: fixture.url }, { url: fixture.url, name: "short" }]);
+    expect(result.probeResults.map((p) => p.name)).toEqual([longName, "short"]);
+  });
+
   it("writes a whole-number syncBudgetMs and omits it when unset", async () => {
     const run = (options?: SubAgentsConfig["options"]) =>
       bootstrapSubAgents({

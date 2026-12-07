@@ -205,6 +205,26 @@ describe("buildBridgeConfig — agent entry shape", () => {
     expect(Object.keys(result.agents[1])).toEqual(["url", "name", "auth"]);
   });
 
+  // Skillmap rejects its whole config on a name longer than 32 characters.
+  // The entry then carries no name and skillmap uses the agent card's.
+  it("omits the name of a sub-agent whose name is longer than 32 characters", () => {
+    const result = buildBridgeConfig({
+      agents: [
+        { name: "a".repeat(33), agentCardUrl: "https://long.example.com/" },
+        { name: "b".repeat(32), agentCardUrl: "https://max.example.com/" },
+        { name: "short", agentCardUrl: "https://short.example.com/" },
+      ],
+      options: DEFAULT_OPTIONS,
+      parentLogLevel: "info",
+    });
+
+    expect(result.agents).toEqual([
+      { url: "https://long.example.com/" },
+      { url: "https://max.example.com/", name: "b".repeat(32) },
+      { url: "https://short.example.com/", name: "short" },
+    ]);
+  });
+
   it("falls back to agentCardUrl when endpointUrlOverride is absent", () => {
     const agents: SubAgentConfig[] = [
       {

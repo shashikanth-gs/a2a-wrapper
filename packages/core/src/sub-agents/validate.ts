@@ -118,11 +118,12 @@ export interface ValidationOutcome {
 const NAME_PATTERN = /^[A-Za-z0-9_-]+$/;
 
 /**
- * Longest permitted sub-agent `name`. Together with
- * {@link NAME_PATTERN} this is exactly the agent-name rule of
- * `a2a-mcp-skillmap` (`^[a-zA-Z0-9_-]{1,32}$`): the name is sent to the
- * bridge as the tool-name prefix, and the bridge rejects its whole
- * config when one name does not match.
+ * Longest sub-agent `name` that is sent to the bridge as the tool-name
+ * prefix. `a2a-mcp-skillmap` accepts agent names matching
+ * `^[a-zA-Z0-9_-]{1,32}$` and rejects its whole config otherwise. A
+ * longer name stays valid in the parent's config: validation warns,
+ * and the generated bridge config leaves `name` out for that entry, so
+ * the bridge takes the prefix from the agent card.
  */
 export const SUB_AGENT_NAME_MAX_LENGTH = 32;
 
@@ -155,7 +156,7 @@ const ENV_VAR_PATTERN = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
  * as much identifying context as possible:
  *
  *   1. Reserved MCP key collision (whole-map check).
- *   2. Per-entry `name` characters and length (so subsequent errors can name the
+ *   2. Per-entry `name` shape (so subsequent errors can name the
  *      offending entry by name rather than only by index).
  *   3. `name` uniqueness across all entries.
  *   4. Per-entry `agentCardUrl`, `endpointUrlOverride`, `allowedHosts`,
@@ -213,19 +214,17 @@ export function validateSubAgents(
     if (!NAME_PATTERN.test(agent.name)) {
       throw new SubAgentValidationError(
         `Sub-agent at index ${i} has invalid name "${agent.name}" — names must match ` +
-          `/^[A-Za-z0-9_-]{1,${SUB_AGENT_NAME_MAX_LENGTH}}$/ (1 to ${SUB_AGENT_NAME_MAX_LENGTH} ` +
-          `letters, digits, hyphens, and underscores only).`,
+          `/^[A-Za-z0-9_-]+$/ (letters, digits, hyphens, and underscores only).`,
         { reason: "invalid_name", index: i, subAgentName: agent.name },
       );
     }
 
     if (agent.name.length > SUB_AGENT_NAME_MAX_LENGTH) {
-      throw new SubAgentValidationError(
-        `Sub-agent at index ${i} has invalid name "${agent.name}" — the name is ` +
-          `${agent.name.length} characters long and the limit is ${SUB_AGENT_NAME_MAX_LENGTH}. ` +
-          `The name is the prefix of every tool name of this sub-agent ("{name}__{skillId}"); ` +
-          `choose a shorter one.`,
-        { reason: "invalid_name", index: i, subAgentName: agent.name },
+      warnings.push(
+        `Sub-agent "${agent.name}": the name is ${agent.name.length} characters long and the ` +
+          `bridge accepts at most ${SUB_AGENT_NAME_MAX_LENGTH}. The name is not sent to the bridge, ` +
+          `so this sub-agent's tools are named after its agent card. Use a name of at most ` +
+          `${SUB_AGENT_NAME_MAX_LENGTH} characters to name them "{name}__{skillId}".`,
       );
     }
 
@@ -340,9 +339,8 @@ export function validateSubAgents(
  * {@link bootstrapSubAgents}, which falls back to their defaults.
  *
  * @throws {SubAgentValidationError} With reason `invalid_option` when
- *   `syncBudgetMs` is not a whole number of 0 or more,
- *   `requireAllAgents` is not a boolean, or `cardRefreshMs` is not a
- *   whole number from 0 to 2147483647.
+ *   `syncBudgetMs` or `cardRefreshMs` is not a whole number from 0 to
+ *   2147483647, or `requireAllAgents` is not a boolean.
  */
 export function validateSubAgentsOptions(
   options: SubAgentsOptions | undefined,
@@ -355,10 +353,10 @@ export function validateSubAgentsOptions(
   const { syncBudgetMs, requireAllAgents, cardRefreshMs } = options;
 
   if (syncBudgetMs !== undefined && syncBudgetMs !== null) {
-    if (typeof syncBudgetMs !== "number" || !Number.isSafeInteger(syncBudgetMs) || syncBudgetMs < 0) {
+    if (!isWholeNumberInRange(syncBudgetMs, 0)) {
       throw new SubAgentValidationError(
-        `subAgents.options.syncBudgetMs must be a whole number of milliseconds, 0 or more, ` +
-          `where 0 waits without limit (got ${JSON.stringify(syncBudgetMs)}).`,
+        `subAgents.options.syncBudgetMs must be a whole number of milliseconds from 0 ` +
+          `to ${MAX_TIMER_MS}, where 0 waits without limit (got ${JSON.stringify(syncBudgetMs)}).`,
         { reason: "invalid_option" },
       );
     }
