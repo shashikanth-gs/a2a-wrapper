@@ -271,7 +271,7 @@ After bootstrap, the parent's LLM runtime sees these tools:
 | `task_status` | bridge | Poll the state of a long-running task |
 | `task_result` | bridge | Retrieve the result of a completed task |
 | `task_cancel` | bridge | Cancel a running or waiting task |
-| `task_reply` | bridge | Answer a sub-agent that is waiting for input (`taskId` plus `message` and/or `data`) |
+| `task_reply` | bridge | Answer a sub-agent that is waiting for input or approval (`taskId`, `requestId`, and `message` and/or `data`) |
 
 The `task_*` tools are provided by `a2a-mcp-skillmap` automatically. They
 handle the async case: if an A2A agent takes longer than `syncBudgetMs` to
@@ -308,29 +308,32 @@ repeats the session and task fields as JSON.
 | `sessionId` | The conversation with that sub-agent. Pass it as the `sessionId` argument of the next call to the same agent to continue it |
 | `taskId`, `taskState` | Present when the call became a task: it outlived `syncBudgetMs`, or the sub-agent paused |
 | `a2aTaskId` | The task's id at the sub-agent |
-| `waiting` | The sub-agent's request when `taskState` is `input-required` or `auth-required` |
+| `agent`, `requestId`, `waiting` | Present when the sub-agent paused to ask for input or sign-in |
 | `artifacts` | In `artifact` mode a summary of what the answer holds |
 
-<!-- approvals:begin (pending final design) -->
-
-### When a sub-agent asks for input
+### When a sub-agent asks for input or approval
 
 The stub agents here always answer at once. A real sub-agent can pause its
-task in the A2A state `input-required` or `auth-required`. The tool result
-then has `taskState` set to that state and `waiting = { message, parts, messageId }`:
-the sub-agent's own A2A status message, passed through unchanged.
+task in the A2A state `input-required`. The parent's model then gets a normal
+tool result: the text names the agent, quotes its message between
+`<<<REMOTE_AGENT_MESSAGE` and `REMOTE_AGENT_MESSAGE>>>` as untrusted content
+and lists the three choices, and `structuredContent` adds `agent`, `requestId`
+and `waiting` (the sub-agent's A2A status message, unchanged).
 
-- `task_reply` with `taskId` plus `message` and/or `data` sends an ordinary
-  A2A message on the same task: a text part, a data part, or both.
-- When the parent's MCP client supports elicitation over stdio, the bridge
-  shows it the question in a form with one free-text field and sends the
-  answer as the reply.
-- The bridge never answers on its own. A declined, cancelled or empty form
-  leaves the task waiting.
-- `auth-required` is completed with the sub-agent itself; `task_reply` on it
-  fails with `TASK_AUTH_REQUIRED`.
+- Answer with `task_reply`, when the parent's own instructions already
+  authorise exactly this:
+  `{ "taskId": "<taskId>", "requestId": "<requestId>", "message": "<answer>" }`.
+  `data` (a JSON object) can be sent instead of or next to `message`.
+  `requestId` is required and works once, for that one question.
+- Ask the parent's own user or caller, then send their answer with
+  `task_reply`.
+- Stop the task with `task_cancel`.
 
-<!-- approvals:end -->
+The bridge never answers on its own. `auth-required` is sign-in with the
+sub-agent itself, outside the bridge.
+
+[Sub-agents: let one agent call others](../../docs/guides/sub-agents.md#when-a-sub-agent-asks-for-input-or-approval)
+has the refusal codes of `task_reply` and how a wrapper parent asks its caller.
 
 ### When the sub-agents are not running
 

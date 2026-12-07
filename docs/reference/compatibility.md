@@ -65,6 +65,7 @@ What has not been confirmed yet. Nothing here is known to be broken.
 | Signing in to a real provider from inside a container | The steps in the [Docker guide](../guides/docker.md#signing-in) follow each provider's documented sign-in; CI does not sign in |
 | A task answered by `a2a-codex`, `a2a-opencode` or `a2a-antigravity` in CI | These need a real account or a running OpenCode server, so CI stops at the agent card for them |
 | `a2a-codex` on a bare `OPENAI_API_KEY`, without `codex login` | Not confirmed |
+| A sub-agent's input or approval request reaching the parent ([sub-agents](../guides/sub-agents.md#when-a-sub-agent-asks-for-input-or-approval)) | Run end to end with `a2a-claude` as parent and as worker: reply, cancel, and asking the parent's own caller first. With `a2a-copilot`, `a2a-opencode`, `a2a-codex` or `a2a-antigravity` as parent: open |
 | `a2a-opencode` on OpenCode 1.x | Confirmed for prompts, multi-turn, streaming, cancel and MCP registration; other features were run on 2.x only |
 | `a2a-antigravity`: Vertex / ADC, `responseSchema` (JSON-schema output), thought events, MCP over HTTP, `subAgents` and `memory` | Implemented and passed through to the SDK; a run against the real service is open for each; see [Status of individual options](../../a2a-antigravity/README.md#status-of-individual-options) |
 | Start commands for Claude, OpenCode, Codex and Antigravity in the [Quickstart](../getting-started/quickstart.md) | Checked against each CLI's source. The Copilot path on that page was run as written, with the stand-in model |
