@@ -30,7 +30,7 @@ No LLM, no API keys, no external services required. Everything runs locally.
 │  The parent's LLM runtime (Copilot SDK / OpenCode) then sees:  │
 │   • coding__review    • coding__explain                         │
 │   • research__search  • research__summarize                     │
-│   • task_status       • task_result  • task_cancel              │
+│   • task_status  • task_result  • task_cancel  • task_reply     │
 └─────────────────────────────────────────────────────────────────┘
          │                              │
          ▼                              ▼
@@ -95,7 +95,7 @@ Step 1: Verify sub-agents are reachable
 Step 2: Bootstrap (validate → write bridge config → probe)
   ℹ workspace: /tmp/a2a-scenario-XXXXXX
   ✓ descriptor.command is 'npx'
-  ✓ descriptor uses pinned skillmap version (a2a-mcp-skillmap@0.2.1)
+  ✓ descriptor uses pinned skillmap version (a2a-mcp-skillmap@1.0.0)
   ✓ bridge config written to absolute path
   ✓ bridge config contains 2 agents
   ✓ bridge config transport is 'stdio'
@@ -104,7 +104,7 @@ Step 2: Bootstrap (validate → write bridge config → probe)
   ✓ probe: research reachable (5ms, HTTP 200)
 
 Step 3: Spawn a2a-mcp-skillmap bridge via npx
-  ℹ command: npx -y a2a-mcp-skillmap@0.2.1 --config /tmp/…/subagents-bridge.json
+  ℹ command: npx -y a2a-mcp-skillmap@1.0.0 --config /tmp/…/subagents-bridge.json
   ℹ waiting 6s for bridge to start (npx download on first run)...
   ✓ bridge process is still running after startup
 
@@ -130,6 +130,7 @@ Step 5: tools/list — verify sub-agent skills are exposed
        task_status
        task_result
        task_cancel
+       task_reply
 
 Step 6: Call a tool on each sub-agent
   ℹ calling coding__review...
@@ -204,9 +205,12 @@ Each agent is a plain Node.js HTTP server with three endpoints:
 | `/health` | GET | Health check — used by the startup probe |
 | `/a2a/jsonrpc` | POST | A2A JSON-RPC — handles `message/send` calls from the bridge |
 
-The bridge sends each tool call as a data part,
+Each skill declares an `inputSchema`, so the bridge sends each tool call as a
+data part,
 `{ "kind": "data", "data": { "skillId": "review", "args": { "message": "..." } } }`,
-and the agents pick the skill from `skillId`.
+and the agents pick the skill from `skillId`. Since a2a-mcp-skillmap 1.0, a
+skill with no `inputSchema` that accepts text gets the plain message text
+instead, with no `skillId`.
 
 The responses are deterministic stubs (no LLM). In a real deployment you'd
 replace the `handleSkill()` function with an actual LLM call.
@@ -265,11 +269,17 @@ After bootstrap, the parent's LLM runtime sees these tools:
 | `task_status` | bridge | Poll the state of a long-running task |
 | `task_result` | bridge | Retrieve the result of a completed task |
 | `task_cancel` | bridge | Cancel a running task |
+| `task_reply` | bridge | Answer an agent that paused to ask for input |
 
 The `task_*` tools are provided by `a2a-mcp-skillmap` automatically. They
 handle the async case: if an A2A agent takes longer than `syncBudgetMs` to
 respond, the bridge returns a `taskId` immediately and the LLM can poll via
-`task_result` / `task_status` rather than blocking.
+`task_result` / `task_status` rather than blocking. If an agent pauses to
+ask for input, the LLM answers with `task_reply` or declines with
+`task_cancel`.
+
+Each fake skill declares an `inputSchema`, so skillmap 1.0 sends it the
+call as `{ skillId, args }`. A skill without one receives plain text.
 
 ---
 

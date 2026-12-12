@@ -31,6 +31,16 @@ const BASE_URL = `http://127.0.0.1:${PORT}`;
 // ─── Agent Card ──────────────────────────────────────────────────────────────
 // Each skill becomes one MCP tool: research__search, research__summarize.
 
+// Each skill declares an `inputSchema` (a skillmap convention, not part of
+// A2A). With it, a2a-mcp-skillmap 1.0 sends the call as a data part
+// { skillId, args }, so this agent can tell which skill was called. A skill
+// without one is treated as text-only and receives the plain message text.
+const MESSAGE_INPUT = {
+  type: "object",
+  properties: { message: { type: "string", description: "The text to work on" } },
+  required: ["message"],
+};
+
 const AGENT_CARD = {
   protocolVersion: "0.3.0",
   name: "research",
@@ -50,6 +60,7 @@ const AGENT_CARD = {
         "Search for information on a topic and return a list of relevant findings with sources.",
       tags: ["research", "search", "web"],
       examples: ["Search for recent papers on LLM agents", "Find information about A2A protocol"],
+      inputSchema: MESSAGE_INPUT,
     },
     {
       id: "summarize",
@@ -58,6 +69,7 @@ const AGENT_CARD = {
         "Summarize a long document or article into key points and a one-paragraph executive summary.",
       tags: ["research", "summarize", "nlp"],
       examples: ["Summarize this research paper", "Give me the key points from this article"],
+      inputSchema: MESSAGE_INPUT,
     },
   ],
 };

@@ -864,7 +864,7 @@ Expose remote A2A agents as MCP tools by declaring them under `subAgents` in you
 
 The OpenCode LLM sees `coding__<skillId>` and `research__<skillId>` tools (one per skill advertised in each sub-agent's card). Tokens may reference environment variables via `${VAR}` syntax — missing variables produce a startup warning and the auth block is omitted (the bridge calls without credentials).
 
-How it runs: at start-up the wrapper writes the bridge's config file (`<opencode.projectDirectory>/.a2a/subagents-bridge.json`, or a temporary directory when no project directory is set) and registers `npx -y a2a-mcp-skillmap@0.2.1 --config <that file>` with OpenCode as a local MCP server. The **OpenCode server** starts the bridge, so it needs `npx` and network access to the sub-agents, and it must be able to read that file: run the wrapper and OpenCode on the same machine (or share the directory). On OpenCode 2.x MCP tools are called through the `execute` tool (see [OpenCode 1.x and 2.x](#opencode-1x-and-2x)).
+How it runs: at start-up the wrapper writes the bridge's config file (`<opencode.projectDirectory>/.a2a/subagents-bridge.json`, or a temporary directory when no project directory is set) and registers `npx -y a2a-mcp-skillmap@1.0.0 --config <that file>` with OpenCode as a local MCP server. The **OpenCode server** starts the bridge, so it needs `npx` and network access to the sub-agents, and it must be able to read that file: run the wrapper and OpenCode on the same machine (or share the directory). On OpenCode 2.x MCP tools are called through the `execute` tool (see [OpenCode 1.x and 2.x](#opencode-1x-and-2x)).
 
 When `subAgents` is absent or `agents` is empty, the wrapper skips every sub-agent code path with no side effects.
 

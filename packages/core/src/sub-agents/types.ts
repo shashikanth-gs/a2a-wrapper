@@ -73,9 +73,10 @@ export interface SubAgentConfig {
    * Stable identifier for this sub-agent. Becomes the prefix on
    * generated MCP tool names (`{name}__{skillId}`). Required.
    *
-   * Allowed characters: ASCII letters, digits, hyphens, and underscores
-   * (must match `/^[A-Za-z0-9_-]+$/`). Must be unique across all
-   * entries in the `subAgents.agents` array.
+   * Allowed characters: ASCII letters, digits, hyphens, and underscores,
+   * 1 to 32 of them (must match `/^[A-Za-z0-9_-]{1,32}$/`, the limit of
+   * the bridge's `agents[].name`). Must be unique across all entries in
+   * the `subAgents.agents` array.
    */
   name: string;
 
@@ -140,6 +141,8 @@ export interface SubAgentsOptions {
    * to the MCP client; the A2A dispatch continues in the background.
    * The LLM can then poll via the built-in `task_result` / `task_status`
    * tools which actively re-query the remote agent before responding.
+   * When the agent asks for input, the result says so and the LLM
+   * answers with `task_reply`.
    *
    * - Set lower (e.g. `10000`) for interactive use where you want fast
    *   task-handle responses.

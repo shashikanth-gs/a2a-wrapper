@@ -40,7 +40,7 @@ flowchart LR
 
 | Field | Meaning |
 |---|---|
-| `agents[].name` | Prefix of the tool names. Must be unique |
+| `agents[].name` | Prefix of the tool names (`{name}__{skillId}`). 1 to 32 letters, digits, hyphens and underscores. Must be unique |
 | `agents[].agentCardUrl` | Where the agent card is |
 | `agents[].endpointUrlOverride` | Use this URL instead, for example an internal address |
 | `agents[].auth` | `{ "mode": "none" }` (default), `{ "mode": "bearer", "token" }` or `{ "mode": "api_key", "token", "headerName"? }`. `${VAR}` is substituted in `token` |
@@ -48,7 +48,18 @@ flowchart LR
 | `options.probeTimeoutMs` | Start-up reachability check per agent, default 5000 |
 | `options.syncBudgetMs` | How long a tool call waits before the bridge hands back a task id instead, default 30000; `0` waits without limit |
 
-With this config the model sees tools named `coding__<skillId>` and `research__<skillId>`, plus `task_status`, `task_result` and `task_cancel` for calls that outlive the sync budget.
+With this config the model sees tools named `coding__<skillId>` and `research__<skillId>`, whatever each agent's card calls itself, plus four task tools:
+
+| Tool | What it does |
+|---|---|
+| `task_status` | Checks a task that outlived the sync budget |
+| `task_result` | Fetches its answer once it is done |
+| `task_cancel` | Cancels a task, or declines a request for input |
+| `task_reply` | Answers an agent that paused to ask for input (`input-required`), using the `taskId` and `requestId` from the result that asked |
+
+Each result carries the agent's answer as text and ends with a small JSON block with the task id and state. When an agent asks for input, the result says so and carries the question and a `requestId`. The bridge tells the model to answer only what its user has already authorised, and otherwise to ask or cancel. `auth-required` means sign-in with the agent itself and cannot be answered through the bridge.
+
+A skill that declares an `inputSchema` (a skillmap convention) receives the call as a data part `{ skillId, args }`. A skill without one that accepts text receives the plain message text.
 
 ## What happens at start-up
 
@@ -65,7 +76,7 @@ Without a `subAgents` section nothing is started and nothing changes.
 
 - **`npx` must work where the MCP server is started.** The first run downloads the bridge.
 - **With a2a-opencode, the OpenCode server starts the bridge**, not the wrapper. The wrapper and OpenCode therefore need to see the same file system for the bridge config.
-- **With a2a-codex, the bridge's tools are pre-approved** automatically, because Codex has nobody to ask.
+- **With a2a-codex, the bridge's tools are pre-approved** automatically, because Codex has nobody to ask. That includes `task_reply`, so the model can answer an agent's request for input on its own. The bridge's instructions tell it not to approve anything its user has not authorised.
 - **Before a2a-codex 2.0 and a2a-antigravity 1.0, `subAgents` failed at start-up** (the reserved key was rejected).
 - **Tokens are written to the bridge config file** on disk (mode `0600`). Keep the workspace private.
 - The remote agent sees requests from the bridge, not from your original caller. Its own authentication and permissions apply.

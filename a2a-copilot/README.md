@@ -877,7 +877,7 @@ The Copilot LLM sees `coding__<skillId>` and `research__<skillId>` tools (one pe
 When `subAgents` is absent or `agents` is empty, the wrapper skips every sub-agent code path with no side effects.
 
 - `auth.mode` is `none`, `bearer` or `api_key` (`api_key` takes an optional `headerName`).
-- The bridge is started as `npx -y a2a-mcp-skillmap@0.2.1` (the version is pinned in core), so the first start needs access to the npm registry.
+- The bridge is started as `npx -y a2a-mcp-skillmap@1.0.0` (the version is pinned in core), so the first start needs access to the npm registry.
 - An invalid `subAgents` section stops startup. A sub-agent that cannot be reached at startup only logs a warning.
 - Do not define your own MCP server named `a2a-subagents`.
 
