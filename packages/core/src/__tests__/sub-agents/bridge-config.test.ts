@@ -43,7 +43,7 @@ describe("buildBridgeConfig — agent entry shape", () => {
 
     expect(result).toEqual({
       agents: [
-        { url: "https://coding.example.com/.well-known/agent-card.json" },
+        { url: "https://coding.example.com/.well-known/agent-card.json", name: "coding" },
       ],
       transport: "stdio",
       responseMode: "artifact",
@@ -72,6 +72,7 @@ describe("buildBridgeConfig — agent entry shape", () => {
     expect(result.agents).toEqual([
       {
         url: "https://coding.example.com/.well-known/agent-card.json",
+        name: "coding",
         auth: { mode: "bearer", token: "secret-token-1" },
       },
     ]);
@@ -139,7 +140,7 @@ describe("buildBridgeConfig — agent entry shape", () => {
     });
 
     expect(result.agents).toEqual([
-      { url: "https://coding.example.com/.well-known/agent-card.json" },
+      { url: "https://coding.example.com/.well-known/agent-card.json", name: "coding" },
     ]);
     expect(result.agents[0].auth).toBeUndefined();
   });
@@ -280,6 +281,7 @@ describe("buildBridgeConfig — representative input combinations (snapshot-styl
       agents: [
         {
           url: "https://coding.example.com/.well-known/agent-card.json",
+          name: "coding",
           auth: { mode: "bearer", token: "tok-1" },
         },
       ],
@@ -304,7 +306,7 @@ describe("buildBridgeConfig — representative input combinations (snapshot-styl
 
     expect(result).toEqual({
       agents: [
-        { url: "https://internal.local/research/card.json" },
+        { url: "https://internal.local/research/card.json", name: "research" },
       ],
       transport: "stdio",
       responseMode: "artifact",
@@ -326,7 +328,7 @@ describe("buildBridgeConfig — representative input combinations (snapshot-styl
 
     expect(result).toEqual({
       agents: [
-        { url: "https://coding.example.com/.well-known/agent-card.json" },
+        { url: "https://coding.example.com/.well-known/agent-card.json", name: "coding" },
       ],
       transport: "stdio",
       responseMode: "compact",
@@ -357,10 +359,12 @@ describe("buildBridgeConfig — representative input combinations (snapshot-styl
       agents: [
         {
           url: "https://internal.local/coding/card.json",
+          name: "coding",
           auth: { mode: "bearer", token: "tok-coding" },
         },
         {
           url: "https://research.example.com/.well-known/agent-card.json",
+          name: "research",
         },
       ],
       transport: "stdio",

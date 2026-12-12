@@ -69,6 +69,27 @@ describe("validateSubAgents — fail-fast errors", () => {
     expect(err.message).toContain(badName);
   });
 
+  // The bridge (a2a-mcp-skillmap 1.0) takes at most 32 characters in `agents[].name`.
+  it("accepts a 32-character name and throws invalid_name at 33", () => {
+    const ok = "a".repeat(32);
+    const tooLong = "a".repeat(33);
+    expect(() =>
+      validateSubAgents(
+        [{ name: ok, agentCardUrl: "https://example.com/.well-known/agent-card.json" }],
+        NO_RESERVED,
+      ),
+    ).not.toThrow();
+    const err = expectReason(
+      () =>
+        validateSubAgents(
+          [{ name: tooLong, agentCardUrl: "https://example.com/.well-known/agent-card.json" }],
+          NO_RESERVED,
+        ),
+      "invalid_name",
+    );
+    expect(err.details.subAgentName).toBe(tooLong);
+  });
+
   // Requirement 1.5: duplicate names throw and list every duplicate.
   it("throws duplicate_name with every offending entry listed", () => {
     const agents: SubAgentConfig[] = [

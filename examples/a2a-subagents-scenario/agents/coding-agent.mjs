@@ -33,6 +33,16 @@ const BASE_URL = `http://127.0.0.1:${PORT}`;
 // This is what a2a-mcp-skillmap fetches to discover the agent's skills.
 // Each skill becomes one MCP tool: coding__review, coding__explain.
 
+// Each skill declares an `inputSchema` (a skillmap convention, not part of
+// A2A). With it, a2a-mcp-skillmap 1.0 sends the call as a data part
+// { skillId, args }, so this agent can tell which skill was called. A skill
+// without one is treated as text-only and receives the plain message text.
+const MESSAGE_INPUT = {
+  type: "object",
+  properties: { message: { type: "string", description: "The text to work on" } },
+  required: ["message"],
+};
+
 const AGENT_CARD = {
   protocolVersion: "0.3.0",
   name: "coding",
@@ -52,6 +62,7 @@ const AGENT_CARD = {
         "Review a code snippet and return a list of issues, suggestions, and an overall quality score.",
       tags: ["code", "review", "quality"],
       examples: ["Review this Python function for bugs", "What's wrong with this SQL query?"],
+      inputSchema: MESSAGE_INPUT,
     },
     {
       id: "explain",
@@ -60,6 +71,7 @@ const AGENT_CARD = {
         "Explain what a piece of code does in plain English, suitable for non-technical stakeholders.",
       tags: ["code", "explain", "documentation"],
       examples: ["Explain this regex", "What does this shell script do?"],
+      inputSchema: MESSAGE_INPUT,
     },
   ],
 };

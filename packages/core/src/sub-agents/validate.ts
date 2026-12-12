@@ -106,11 +106,12 @@ export interface ValidationOutcome {
 // ─── Internal Constants ─────────────────────────────────────────────────────
 
 /**
- * Permitted shape for a sub-agent `name`: ASCII letters, digits,
- * hyphens, and underscores. Matches the rule documented on
+ * Permitted shape for a sub-agent `name`: 1 to 32 ASCII letters,
+ * digits, hyphens, and underscores, the limit `a2a-mcp-skillmap` 1.0
+ * puts on `agents[].name`. Matches the rule documented on
  * {@link SubAgentConfig.name}.
  */
-const NAME_PATTERN = /^[A-Za-z0-9_-]+$/;
+const NAME_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
 
 /**
  * Matches `${VAR_NAME}` references in `auth.token`. Variable names
@@ -188,7 +189,7 @@ export function validateSubAgents(
     if (!NAME_PATTERN.test(agent.name)) {
       throw new SubAgentValidationError(
         `Sub-agent at index ${i} has invalid name "${agent.name}" — names must match ` +
-          `/^[A-Za-z0-9_-]+$/ (letters, digits, hyphens, and underscores only).`,
+          `/^[A-Za-z0-9_-]{1,32}$/ (1 to 32 letters, digits, hyphens and underscores).`,
         { reason: "invalid_name", index: i, subAgentName: agent.name },
       );
     }
