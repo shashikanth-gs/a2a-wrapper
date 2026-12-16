@@ -56,6 +56,7 @@ For someone changing the code.
 | [Adding a wrapper](../CONTRIBUTING.md#adding-a-new-wrapper) | The steps for a new `a2a-<name>` package |
 | [Core-owned A2A boundary](design/core-owned-a2a-boundary.md) | Why only core knows the protocol |
 | [Core data model](design/core-data-model.md) | The full design of the run runtime and the provider contract |
+| [Generic ACP provider](design/a2a-acp.md) | Proposed ACP integration and first-release behavior |
 | [Research notes](design/research/) | What each backend and the protocol can do, as collected for the design |
 
 ## Examples
