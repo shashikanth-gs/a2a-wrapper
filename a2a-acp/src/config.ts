@@ -12,6 +12,8 @@ export interface AcpLaunchConfig {
 
 export interface AcpAgentConfig extends BuildAgentCardInput {
   acp: AcpLaunchConfig;
+  session?: { maxContexts?: number; idleTimeoutMs?: number };
+  timeouts?: { sessionTimeoutMs?: number; promptTimeoutMs?: number; cancelGraceMs?: number };
 }
 
 const defaults: BuildAgentCardInput = {
@@ -20,7 +22,7 @@ const defaults: BuildAgentCardInput = {
     description: "A locally configured ACP agent.",
     defaultInputModes: ["text/plain"],
     defaultOutputModes: ["text/plain"],
-    streaming: false,
+    streaming: true,
   },
   server: { hostname: "127.0.0.1", port: 3050 },
 };
@@ -29,6 +31,8 @@ export function loadAgentConfig(file: string): AcpAgentConfig {
   const config = loadConfigFile<AcpAgentConfig>(file);
   return {
     acp: config.acp,
+    session: config.session,
+    timeouts: config.timeouts,
     agentCard: { ...defaults.agentCard, ...config.agentCard },
     server: { ...defaults.server, ...config.server },
   };
