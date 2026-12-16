@@ -1,0 +1,28 @@
+{
+  "name": "a2a-acp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Expose local ACP agents through A2A.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": { "a2a-acp": "./dist/cli.js" },
+  "files": ["dist"],
+  "publishConfig": { "access": "public" },
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest --run"
+  },
+  "dependencies": {
+    "@a2a-wrapper/core": "3.2.0",
+    "@agentclientprotocol/sdk": "2.15.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.10.0",
+    "typescript": "^5.3.0",
+    "vitest": "^1.0.0"
+  }
+}

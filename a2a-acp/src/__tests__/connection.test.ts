@@ -1,0 +1,99 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { methods } from "@agentclientprotocol/sdk";
+import { AcpProcess } from "../connection.js";
+import { loadAgentConfig, type AcpLaunchConfig } from "../config.js";
+
+const agentFixture = fileURLToPath(new URL("./fixtures/agent.mjs", import.meta.url));
+let root: string;
+let pidFile: string;
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "a2a-acp-test-"));
+  pidFile = join(root, "agent.pid");
+});
+
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await rm(root, { force: true, recursive: true });
+});
+
+function launch(mode: string): AcpLaunchConfig {
+  return { command: process.execPath, args: [agentFixture, mode, pidFile], workingDirectory: root };
+}
+
+async function expectExited(): Promise<void> {
+  const pid = Number(await readFile(pidFile, "utf8"));
+  expect(() => process.kill(pid, 0)).toThrow(/ESRCH/);
+}
+
+describe("ACP stdio connection", () => {
+  it("negotiates v1, accepts advertised login methods and drains noisy stderr", async () => {
+    const opened = await AcpProcess.connect(launch("stderr"));
+    try {
+      expect(opened.initialization.protocolVersion).toBe(1);
+      expect(opened.initialization.agentCapabilities?.loadSession).toBe(true);
+      expect(opened.initialization.authMethods?.[0]?.id).toBe("fixture-login");
+      expect(opened.connection.signal.aborted).toBe(false);
+    } finally {
+      await Promise.all([opened.process.close(), opened.process.close()]);
+    }
+    await expectExited();
+  });
+
+  it("only passes opted-in environment variables beyond platform defaults", async () => {
+    vi.stubEnv("ACP_FIXTURE_ALLOWED", "present");
+    vi.stubEnv("ACP_FIXTURE_OTHER", "hidden");
+    const opened = await AcpProcess.connect({ ...launch("env"), inheritEnv: ["ACP_FIXTURE_ALLOWED"] });
+    try {
+      expect(opened.initialization.agentInfo?.name).toBe("present/missing");
+    } finally {
+      await opened.process.close();
+    }
+  });
+
+  it("rejects an invalid workspace before spawning", async () => {
+    await expect(AcpProcess.connect({ ...launch("stderr"), workingDirectory: join(root, "absent") }))
+      .rejects.toThrow("existing absolute directory");
+    await expect(readFile(pidFile)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("identifies a missing executable as a spawn failure", async () => {
+    await expect(AcpProcess.connect({ ...launch("stderr"), command: join(root, "absent") }))
+      .rejects.toMatchObject({ phase: "spawn", message: "ACP process could not start (executable not found)." });
+  });
+
+  it("rejects an incompatible wire version and retires the child", async () => {
+    await expect(AcpProcess.connect(launch("incompatible"))).rejects.toMatchObject({ phase: "initialize" });
+    await expectExited();
+  });
+
+  it("bounds an unresponsive handshake and retires the child", async () => {
+    await expect(AcpProcess.connect({ ...launch("hang"), initializeTimeoutMs: 1_000 }))
+      .rejects.toThrow("deadline exceeded");
+    await expectExited();
+  });
+
+  it("settles an outstanding request when the child exits", async () => {
+    const opened = await AcpProcess.connect(launch("exit"));
+    try {
+      await expect(opened.connection.agent.request(methods.agent.session.new, { cwd: root, mcpServers: [] })).rejects.toThrow();
+      await opened.connection.closed;
+    } finally {
+      await opened.process.close();
+    }
+    await expectExited();
+  });
+});
+
+it("loads operator launch config with a loopback server default", async () => {
+  const file = join(root, "agent.json");
+  await writeFile(file, JSON.stringify({ acp: launch("stderr"), server: { port: 3051 } }));
+  expect(loadAgentConfig(file)).toMatchObject({
+    server: { port: 3051, hostname: "127.0.0.1" },
+    acp: { command: process.execPath, workingDirectory: root },
+  });
+});

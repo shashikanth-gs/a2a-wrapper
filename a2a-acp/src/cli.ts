@@ -1,0 +1,62 @@
+#!/usr/bin/env node
+import { createRequire } from "node:module";
+import { parseArgs } from "node:util";
+import { parseCommonArgs } from "@a2a-wrapper/core";
+import { createA2AServer, loadAgentConfig } from "./index.js";
+import { AcpProcess } from "./connection.js";
+
+const { version } = createRequire(import.meta.url)("../package.json") as { version: string };
+
+async function main(): Promise<void> {
+  const { values } = parseArgs({
+    options: {
+      "agent-json": { type: "string" },
+      config: { type: "string", short: "c" },
+      port: { type: "string", short: "p" },
+      hostname: { type: "string" },
+      check: { type: "boolean" },
+      help: { type: "boolean", short: "h" },
+      version: { type: "boolean", short: "v" },
+    },
+  });
+  if (values.help) {
+    console.log("Usage: a2a-acp --agent-json <file> [--port <number>] [--hostname <address>] [--check]");
+    console.log("Use --check to verify the ACP handshake and exit without opening an A2A server.");
+    return;
+  }
+  if (values.version) {
+    console.log(version);
+    return;
+  }
+
+  const { configPath, overrides } = parseCommonArgs(values);
+  if (!configPath) throw new Error("Provide an operator configuration with --agent-json.");
+  const config = loadAgentConfig(configPath);
+  if (values.check) {
+    const { process: child } = await AcpProcess.connect(config.acp);
+    await child.close();
+    console.log("ACP v1 handshake succeeded.");
+    return;
+  }
+  if (values.port !== undefined && (!/^\d+$/.test(values.port) || Number(values.port) > 65535)) {
+    throw new Error("--port must be an integer between 0 and 65535.");
+  }
+  config.server = { ...config.server, ...overrides.server };
+  const handle = await createA2AServer(config);
+  let stopping = false;
+  const stop = () => {
+    if (stopping) return;
+    stopping = true;
+    void handle.shutdown().catch((error: unknown) => {
+      console.error(error instanceof Error ? error.message : "A2A server shutdown failed.");
+      process.exitCode = 1;
+    });
+  };
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+}
+
+main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : "A2A server startup failed.");
+  process.exitCode = 1;
+});
