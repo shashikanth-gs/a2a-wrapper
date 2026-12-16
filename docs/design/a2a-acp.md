@@ -14,6 +14,8 @@ The package implements the existing [provider contract](../../packages/core/src/
 
 Use the latest stable release of the official `@agentclientprotocol/sdk` at implementation time and record the resolved version in the lockfile. The design was validated with SDK 2.15.0. Its root entry point implements stable ACP v1. Use the SDK's typed client, callbacks, and stdio framing throughout the provider. Third-party ACP clients are design references. [Official TypeScript SDK](https://agentclientprotocol.github.io/typescript-sdk/)
 
+Develop the provider on the `a2a-acp` integration branch. Keep the workspace package private through the implementation slices. Remove the package's `private` flag only when the release and interoperability criteria are met.
+
 ```text
 A2A client ↔ @a2a-wrapper/core ↔ a2a-acp ↔ ACP agent subprocess
 ```
@@ -22,7 +24,7 @@ A2A client ↔ @a2a-wrapper/core ↔ a2a-acp ↔ ACP agent subprocess
 
 The operator configures the executable, argument array, workspace directory, and any additional credential environment variable names. Spawn directly without shell interpretation and use the validated absolute workspace for both the child and `session/new`. Requests cannot choose the executable, workspace, or environment. The Agent Card describes the configured agent and advertises text support.
 
-Default to loopback and explicit approval. Launch with the environment needed for platform execution and account discovery plus explicitly opted-in variables. Keep environment values out of protocol output and diagnostics. Authentication happens outside the wrapper. An agent that advertises authentication methods may already be signed in, so distinguish the handshake from actual authentication or session setup failure.
+Default to loopback and explicit approval. Launch with the environment needed for platform execution and account discovery plus explicitly opted-in variables. Keep environment values out of protocol output and diagnostics. Authentication happens outside the wrapper. The connection layer accepts a successful handshake that advertises authentication methods. The session layer handles an `auth_required` response from `session/new` and gives the operator sign-in guidance without starting a prompt.
 
 The workspace is a working directory, and the child can have its own tools. Operators should apply the repository's existing [deployment security guidance](../guides/security.md).
 
@@ -56,13 +58,15 @@ Core owns the A2A canceled state. The provider sends one `session/cancel`, settl
 | `end_turn` or another non-confirming result | Record an unconfirmed stop. Retire the child and discard the session before a replacement turn. |
 | Timeout or connection loss | Record an unconfirmed stop and retire the owned process. A process exit does not verify that external work stopped. |
 
+Core can release the context lane when its bounded abort and release calls time out. Keep ownership and capacity for the retiring child in the provider until cleanup is confirmed, independently of the binding and lane. Reject new work on that context with a retryable unavailable outcome while cleanup is unconfirmed. A fixture must hold cleanup past the core deadline and verify that a replacement starts only after the old process is confirmed retired.
+
 The verified Copilot CLI build returned `end_turn` and emitted an informational cancellation string. A subsequent A2A task succeeded on a fresh ACP session. This case is a regression fixture. Output text does not establish cancellation confirmation. [ACP cancellation](https://agentclientprotocol.com/protocol/v1/prompt-turn#cancellation)
 
 ## Verification and release
 
 - Use deterministic stdio fixtures in CI for startup and failure handling, session reuse, concurrent contexts, artifact storage, permissions, cancellation, and cleanup. Include both a conforming cancellation response and the observed Copilot response.
 - Verify the exact stored response through the A2A request handler. Cover a follow-up on an existing context, a permission reply during a single ACP prompt, cancellation while an ask is pending, and dispatch after the old session is retired.
-- Build and typecheck with the repository's supported Node versions. Verify package contents, a local config example, and CLI startup. Run credentialed agent smoke tests explicitly and document the tested agent versions and limitations.
+- Build and typecheck with the repository's supported Node versions. Verify package contents, a local config example, and CLI startup. Run credentialed agent smoke tests explicitly and document the tested agent versions and limitations. Enable publishing only after these checks and the interoperability criteria pass.
 
 A standalone proof of concept exercised the published core request handler and official ACP SDK against Copilot CLI 1.0.80. It verified streamed and stored text, context continuity, permission denial, cancellation, and fresh-session follow-up. It also found that appending a full terminal chunk duplicated previously streamed text in the stored artifact. The implementation must preserve the exact-once storage check.
 
