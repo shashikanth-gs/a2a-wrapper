@@ -1,13 +1,43 @@
 # a2a-acp
 
-Private workspace package for the proposed [ACP provider](../docs/design/a2a-acp.md).
+Expose an installed Agent Client Protocol (ACP) coding agent through the shared A2A server. This wrapper uses stable ACP v1 over stdio and the [official ACP TypeScript SDK](https://agentclientprotocol.github.io/typescript-sdk/).
 
-The current scaffold can check an ACP v1 connection without starting an A2A server. Set `acp.command`, `acp.args`, and `acp.workingDirectory` in the operator's JSON file. List additional environment variable names in `acp.inheritEnv` if the agent needs them. Use an absolute workspace directory and sign in to the agent separately.
+## Run from this repository
 
 ```sh
+npm install
 npm run build -w @a2a-wrapper/core
 npm run build -w a2a-acp
 node a2a-acp/dist/cli.js --agent-json /path/to/agent.json --check
+node a2a-acp/dist/cli.js --agent-json /path/to/agent.json
 ```
 
-For Copilot CLI, use the installed executable and arguments `["--acp", "--stdio"]`. The check initializes the connection and exits without creating a session or sending a prompt. Session creation and prompt execution are tracked in [#159](https://github.com/shashikanth-gs/a2a-wrapper/issues/159).
+The check verifies the handshake and exits without creating a session or sending a prompt. Sign in using the agent's own CLI when required. A successful handshake can still be followed by an authentication error at session creation or prompt execution.
+
+The [Copilot CLI sample](agents/copilot/config.json) shows the configuration for an installed agent. Replace the example workspace path before running it.
+
+For OpenCode, use `"command": "opencode"` and `"args": ["acp"]` with a model configured in the workspace. Supply the names of any extra launch variables in `inheritEnv` and keep their values in the operator's environment. The wrapper launches the configured executable directly. On Windows, use a native executable or specify the appropriate interpreter explicitly for a script.
+
+The server defaults to `127.0.0.1:3050`. Optional settings include `session.maxContexts` (4), `session.idleTimeoutMs` (300000), `acp.initializeTimeoutMs` (10000), `timeouts.sessionTimeoutMs` (15000), `timeouts.promptTimeoutMs` (600000), and `timeouts.cancelGraceMs` (1500, maximum 2000).
+
+## Behavior and compatibility
+
+- Text parts stream through per-turn artifacts. Follow-up tasks with the same context reuse the session while its child is live.
+- ACP tool approval requests use A2A `input-required`. Reply with the same task and the selected interaction option. Agent-native tools and their local policy still apply. The working directory does not contain the agent's filesystem access.
+- ACP `cancelled` confirms a stop if the connection is healthy. Other results discard the session. An unconfirmed retirement keeps its process slot and blocks replacement work on the same context. POSIX cleanup checks the owned process group. Windows cleanup covers the direct child.
+- Sessions are in memory. Expiry, an unconfirmed stop, process failure, and wrapper restarts can remove conversation continuity. Filesystem and terminal callbacks, MCP injection, attachment inputs, native steering, and ACP v2 are outside this release.
+
+| Agent tested on macOS | Streaming and stored text | Follow-up context | A2A permission denial | Cancellation |
+| --- | --- | --- | --- | --- |
+| Copilot CLI 1.0.80 (ACP handshake identity, existing account) | Passed | Passed | Passed | Returned `end_turn`; follow-up opened a new session |
+| OpenCode 1.19.6 (deterministic local OpenAI-compatible model) | Passed | Passed | Passed | Returned `cancelled`; follow-up reused the session |
+
+Run the opt-in smoke test in a disposable workspace with an agent and model that support tool calls and require approval for shell commands:
+
+```sh
+node a2a-acp/scripts/smoke.mjs /path/to/agent.json
+```
+
+It sends synthetic text, denies a harmless command, cancels a streamed response, and checks a follow-up through the normal A2A HTTP endpoint. The agent's model may use account credits. Automated CI uses a credential-free ACP fixture.
+
+See the [provider design](../docs/design/a2a-acp.md) and [deployment security guidance](../docs/guides/security.md).

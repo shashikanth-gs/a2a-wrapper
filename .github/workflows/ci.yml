@@ -5,7 +5,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, a2a-acp]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -46,6 +46,10 @@ jobs:
 
       - name: Check documentation wording and the generated README block
         run: npm run check:claims
+
+      - name: Verify ACP package contents
+        if: hashFiles('a2a-acp/package.json') != ''
+        run: npm pack -w a2a-acp --dry-run
 
   antigravity-python-smoke:
     name: Antigravity Python Setup Smoke
