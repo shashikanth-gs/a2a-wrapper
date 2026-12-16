@@ -1,0 +1,8 @@
+{
+  "acp": {
+    "command": "agy",
+    "args": ["acp", "--stdio", "--include-default-customizations=false"],
+    "workingDirectory": "/absolute/path/to/workspace",
+    "inheritEnv": []
+  }
+}

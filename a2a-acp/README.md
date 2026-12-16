@@ -20,6 +20,8 @@ For OpenCode, use `"command": "opencode"` and `"args": ["acp"]` with a model con
 
 For Kiro, install the standalone CLI and run `kiro-cli login` before starting the wrapper. The ACP handshake can succeed even when session creation still requires CLI sign-in. Use the [Kiro CLI sample](agents/kiro/config.json) for the tested V3 harness and untrusted workspace mode, which disables hooks during the smoke test. [Kiro ACP documentation](https://kiro.dev/docs/cli/acp/)
 
+For Antigravity CLI, sign in to `agy` and use the [Antigravity CLI sample](agents/antigravity/config.json). This uses Google's native ACP subprocess. Antigravity's own permission policy can allow sandboxed commands before asking the ACP client, so select an action that requires approval when testing a denial. [Antigravity ACP documentation](https://antigravity.google/docs/cli/acp/) · [Agent permissions](https://antigravity.google/docs/agent-settings/)
+
 The server defaults to `127.0.0.1:3050`. Optional settings include `session.maxContexts` (4), `session.idleTimeoutMs` (300000), `acp.initializeTimeoutMs` (10000), `timeouts.sessionTimeoutMs` (15000), `timeouts.promptTimeoutMs` (600000), and `timeouts.cancelGraceMs` (1500, maximum 2000).
 
 ## Behavior and compatibility
@@ -34,6 +36,7 @@ The server defaults to `127.0.0.1:3050`. Optional settings include `session.maxC
 | Copilot CLI 1.0.80 (ACP handshake identity, existing account) | Passed | Passed | Passed | Returned `end_turn`; follow-up opened a new session |
 | OpenCode 1.19.6 (deterministic local OpenAI-compatible model) | Passed | Passed | Passed | Returned `cancelled`; follow-up reused the session |
 | Kiro CLI 3.11.0 (V3 harness, CLI sign-in) | Passed | Passed | Passed | Confirmed stop; follow-up reused the session |
+| Antigravity CLI 1.5.32 (`agy acp`, cached CLI sign-in) | Passed | Passed | Passed for an edit to an existing test file outside the workspace | Confirmed stop; follow-up reused the session |
 
 Run the opt-in smoke test in a disposable workspace with an agent and model that support tool calls and require approval for shell commands:
 
