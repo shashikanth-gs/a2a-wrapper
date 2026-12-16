@@ -1,4 +1,8 @@
 {
+  "agentCard": {
+    "name": "Kiro CLI via ACP",
+    "description": "Kiro CLI over ACP."
+  },
   "acp": {
     "command": "kiro-cli",
     "args": ["acp", "--agent-engine=v3", "--workspace-trust=untrusted"],

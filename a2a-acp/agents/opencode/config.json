@@ -1,0 +1,9 @@
+{
+  "agentCard": { "name": "OpenCode via ACP", "description": "OpenCode CLI exposed through A2A." },
+  "acp": {
+    "command": "opencode",
+    "args": ["acp"],
+    "workingDirectory": "/absolute/path/to/workspace",
+    "inheritEnv": []
+  }
+}

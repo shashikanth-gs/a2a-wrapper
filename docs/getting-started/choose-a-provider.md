@@ -1,8 +1,16 @@
 # Choose a provider
 
-All five wrappers present the same A2A surface: agent card, `message/send`, `message/stream`, tasks, cancel, multi-turn by `contextId`. What differs is the backend behind it, and so what the agent can do, how it is authenticated and how it is kept in check.
+The native wrappers and `a2a-acp` present the same A2A surface: agent card, `message/send`, `message/stream`, tasks, cancel, multi-turn by `contextId`. What differs is the backend behind it, and so what the agent can do, how it is authenticated and how it is kept in check.
 
 Every row below was checked against the source of the current release. What changed since the previous major of each package is in [Upgrading](../guides/upgrading.md).
+
+## Local ACP agents
+
+Use [`a2a-acp`](../../a2a-acp/) when you have a local ACP-compatible CLI. It launches the CLI over stdio and exposes text tasks, streaming, follow-up context, cancellation, and permission forwarding on `127.0.0.1:3050` by default. The CLI manages sign-in, model selection, and its tool policy. See the [runnable profiles](../../examples/acp/) for Copilot CLI, Kiro, Antigravity CLI (`agy`), and OpenCode.
+
+The current ACP provider runs from source. Its configuration covers the executable, workspace, process limits, and timeouts. Native steering, usage reporting, MCP and A2A sub-agent injection, and wrapper-managed OpenTelemetry are outside its current scope. [ACP configuration](../reference/configuration.md#acp-provider)
+
+The comparisons below cover the five native wrappers.
 
 ## Short answers
 
@@ -79,4 +87,4 @@ Costs are never estimated by a wrapper: a number is either what the backend repo
 
 ## Platforms and real-backend runs
 
-`a2a-copilot` and `a2a-claude` run real tasks in CI on Linux, macOS and Windows; all five wrappers build and pass their unit tests on Linux and start from their Docker images. What CI runs on each platform, and which features of each wrapper have been run against the real service, is listed on the [Compatibility](../reference/compatibility.md) page.
+`a2a-copilot` and `a2a-claude` run real tasks in CI on Linux, macOS and Windows; all five native wrappers build and pass their unit tests on Linux and start from their Docker images. What CI runs on each platform, and which features of each wrapper have been run against the real service, is listed on the [Compatibility](../reference/compatibility.md) page.

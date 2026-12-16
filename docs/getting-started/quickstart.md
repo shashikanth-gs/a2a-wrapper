@@ -1,6 +1,6 @@
 # Quickstart
 
-Start one wrapper, read its agent card, send it a message. Every wrapper works the same way from the outside, so the client side below is identical for all five.
+Start one wrapper, read its agent card, send it a message. The HTTP request shape is shared by the native wrappers and `a2a-acp`.
 
 You need Node 20 or later (Node 20.19+ or 22.12+ for a2a-copilot, the Copilot SDK's own requirement). Shell commands are written for bash or zsh; on Windows use Git Bash or WSL, or the PowerShell form given in step 2.
 
@@ -13,7 +13,7 @@ You need Node 20 or later (Node 20.19+ or 22.12+ for a2a-copilot, the Copilot SD
 
 ## 1. Start an agent
 
-Pick one. No config file is needed for a first run: every wrapper has built-in defaults.
+Pick a backend below. The native wrappers can start with their built-in config defaults.
 
 The commands below pass `--hostname 127.0.0.1`, so the agent is reachable only from your own machine. To put an agent on a network, follow the [production checklist](../guides/security.md#production-checklist) in the Security Guide.
 
@@ -69,7 +69,11 @@ a2a-antigravity --hostname 127.0.0.1 --workspace /path/to/a/scratch/dir
 
 Listens on port 3040.
 
-When a wrapper is up it prints its URLs: the agent card, the JSON-RPC endpoint, the REST endpoint and `/health`.
+### Local ACP agent
+
+Use [the ACP examples](../../examples/acp/) to build from source and prepare a config for Copilot CLI, Kiro CLI, Antigravity CLI (`agy`), or OpenCode. The default endpoint is `http://127.0.0.1:3050`. The examples include an ACP handshake check and a first A2A task.
+
+The native wrappers print their agent card, JSON-RPC, REST and `/health` URLs at startup.
 
 ## 2. Talk to it
 
@@ -120,13 +124,13 @@ Three things to know when you read it:
 
 - **The answer is the artifact named `response`.** A task can also carry artifacts whose name starts with `trace.` (lifecycle, tool calls, usage). Those are for telemetry, not for the reader. Filter on the name.
 - **Send `contextId` back** in the next message (`"contextId": "62f7a72b-..."` inside `message`) to continue the same conversation.
-- **Token usage** is in `metadata["x-usage"]` on the task, and on the final status event when you stream.
+- **On native wrappers, token usage** is in `metadata["x-usage"]` on the task, and on the final status event when you stream.
 
 For streaming, the v1.0 wire format and the REST binding, see [What is A2A](what-is-a2a.md).
 
 ## 3. Give it a config file
 
-A config file sets what the agent says about itself and how the backend runs. Only `agentCard.name` and `agentCard.description` are required by the schema; everything else has a default.
+A config file sets what the agent says about itself and how the backend runs. In the native schemas, only `agentCard.name` and `agentCard.description` are required by the schema; everything else has a default.
 
 ```json
 {
@@ -144,7 +148,7 @@ A config file sets what the agent says about itself and how the backend runs. On
 npx a2a-copilot --config ./config.json
 ```
 
-The backend block has the wrapper's name: `copilot`, `claude`, `opencode`, `codex` or `antigravity`. Each package ships a commented example under `agents/example/config.json` and a JSON schema under `schemas/`. Settings are merged in this order, later wins: built-in defaults, config file, environment variables, CLI flags. The shared keys are in the [Configuration reference](../reference/configuration.md), the backend keys in each wrapper's README.
+For ACP, use the [ACP configuration reference](../reference/configuration.md#acp-provider). The native backend block has the wrapper's name: `copilot`, `claude`, `opencode`, `codex` or `antigravity`. Each package ships a commented example under `agents/example/config.json` and a JSON schema under `schemas/`. Settings are merged in this order, later wins: built-in defaults, config file, environment variables, CLI flags. The shared keys are in the [Configuration reference](../reference/configuration.md), the backend keys in each wrapper's README.
 
 Next steps: add [MCP servers](../reference/configuration.md#config-sections), let the agent [call other agents](../guides/sub-agents.md), or run the [software engineering crew](../../examples/software-engineering-crew/) with two agents.
 
@@ -193,8 +197,9 @@ npm run dev -w a2a-copilot -- --config agents/example/config.json
 | The server starts but every task fails | Usually credentials. A missing key is only a warning at start-up; the backend rejects the first request. Read the wrapper's log. |
 | `codex.workingDirectory does not exist`, or Codex refuses to run | `--workspace` must exist and be a Git repository. |
 | Tasks fail with `Cannot reach OpenCode server` | `opencode serve` is not running at `--opencode-url` (default `http://localhost:4096`). |
-| The server listens on an unexpected address | Check `server.hostname`, `BIND_HOST` and `--hostname` (the flag wins). `HOSTNAME` counts only when it holds an IP address or `localhost`. |
-| A flag seems to do nothing | Unknown flags are ignored without an error. Check the spelling with `--help`. |
+| The server listens on an unexpected address | Check `server.hostname` and `--hostname` first. Native wrappers also read `BIND_HOST` and accept `HOSTNAME` when it holds an IP address or `localhost`. |
+| A flag seems to do nothing | Check the spelling with `--help`. Native wrappers may ignore unknown flags, while the ACP CLI rejects them. |
+| ACP handshake passes but the first task fails | Sign in using the selected CLI and verify its configured model. See the [ACP examples](../../examples/acp/). |
 | Port already in use | `--port <n>`. Copilot and OpenCode both default to 3000. |
 
 ## What on this page was actually run

@@ -11,7 +11,7 @@ Every package had a major release together, and minor releases followed. This pa
 | `a2a-claude` | 0.4.x | 1.0.0 | 1.1.0 |
 | `a2a-antigravity` | 0.2.x | 1.0.0 | 1.1.0 |
 
-Only `@a2a-wrapper/core` goes from 2.x to 3.x. `a2a-copilot`, `a2a-opencode` and `a2a-codex` go from 1.x to 2.0, `a2a-claude` from 0.4 to 1.0 and `a2a-antigravity` from 0.2 to 1.0; a2a-copilot then went on to 3.0. All five current wrappers depend on core 3.1.0. The npm badges on the [front page](../../README.md#pick-a-provider) show the current patch versions. What the releases after the majors changed is in [Since the majors](#since-the-majors-core-31-and-the-wrapper-minors).
+Only `@a2a-wrapper/core` goes from 2.x to 3.x. `a2a-copilot`, `a2a-opencode` and `a2a-codex` go from 1.x to 2.0, `a2a-claude` from 0.4 to 1.0 and `a2a-antigravity` from 0.2 to 1.0; a2a-copilot then went on to 3.0. Those five native wrapper releases depend on core 3.1.0. The npm badges on the [front page](../../README.md#pick-a-provider) show the current patch versions. What the releases after the majors changed is in [Since the majors](#since-the-majors-core-31-and-the-wrapper-minors).
 
 ```bash
 npm install a2a-claude@latest

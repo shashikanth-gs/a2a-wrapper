@@ -1,6 +1,6 @@
 # Restarts and persistence
 
-Short version: **started from the CLI, a wrapper keeps everything in memory.** After a restart, tasks are gone and the next message on a `contextId` starts a new backend session. Keeping state across restarts is possible when you embed a wrapper in your own program and give it your own stores. No persistent store ships yet ([#69](https://github.com/shashikanth-gs/a2a-wrapper/issues/69)).
+Short version: **started from the CLI, a wrapper keeps everything in memory.** After a restart, tasks are gone and the next message on a `contextId` starts a new backend session. Keeping state across restarts is possible when you embed a native wrapper in your own program and give it your own stores. No persistent store ships yet ([#69](https://github.com/shashikanth-gs/a2a-wrapper/issues/69)).
 
 > The two stores described here (`runStore`, `taskStore`) arrived with `@a2a-wrapper/core` 3.0 and the wrapper majors built on it. Earlier versions have neither option.
 
@@ -23,7 +23,7 @@ One exception: `a2a-antigravity` with `antigravity.saveDir` and a fixed `antigra
 
 ## Embedded, with your own stores
 
-Every wrapper exports `createA2AServer(config, options)`. Pass implementations of core's `RunStore` and `TaskStore` interfaces:
+The native wrappers export `createA2AServer(config, options)`. Pass implementations of core's `RunStore` and `TaskStore` interfaces:
 
 <!-- snippet-prelude: type Opts = NonNullable<Parameters<typeof import("a2a-claude").createA2AServer>[1]>; declare const myRunStore: NonNullable<Opts["runStore"]>; declare const myTaskStore: NonNullable<Opts["taskStore"]>; -->
 ```typescript
@@ -51,7 +51,11 @@ Rules that are easy to get wrong:
 
 The interfaces and what each method must guarantee are in the [core README](../../packages/core/README.md#task-store). The per-backend details are in each wrapper's README under "Conversations and restarts" (a2a-antigravity: "Sessions and resume").
 
-## Session lifetime settings
+## ACP sessions
+
+`a2a-acp` binds each live context to a child process and uses in-memory stores. After idle expiry, a child failure, an unconfirmed cancellation, or a wrapper restart, the next turn may need a new ACP session. Its `createA2AServer(config)` API takes only the config. Tune the context cap and idle expiry with [`session.maxContexts` and `session.idleTimeoutMs`](../reference/configuration.md#acp-provider).
+
+## Native session lifetime settings
 
 | Key | a2a-copilot, a2a-claude, a2a-codex, a2a-antigravity | a2a-opencode |
 |---|---|---|

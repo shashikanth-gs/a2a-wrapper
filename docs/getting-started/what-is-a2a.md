@@ -30,11 +30,13 @@ stateDiagram-v2
     rejected --> [*]
 ```
 
-`input-required` only happens when you turn on permission prompts (see [Working with a running task](../guides/running-tasks.md)). By default a wrapper runs headless and never asks.
+An `input-required` task is waiting for a reply, for example to a tool permission request. Native wrappers can opt into permission prompts. The ACP wrapper forwards requests that its agent sends. [Working with a running task](../guides/running-tasks.md)
 
-## MCP and A2A
+## MCP, ACP and A2A
 
-They solve different problems and are used together. MCP connects an agent to tools: a file system, a database, an API. A2A connects an agent to other agents, which have their own tools, their own model and their own judgement. A wrapper in this repository is an A2A server on the outside and an MCP client on the inside. It can also present other A2A agents to its model as MCP tools, see [Sub-agents](../guides/sub-agents.md).
+They solve different problems and are used together. MCP connects an agent to tools: a file system, a database, an API. A2A connects an agent to other agents, which have their own tools, their own model and their own judgement. Native wrappers can also present other A2A agents to their model as MCP tools. [Sub-agents](../guides/sub-agents.md)
+
+Agent Client Protocol (ACP) connects a local client, such as an editor, to a coding agent. `a2a-acp` acts as the ACP client over stdio and serves the agent to remote clients over A2A. [ACP examples](../../examples/acp/)
 
 ## One exchange
 
@@ -143,7 +145,7 @@ Standard A2A covers everything on this page. For a few things the protocol leave
 
 | Key | Where | Meaning |
 |---|---|---|
-| `x-usage` | Task and final status metadata | Token counts, model, duration, cost if known |
+| `x-usage` | Task and final status metadata | Native backend token counts, model, duration, cost if known |
 | `urn:a2a-wrapper:usage:v1` | Same place | The same in a versioned shape, with a per-model breakdown where available |
 | `urn:a2a-wrapper:delivery:v1` | Message metadata | How a message to a running task is delivered: `queue`, `steer`, `interrupt` |
 | `urn:x-a2a:trace:v1` | Artifact extension | Marks `trace.*` sideband artifacts |
