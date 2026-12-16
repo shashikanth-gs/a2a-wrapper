@@ -48,6 +48,7 @@ flowchart TD
 | a2a-opencode on OpenCode 1.x | Yes | Falls back to `queue` | Yes |
 | a2a-codex | Yes | Falls back to `queue` | Yes, by ending the Codex process for that turn |
 | a2a-antigravity | Yes | Falls back to `queue` | Yes |
+| a2a-acp | Yes | Falls back to `queue` | Yes. Session reuse depends on stop confirmation |
 
 A fallback is never silent. The result says `queued` with the reason `steer-unsupported`.
 
@@ -60,15 +61,17 @@ Things that surprise people:
 
 ## Cancel
 
-`tasks/cancel` (v1.0: `CancelTask`) ends the task. The task is reported `canceled` first, exactly once, and the backend turn is then stopped in the background, so the reply does not wait for the backend. Queued messages and pending questions for that task are dropped. The conversation is kept: the next message on the same `contextId` continues the session.
+`tasks/cancel` (v1.0: `CancelTask`) ends the task. The task is reported `canceled` first, exactly once, and the backend turn is then stopped in the background, so the reply does not wait for the backend. Queued messages and pending questions for that task are dropped. With ACP, the next message can reuse the session only when the agent confirms the stop. An unconfirmed stop retires the child process. See the [ACP compatibility matrix](../../a2a-acp/#behavior-and-compatibility).
 
 Before a2a-copilot 2.0 a cancel marked the task without stopping the Copilot turn, and before a2a-codex 2.0 a cancel could miss the running task.
 
 ## Permission prompts and questions
 
-By default a wrapper is headless. Nobody is asked anything, and what the agent may do is decided by the backend's own settings (see the table in [Choose a provider](../getting-started/choose-a-provider.md#permissions)).
+The native wrappers are headless by default. Nobody is asked anything, and what the agent may do is decided by the backend's own settings (see the table in [Choose a provider](../getting-started/choose-a-provider.md#permissions)).
 
 a2a-copilot, a2a-claude, a2a-opencode and a2a-antigravity can instead pass permission requests and the model's questions to the A2A client (`mode: "ask"`). **a2a-codex cannot**: Codex never asks anybody, so its `interactions` section only knows `auto` and `allow-all` (`mode: "ask"` is accepted but has no effect: it runs as `auto`, with a warning).
+
+`a2a-acp` always forwards permission requests that the CLI sends. The CLI’s own tool policy determines when it asks. Use the same task and the chosen interaction option as in the reply example below. This provider handles tool permissions. The mode and auto-answer rules shown here apply to native wrappers.
 
 ```json
 {
@@ -111,13 +114,13 @@ sequenceDiagram
 
 #### Matching rules the same way on every provider
 
-A rule's `match` takes `kind`, `action`, `risk`, `tool`, `mcpServer` and `mcpTool` (each a string or a list; every field given must match). `tool` is provider-native (Copilot and Antigravity `server/tool`, Claude `mcp__server__tool`, OpenCode `server_tool`), so a rule written on it does not carry over. For an MCP call (`action: "mcp"`) every wrapper also sets `mcpServer` (the server as configured) and `mcpTool` (the tool's own name on it), so one rule can name an MCP server on every provider that asks:
+A rule's `match` takes `kind`, `action`, `risk`, `tool`, `mcpServer` and `mcpTool` (each a string or a list; every field given must match). `tool` is provider-native (Copilot and Antigravity `server/tool`, Claude `mcp__server__tool`, OpenCode `server_tool`), so a rule written on it does not carry over. For an MCP call (`action: "mcp"`) native wrappers that forward it also set `mcpServer` (the server as configured) and `mcpTool` (the tool's own name on it), so one rule can name an MCP server on every provider that asks:
 
 ```json
 { "match": { "action": "mcp", "mcpServer": "vault" }, "answer": { "decline": true } }
 ```
 
-`risk` is the same on every wrapper, by `action`:
+Native wrappers use the same `risk` labels by `action`:
 
 | `action` | `risk` |
 |---|---|
@@ -137,7 +140,7 @@ Remember that the endpoint has no authentication: anyone who can reach the port 
 
 ### `allow-all`: no permissions at all
 
-`interactions.mode: "allow-all"` means "accept everything, nobody is ever asked". Core never presents an interaction in this mode, and each wrapper translates it into whatever its backend needs. **Use it only inside a container or VM you can throw away**: every wrapper logs a loud warning at start-up, and one line stating the effective access.
+On native wrappers, `interactions.mode: "allow-all"` means "accept everything, nobody is ever asked". Core never presents an interaction in this mode, and each wrapper translates it into whatever its backend needs. **Use it only inside a container or VM you can throw away**: each native wrapper logs a warning at start-up, and one line stating the effective access.
 
 ```json
 { "interactions": { "mode": "allow-all" } }

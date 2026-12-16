@@ -2,12 +2,13 @@
 
 Expose an installed Agent Client Protocol (ACP) coding agent through the shared A2A server. This wrapper uses stable ACP v1 over stdio and the [official ACP TypeScript SDK](https://agentclientprotocol.github.io/typescript-sdk/).
 
+Start with the [runnable examples](../examples/acp/) for **Copilot CLI**, **Kiro CLI**, **Antigravity CLI (`agy`)**, and **OpenCode**. Each profile comes with a launch config, a first A2A request, and a smoke test.
+
 ## Run from this repository
 
 ```sh
-npm install
-npm run build -w @a2a-wrapper/core
-npm run build -w a2a-acp
+npm ci
+npm run build -w @a2a-wrapper/core -w a2a-acp
 node a2a-acp/dist/cli.js --agent-json /path/to/agent.json --check
 node a2a-acp/dist/cli.js --agent-json /path/to/agent.json
 ```
@@ -16,7 +17,7 @@ The check verifies the handshake and exits without creating a session or sending
 
 The [Copilot CLI sample](agents/copilot/config.json) shows the configuration for an installed agent. Replace the example workspace path before running it.
 
-For OpenCode, use `"command": "opencode"` and `"args": ["acp"]` with a model configured in the workspace. Supply the names of any extra launch variables in `inheritEnv` and keep their values in the operator's environment. The wrapper launches the configured executable directly. On Windows, use a native executable or specify the appropriate interpreter explicitly for a script.
+For OpenCode, use the [OpenCode sample](agents/opencode/config.json) with a model configured in the workspace. Supply the names of any extra launch variables in `inheritEnv` and keep their values in the operator's environment. The wrapper launches the configured executable directly. On Windows, use a native executable or specify the appropriate interpreter explicitly for a script.
 
 For Kiro, install the standalone CLI and run `kiro-cli login` before starting the wrapper. The ACP handshake can succeed even when session creation still requires CLI sign-in. Use the [Kiro CLI sample](agents/kiro/config.json) for the tested V3 harness and untrusted workspace mode, which disables hooks during the smoke test. [Kiro ACP documentation](https://kiro.dev/docs/cli/acp/)
 
@@ -38,12 +39,13 @@ The server defaults to `127.0.0.1:3050`. Optional settings include `session.maxC
 | Kiro CLI 3.11.0 (V3 harness, CLI sign-in) | Passed | Passed | Passed | Confirmed stop; follow-up reused the session |
 | Antigravity CLI 1.5.32 (`agy acp`, cached CLI sign-in) | Passed | Passed | Passed for an edit to an existing test file outside the workspace | Confirmed stop; follow-up reused the session |
 
-Run the opt-in smoke test in a disposable workspace with an agent and model that support tool calls and require approval for shell commands:
+Run the opt-in smoke test in a disposable workspace. Select the file probe if the CLI’s tool policy allows the harmless shell command without asking.
 
 ```sh
 node a2a-acp/scripts/smoke.mjs /path/to/agent.json
+node a2a-acp/scripts/smoke.mjs /path/to/agent.json --permission-probe file
 ```
 
-It sends synthetic text, denies a harmless command, cancels a streamed response, and checks a follow-up through the normal A2A HTTP endpoint. The agent's model may use account credits. Automated CI uses a credential-free ACP fixture.
+It sends synthetic text, denies a shell command or test file edit, cancels a streamed response, and checks a follow-up through the normal A2A HTTP endpoint. The agent's model may use account credits. Automated CI uses a credential-free ACP fixture.
 
-See the [provider design](../docs/design/a2a-acp.md) and [deployment security guidance](../docs/guides/security.md).
+See the [configuration reference](../docs/reference/configuration.md#acp-provider), [provider design](../docs/design/a2a-acp.md) and [deployment security guidance](../docs/guides/security.md).

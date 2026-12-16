@@ -1,4 +1,8 @@
 {
+  "agentCard": {
+    "name": "Copilot CLI via ACP",
+    "description": "GitHub Copilot CLI over ACP."
+  },
   "acp": {
     "command": "copilot",
     "args": ["--acp", "--stdio", "--no-auto-update", "--no-custom-instructions", "--disable-builtin-mcps", "--no-remote"],

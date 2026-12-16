@@ -1,8 +1,10 @@
 # Observability
 
-How to collect traces from `a2a-*` wrappers with [OpenTelemetry](https://opentelemetry.io/), and how that relates to A2A sideband `trace.*` artifacts.
+How to collect traces from the native wrappers with [OpenTelemetry](https://opentelemetry.io/), and how that relates to A2A sideband `trace.*` artifacts.
 
 Everything on this page needs `@a2a-wrapper/core` 3.0.0 or later and the wrapper releases built on it. Core 2.x has no OpenTelemetry support, no `otel` config section and no `events.transport: "both"`.
+
+`a2a-acp` uses the shared A2A task lifecycle. Its config has no `otel` or `events` section, and it does not report token usage.
 
 ## Two channels (keep both)
 
@@ -311,7 +313,7 @@ Full matrix + gateway metadata mapping: [otel-attribute-ownership.md](../referen
 
 ## Usage / tokens — do not double-count
 
-Backends (Copilot, Claude, Codex, …) already report tokens via SDK events. We keep that on the **A2A sideband** always — that is not OTLP: the final status of a turn carries the summary as `metadata["x-usage"]` and, in core's provider-neutral shape, as `metadata["urn:a2a-wrapper:usage:v1"]`; per-call `trace.usage` artifacts are published only where a wrapper has `features.trackUsage` on. The usage is also sent through the configured **event transport** (HTTP collector or custom) as the `usage` field of the `agent_finished` event, and of `agent_error` with what was spent before the failure (`null` when no call was made), so a collector can account for worker usage without reading the A2A response. All five wrappers do this; the shape of `usage` differs per wrapper (Copilot and OpenCode send the `x-usage` summary, Claude, Codex and Antigravity what their backend reported), so see each package README for the exact payload.
+Backends (Copilot, Claude, Codex, …) already report tokens via SDK events. We keep that on the **A2A sideband** always — that is not OTLP: the final status of a turn carries the summary as `metadata["x-usage"]` and, in core's provider-neutral shape, as `metadata["urn:a2a-wrapper:usage:v1"]`; per-call `trace.usage` artifacts are published only where a wrapper has `features.trackUsage` on. The usage is also sent through the configured **event transport** (HTTP collector or custom) as the `usage` field of the `agent_finished` event, and of `agent_error` with what was spent before the failure (`null` when no call was made), so a collector can account for worker usage without reading the A2A response. All five native wrappers do this; the shape of `usage` differs per wrapper (Copilot and OpenCode send the `x-usage` summary, Claude, Codex and Antigravity what their backend reported), so see each package README for the exact payload.
 
 For **OpenTelemetry**:
 

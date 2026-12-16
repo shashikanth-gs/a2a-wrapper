@@ -80,6 +80,8 @@ LangGraph / ADK / Microsoft Agent Framework
           Google Antigravity SDK / Gemini
 ```
 
+For the `agy` executable, see the [Antigravity CLI ACP example](../examples/acp/). It uses the CLI’s own sign-in and runs `agy acp` through `a2a-acp`.
+
 ## Quick Start
 
 ```bash
@@ -461,7 +463,7 @@ Also `--interactions ask` and `INTERACTIONS_MODE=ask`.
 - **`autoAnswer`**: rules answered without a person, first match wins. With `mode: "auto"` and rules, the same calls are
   held, what no rule answers is denied and questions are not enabled. `match` fields are `kind`, `tool` (the SDK tool
   name, or `server/tool`), `action` (`execute`, `edit`, `read`, `subagent`, `schedule`, `fetch`, `mcp`), `risk`
-  (`low` for reads, `medium` for fetches and MCP tools, `high` for shell, edits, sub-agents, workflows and schedules) and `mcpServer` and `mcpTool` (for an MCP call: the configured server and its tool, the same on every wrapper, so `{ "match": { "action": "mcp", "mcpServer": "vault" }, "answer": { "decline": true } }` works everywhere).
+  (`low` for reads, `medium` for fetches and MCP tools, `high` for shell, edits, sub-agents, workflows and schedules) and `mcpServer` and `mcpTool` (for an MCP call: the configured server and its tool, shared by the native wrappers that support these rules, so `{ "match": { "action": "mcp", "mcpServer": "vault" }, "answer": { "decline": true } }` works everywhere).
 - `timeoutMs` (default 10 minutes) and `onTimeout`: `fail` (default) ends the task, `deny` lets the run go on, denied. The
   prompt timeout (`timeouts.prompt`) does not run while a person decides, and starts again afterwards.
 - A restart loses pending requests.

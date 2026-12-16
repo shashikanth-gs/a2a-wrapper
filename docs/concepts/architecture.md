@@ -15,6 +15,7 @@ flowchart TB
         opencode["a2a-opencode"]
         codex["a2a-codex"]
         antigravity["a2a-antigravity"]
+        acp["a2a-acp"]
     end
 
     core["@a2a-wrapper/core"]
@@ -25,6 +26,7 @@ flowchart TB
     opencode --> core
     codex --> core
     antigravity --> core
+    acp --> core
     core --> sdk
 
     copilot -.-> b1["@microsoft/copilot-sdk"]
@@ -32,6 +34,7 @@ flowchart TB
     opencode -.-> b3["OpenCode server<br/>1.x and 2.x clients"]
     codex -.-> b4["@openai/codex-sdk"]
     antigravity -.-> b5["Python bridge<br/>google-antigravity"]
+    acp -.-> b6["Local CLI<br/>ACP over stdio"]
 ```
 
 No wrapper depends on `@a2a-js/sdk`. If the protocol or its SDK changes, the change is made once, in core.
@@ -64,13 +67,13 @@ A wrapper implements one interface, `ProviderExecutor`, using only core's own ty
 | `info()` | Yes | Id, display name, accepted input and output modes |
 | `initialize()`, `shutdown()` | Yes | Start-up checks, MCP and sub-agent setup, teardown |
 | `run(request, run)` | Yes | Do one turn. Everything the provider says goes through `run`: bind the session, report progress, publish artifacts, ask a question, complete or fail |
-| `abort(run, reason)` | No | Stop a running turn, for a cancel or an interrupt. All five wrappers implement it |
+| `abort(run, reason)` | No | Stop a running turn, for a cancel or an interrupt. All wrappers implement it |
 | `steer(run, message)` | No | Fold a message into the running turn. Implemented by a2a-copilot, a2a-claude and a2a-opencode (on OpenCode 2.x). Without it core queues the message and says so |
 | `abortOrphan(info)` | No | Stop a backend run that a previous process left behind |
 | `probeSession(session)`, `release(session)` | No | Check whether a stored session still exists; free one |
 | `reattach(pending, runs)` | No | Pick up pending questions after a restart. No wrapper implements it yet |
 
-A provider cannot name a task state. It reports what happened (`complete`, `fail`, `ask`, progress), and core decides the state. That is what keeps the five wrappers consistent on the wire.
+A provider cannot name a task state. It reports what happened (`complete`, `fail`, `ask`, progress), and core decides the state. That is what keeps the wrappers consistent on the wire.
 
 ## One request, end to end
 
@@ -121,11 +124,11 @@ One server, both versions, chosen per request from the `A2A-Version` header. The
 
 ## State
 
-Core keeps two stores, both in memory unless you supply your own: the run store (sessions per `contextId`, queued messages, pending questions) and the task store (A2A tasks). The backend keeps its own conversation data. [Restarts and persistence](../guides/restarts-and-persistence.md) describes what that means in practice.
+Core keeps two stores, both in memory unless you supply your own: the run store (sessions per `contextId`, queued messages, pending questions) and the task store (A2A tasks). The native wrappers can use operator-supplied stores. ACP keeps its live session bindings in memory and owns one subprocess per active context. [Restarts and persistence](../guides/restarts-and-persistence.md) describes what that means in practice.
 
 ## Two telemetry channels
 
-A wrapper reports what the agent does in two ways that do not replace each other:
+The native wrappers support both telemetry channels. ACP uses the shared A2A task lifecycle and does not configure OTLP or report token usage.
 
 - **A2A sideband artifacts** (`trace.lifecycle`, `trace.mcp`, `trace.usage`, ...) travel in the task itself, or to an HTTP collector, for orchestrators and A2A clients.
 - **OpenTelemetry spans** go to a collector over OTLP, for tracing platforms. Optional, and off unless configured.

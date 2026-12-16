@@ -2,6 +2,8 @@
 
 This proposal adds `a2a-acp`, a provider that exposes a locally installed Agent Client Protocol (ACP) agent through the existing A2A server. An operator can configure an agent executable and workspace without adding a provider implementation for each agent. Native SDK providers continue to serve integrations that need provider-specific capabilities.
 
+[Runnable profiles](../../examples/acp/) and the [compatibility matrix](../../a2a-acp/#behavior-and-compatibility) document the implementation in this checkout.
+
 ## Initial scope
 
 The first release targets a trusted local operator, one configured agent per wrapper instance, and stable ACP v1 over stdio. It supports text prompts, streamed responses, follow-up turns, tool permission requests, cancellation, and child process cleanup. GitHub Copilot CLI is the initial interoperability target. A second implementation must pass the same checks using configuration alone before the provider is documented as interoperable.

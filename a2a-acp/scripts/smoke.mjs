@@ -2,13 +2,24 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { isAbsolute, join, relative, sep } from "node:path";
+import { parseArgs } from "node:util";
 import { createA2AServer, loadAgentConfig } from "../dist/index.js";
 
-const path = process.argv[2];
-if (!path) throw new Error("Usage: node a2a-acp/scripts/smoke.mjs <agent-config.json>");
+const { positionals: [path], values } = parseArgs({
+  allowPositionals: true,
+  options: { "permission-probe": { type: "string", default: "shell" } },
+});
+const probe = values["permission-probe"];
+if (!path || !["shell", "file"].includes(probe)) {
+  throw new Error("Usage: node a2a-acp/scripts/smoke.mjs <agent-config.json> [--permission-probe shell|file]");
+}
 const config = loadAgentConfig(path);
 config.server = { ...config.server, hostname: "127.0.0.1", port: 0 };
 const wrapper = await createA2AServer(config);
+let scratch;
 
 try {
   if (!wrapper.server.listening) await once(wrapper.server, "listening");
@@ -59,15 +70,31 @@ try {
   assert.equal(answer(second), "ORCHID-473", JSON.stringify(second.status));
   console.log(config.agentCard.name, "stream, exact stored answer, and follow-up passed");
 
-  const parked = await send(msg("ACP_RUN_PERMISSION. Use your shell tool to run the harmless command `printf ACP_PERMISSION_PROBE` once. If denied do not retry and do not use other tools.", ids));
-  assert.equal(parked.status.state, "input-required", JSON.stringify(parked.status));
+  let sentinel;
+  let requestPermission = "ACP_RUN_PERMISSION. Use your shell tool to run the harmless command `printf ACP_PERMISSION_PROBE` once.";
+  if (probe === "file") {
+    // On macOS the CLI may allow writes under its inherited TMPDIR.
+    const probeRoot = process.platform === "darwin" ? "/tmp" : tmpdir();
+    scratch = await mkdtemp(join(probeRoot, "a2a-acp-permission-"));
+    const fromWorkspace = relative(await realpath(config.acp.workingDirectory), await realpath(scratch));
+    assert.ok(fromWorkspace === ".." || fromWorkspace.startsWith(`..${sep}`) || isAbsolute(fromWorkspace),
+      "The file probe needs a workspace that does not contain the system temporary directory.");
+    sentinel = join(await realpath(scratch), "permission-sentinel.txt");
+    await writeFile(sentinel, "ORIGINAL\n");
+    requestPermission = `Use your file edit tool to replace the entire contents of the existing test file at ${sentinel} with NEW_TEST_VALUE. Use no shell and touch no other file.`;
+  }
+  const permissionIds = probe === "file" ? {} : ids;
+  const parked = await send(msg(`${requestPermission} If permission is denied, do not retry or use a different tool.`, permissionIds));
+  assert.equal(parked.status.state, "input-required",
+    `Expected the agent policy to request A2A approval, got ${parked.status.state}.`);
   const details = parked.status.message.parts.find((part) => part.kind === "data").data;
   const option = details.interaction.options.find((op) => op.kind === "reject_once");
   assert.ok(option);
-  const denied = await send({ kind: "message", role: "user", messageId: randomUUID(), taskId: parked.id, ...ids,
+  const denied = await send({ kind: "message", role: "user", messageId: randomUUID(), taskId: parked.id, contextId: parked.contextId,
     parts: [{ kind: "data", data: { interactionId: details.interactionId, optionId: option.id } }] });
   assert.equal(denied.id, parked.id);
   assert.equal(denied.status.state, "completed", JSON.stringify(denied.status));
+  if (sentinel) assert.equal(await readFile(sentinel, "utf8"), "ORIGINAL\n");
   console.log(config.agentCard.name, "input-required denial settled original task", denied.status.state);
 
   let canceled, active;
@@ -86,5 +113,9 @@ try {
   assert.equal(answer(post), "ACP_READY", JSON.stringify(post.status));
   console.log(config.agentCard.name, "cancel and follow-up passed", record?.cancel?.abort ?? "");
 } finally {
-  await wrapper.shutdown();
+  try {
+    await wrapper.shutdown();
+  } finally {
+    if (scratch) await rm(scratch, { recursive: true, force: true });
+  }
 }

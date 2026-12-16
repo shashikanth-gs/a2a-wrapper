@@ -7,10 +7,10 @@ An `a2a-*` wrapper turns a coding agent — one that can read files, edit files 
 ## The short version
 
 1. **The A2A endpoint has no built-in authentication.** The server is built with `UserBuilder.noAuthentication` (see `packages/core/src/server/factory.ts`). Anyone who can reach the port can send the agent tasks.
-2. **The default bind address is `0.0.0.0`** (all interfaces) in every wrapper. Change it unless you mean to expose the agent.
+2. **The native wrappers default to `0.0.0.0`** (all interfaces). ACP defaults to `127.0.0.1`. Choose the bind address before starting an agent.
 3. **Put the agent in a workspace you can afford to lose** — a scratch clone, a container, or a VM — and keep secrets out of it.
 4. **Use the narrowest permission / sandbox mode that still does the job.**
-5. **Out of the box nobody is asked.** The default `interactions.mode` is `auto`: there is no permission prompt, and what the agent may do is decided by the backend's own settings (a2a-copilot approves every request; a2a-opencode allows everything). `interactions.mode: "allow-all"` is a deliberate opt-in that goes further and is never the default: see [`allow-all`](#allow-all-no-permissions-at-all).
+5. **The native wrappers run headless by default.** Their default `interactions.mode` is `auto`: there is no permission prompt, and what the agent may do is decided by the backend's own settings (a2a-copilot approves every request; a2a-opencode allows everything). `interactions.mode: "allow-all"` is a deliberate opt-in that goes further and is never the default: see [`allow-all`](#allow-all-no-permissions-at-all).
 
 > [!WARNING]
 > **a2a-copilot out of the box = remote code execution for whoever can reach the port.** It binds `0.0.0.0` with no authentication, and in the default `auto` mode it approves every permission request (shell commands and file writes included), as the user and with the GitHub token of the process. Bind to `127.0.0.1` (`--hostname 127.0.0.1`), or run it in a container and publish the port on loopback only, as in [Docker](docker.md).
@@ -25,7 +25,7 @@ An `a2a-*` wrapper turns a coding agent — one that can read files, edit files 
 
 `server.hostname` controls the bind address. `server.advertiseHost` / `advertiseProtocol` only change the URLs written into the agent card; they do not restrict who can connect.
 
-The bind address can also come from the `BIND_HOST` environment variable, which overrides the config file (the `--hostname` flag overrides both). The older `HOSTNAME` variable is read only when it holds an IP address or `localhost`; the machine or container name that Docker and many shells put there is ignored. The bind address in effect is logged at startup (`A2A server started` with `bind`).
+For native wrappers, the bind address can also come from the `BIND_HOST` environment variable, which overrides the config file (the `--hostname` flag overrides both). The older `HOSTNAME` variable is read only when it holds an IP address or `localhost`; the machine or container name that Docker and many shells put there is ignored. The bind address in effect is logged at startup (`A2A server started` with `bind`).
 
 Every route is unauthenticated, not only the A2A transports: the agent card, `/health`, and the wrapper routes such as `/context` and OpenCode's `/mcp/status`. `POST /context/build` is an **experimental** endpoint for internal testing. It is not part of the A2A interface and must not be exposed outside: keep it unreachable from outside the host or network, or put a gateway in front that blocks it. It starts a model run, and on a2a-copilot it does so in its own session, which is not subject to `interactions`. In a2a-codex, `POST /context/build` also **writes a file into the workspace**: the model's answer replaces `codex.contextFile` (default `context.md`), and the request may carry its own prompt. So anyone who can reach the port can spend a model turn and overwrite that one file with text they steer. The path is fixed by the config, must be inside the workspace, and is refused when a symlink or junction takes it outside; `GET /context` serves the same file under the same rule. Whoever can reach the port can also cancel a task, answer a pending question and steer a running task.
 
@@ -47,9 +47,11 @@ Each wrapper has its own guardrails. They limit what the *backend* may do inside
 
 `a2a-codex` never asks the A2A client (`interactions.mode: "ask"` has no effect there; it runs as `auto`, with a warning). With `interactions.mode: "ask"` (Claude, Copilot, OpenCode, Antigravity) remember that the endpoint is unauthenticated: whoever can reach it can answer.
 
+`a2a-acp` forwards permission requests emitted by the local CLI. The CLI may allow an action under its own policy without requesting approval. It runs with the operator’s local privileges, and `acp.workingDirectory` sets the starting directory. Keep the endpoint on loopback for local use and configure tool permissions in the CLI. [ACP configuration](../reference/configuration.md#acp-provider)
+
 ### Denying one thing: `autoAnswer` rules
 
-`interactions.autoAnswer` rules answer without a person, first match wins, and a `decline` rule is the same on every wrapper that asks. For an MCP call, match on `mcpServer` (and `mcpTool`) instead of the provider-native `tool` name: `{ "match": { "action": "mcp", "mcpServer": "vault" }, "answer": { "decline": true } }`. Things to know before you rely on a rule:
+`interactions.autoAnswer` rules answer without a person, first match wins, and a `decline` rule is the same on native wrappers that support these rules. For an MCP call, match on `mcpServer` (and `mcpTool`) instead of the provider-native `tool` name: `{ "match": { "action": "mcp", "mcpServer": "vault" }, "answer": { "decline": true } }`. Things to know before you rely on a rule:
 
 - A rule only fires where the wrapper asks about that call. a2a-opencode asks about MCP tools only in `ask` mode, and a2a-codex never asks.
 - In `auto` mode with rules, whatever no rule answers is **denied** in a2a-claude (with `claude.permissionMode: "default"`, the mode in which something is asked at all) and a2a-antigravity, and still **approved** in a2a-copilot (since 3.0.0 a decline rule there really denies; before, the pre-tool hook approved the call first and the rule was ignored) and as `features.autoApprovePermissions` says in a2a-opencode.
@@ -104,7 +106,7 @@ See each package README for the exact options.
 - **OpenCode 2.x servers are password-protected.** Give the wrapper the password through `OPENCODE_SERVER_PASSWORD`, never `opencode.password` in a committed config. This password protects the OpenCode server from the wrapper's side only; it does not add authentication to the wrapper's own A2A endpoint. The password travels as HTTP Basic auth, so keep the wrapper and OpenCode on the same host (or a private network), or put TLS in front of OpenCode, rather than sending it over plain HTTP across an untrusted network.
 - **Assume prompt injection.** An agent reading untrusted files, web pages or issue text can be steered by that content. Combined with shell access, this is the main real-world risk. Don't point an agent with write access at untrusted input and then let it touch anything valuable.
 - **Keep your own API keys private.** Anyone who can reach an unauthenticated agent spends your model quota.
-- **Prefer containers.** Every wrapper ships a [Dockerfile](docker.md); run them with a read-only root filesystem where possible and mount only the workspace.
+- **Prefer containers.** Each native wrapper ships a [Dockerfile](docker.md); run them with a read-only root filesystem where possible and mount only the workspace.
 
 ## 4. Multi-agent setups
 

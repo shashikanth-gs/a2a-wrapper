@@ -21,6 +21,7 @@ a2a-wrapper/
 ├── a2a-opencode/          # a2a-opencode — OpenCode wrapper
 ├── a2a-codex/             # a2a-codex — OpenAI Codex SDK wrapper
 ├── a2a-antigravity/       # a2a-antigravity — Google Antigravity SDK wrapper
+├── a2a-acp/               # a2a-acp — local ACP agents over stdio
 ├── docs/                  # Docs by reader: getting-started, guides, reference, concepts, design
 ├── examples/              # Runnable multi-agent examples and demo stacks
 ├── scripts/               # Repo checks (check-examples) and smoke scripts
@@ -35,6 +36,8 @@ a2a-wrapper/
 - `a2a-opencode/` — A2A wrapper for OpenCode
 - `a2a-codex/` — A2A wrapper for OpenAI Codex SDK
 - `a2a-antigravity/` — A2A wrapper for Google Antigravity SDK using a private Python subprocess
+
+- `a2a-acp/` — ACP client for local coding agents. The [examples](examples/acp/) show profile setup and live tests.
 
 All packages are managed via [npm workspaces](https://docs.npmjs.com/cli/using-npm/workspaces) and built with [Turborepo](https://turbo.build/).
 
@@ -228,7 +231,7 @@ The `a2a-*` workspace glob in the root `package.json` automatically picks up the
    ```bash
    npx changeset
    ```
-5. Open a pull request against `main`. CI will build, typecheck and test on Node.js 20 and 22 (Linux only) and run `npm run check:examples` and `npm run check:claims`. The `Compatibility` workflow sends real tasks to `a2a-copilot` and `a2a-claude` on Linux, macOS and Windows. A pull request that touches code, agent configs or Docker files also runs the `Docker` workflow (`docker/smoke.sh`): it builds each wrapper's image and checks that it starts and reports healthy (build one yourself with `docker build -f a2a-<name>/Dockerfile -t a2a-<name> .`; see [Docker](docs/guides/docker.md)).
+5. Open a pull request against `main`. CI will build, typecheck and test on Node.js 20 and 22 (Linux only) and run `npm run check:examples` and `npm run check:claims`. The `Compatibility` workflow sends real tasks to `a2a-copilot` and `a2a-claude` on Linux, macOS and Windows. A pull request that touches code, agent configs or Docker files also runs the `Docker` workflow (`docker/smoke.sh`): it builds each native wrapper's image and checks that it starts and reports healthy (build one yourself with `docker build -f a2a-<name>/Dockerfile -t a2a-<name> .`; see [Docker](docs/guides/docker.md)).
 6. Address review feedback and ensure CI passes.
 
 ## Code of Conduct
