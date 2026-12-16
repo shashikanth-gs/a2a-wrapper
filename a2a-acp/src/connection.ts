@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { once } from "node:events";
 import { Readable, Writable } from "node:stream";
+import { setTimeout as delay } from "node:timers/promises";
 import {
   client, methods, ndJsonStream, PROTOCOL_VERSION,
   type ClientApp, type ClientConnection, type InitializeResponse,
@@ -47,28 +48,37 @@ export class AcpProcess {
     });
   }
 
-  static async connect(config: AcpLaunchConfig, app: ClientApp = client({ name: "a2a-acp" })): Promise<{
+  static async connect(
+    config: AcpLaunchConfig,
+    app: ClientApp = client({ name: "a2a-acp" }),
+    signal?: AbortSignal,
+    onSpawn?: (process: AcpProcess) => void,
+  ): Promise<{
     process: AcpProcess;
     connection: ClientConnection;
     initialization: InitializeResponse;
   }> {
     await validateLaunchConfig(config);
+    signal?.throwIfAborted();
     let child: ChildProcessWithoutNullStreams;
     try {
       child = spawn(config.command, [...(config.args ?? [])], {
         cwd: config.workingDirectory,
         env: childEnvironment(config.inheritEnv),
         shell: false,
+        detached: process.platform !== "win32",
         windowsHide: true,
         stdio: "pipe",
       });
     } catch {
       throw new AcpConnectionError("spawn", "ACP process could not start (invalid launch options).");
     }
-    const process = new AcpProcess(child);
+    const owned = new AcpProcess(child);
     const deadline = AbortSignal.timeout(config.initializeTimeoutMs ?? 10_000);
+    const cancellation = signal ? AbortSignal.any([signal, deadline]) : deadline;
     try {
-      await once(child, "spawn", { signal: deadline }).catch((error: NodeJS.ErrnoException) => {
+      onSpawn?.(owned);
+      await once(child, "spawn", { signal: cancellation }).catch((error: NodeJS.ErrnoException) => {
         const reason = deadline.aborted ? "startup deadline exceeded" : (error.code === "ENOENT" ? "executable not found" : "launch failed");
         throw new AcpConnectionError("spawn", `ACP process could not start (${reason}).`);
       });
@@ -76,22 +86,22 @@ export class AcpProcess {
         Writable.toWeb(child.stdin),
         Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>,
       ));
-      process.connection = connection;
+      owned.connection = connection;
       const initialization = await connection.agent.request(methods.agent.initialize, {
         protocolVersion: PROTOCOL_VERSION,
         clientCapabilities: {},
         clientInfo: { name: "a2a-acp", version: "0.1.0" },
-      }, { cancellationSignal: deadline, stopWaitingOnCancel: true });
+      }, { cancellationSignal: cancellation, stopWaitingOnCancel: true });
       if (initialization.protocolVersion !== PROTOCOL_VERSION) {
         throw new AcpConnectionError("initialize", "The agent did not negotiate ACP v1.");
       }
       // An initialized connection can still advertise login methods.
-      return { process, connection, initialization };
+      return { process: owned, connection, initialization };
     } catch (error) {
-      await process.close();
+      await owned.close();
       if (error instanceof AcpConnectionError) throw error;
       const reason = deadline.aborted ? "deadline exceeded" : "connection closed or invalid handshake";
-      throw new AcpConnectionError("initialize", `ACP initialization failed (${reason}, ${process.stderrBytes} stderr bytes).`);
+      throw new AcpConnectionError("initialize", `ACP initialization failed (${reason}, ${owned.stderrBytes} stderr bytes).`);
     }
   }
 
@@ -102,11 +112,39 @@ export class AcpProcess {
   private async stop(): Promise<void> {
     this.connection?.close();
     this.child.stdin.end();
-    if (await exitsWithin(this.exited, 250)) return;
-    this.child.kill("SIGTERM");
-    if (await exitsWithin(this.exited, 750)) return;
-    this.child.kill("SIGKILL");
-    if (await exitsWithin(this.exited, 750)) return;
+    if (await this.stoppedWithin(250)) return;
+    this.signal("SIGTERM");
+    if (await this.stoppedWithin(750)) return;
+    this.signal("SIGKILL");
+    if (await this.stoppedWithin(750)) return;
     throw new AcpConnectionError("cleanup", "ACP child process exit could not be confirmed.");
+  }
+
+  private async stoppedWithin(ms: number): Promise<boolean> {
+    const deadline = Date.now() + ms;
+    if (!await exitsWithin(this.exited, ms)) return false;
+    const pid = this.child.pid;
+    if (process.platform === "win32" || pid === undefined) return true;
+    do {
+      if (!this.signalGroup(pid, 0)) return true;
+      await delay(Math.min(25, Math.max(0, deadline - Date.now())));
+    } while (Date.now() < deadline);
+    return false;
+  }
+
+  private signal(signal: NodeJS.Signals): void {
+    const pid = this.child.pid;
+    if (process.platform !== "win32" && pid !== undefined) this.signalGroup(pid, signal);
+    else this.child.kill(signal);
+  }
+
+  private signalGroup(pid: number, signal: NodeJS.Signals | 0): boolean {
+    try {
+      process.kill(-pid, signal);
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
+      throw new AcpConnectionError("cleanup", "Could not verify or signal the ACP child process group.");
+    }
   }
 }

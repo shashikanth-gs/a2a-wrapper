@@ -1,0 +1,146 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { createProviderTestServer, stateName } from "@a2a-wrapper/core";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { AcpProvider } from "../provider.js";
+import { AcpProcess } from "../connection.js";
+import type { AcpAgentConfig } from "../config.js";
+
+const fixture = fileURLToPath(new URL("./fixtures/agent.mjs", import.meta.url));
+let cwd: string;
+let provider: AcpProvider | undefined;
+beforeEach(async () => { cwd = await mkdtemp(join(tmpdir(), "acp-provider-test-")); });
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await provider?.shutdown();
+  provider = undefined;
+  await rm(cwd, { recursive: true, force: true });
+});
+
+function start(mode = "default", options: Partial<AcpAgentConfig> = {}, abortTimeoutMs = 2_500) {
+  provider = new AcpProvider({
+    agentCard: { name: "ACP fixture", description: "Test agent" },
+    server: {},
+    acp: { command: process.execPath, args: [fixture, mode, join(cwd, "pid")], workingDirectory: cwd },
+    ...options,
+  });
+  return createProviderTestServer(provider, { registry: { interactionPolicy: { mode: "ask" }, abortTimeoutMs } });
+}
+
+function text(task: any): string {
+  return task.artifacts?.flatMap((a: any) => a.parts.map((p: any) => p.content.value)).join("") ?? "";
+}
+
+it("streams text once, keeps context across tasks and isolates other contexts", async () => {
+  const server = start();
+  const stream = await server.stream({ text: "two chunks" });
+  expect(stream.error).toBeUndefined();
+  const id = stream.events.find((e) => e.payload.$case === "task").payload.value.id;
+  expect(text(await server.getTask(id))).toBe("two chunks!");
+  const [first, second] = await Promise.all([
+    server.send({ contextId: "first", text: "remember cedar" }),
+    server.send({ contextId: "second", text: "remember pine" }),
+  ]);
+  expect(first.id).not.toBe(second.id);
+  expect(text(await server.send({ contextId: "first", text: "recall" }))).toBe("cedar");
+  expect(text(await server.send({ contextId: "second", text: "recall" }))).toBe("pine");
+});
+
+it("classifies session authentication failures without starting the prompt", async () => {
+  const task = await start("auth").send({ text: "who" });
+  expect(stateName(task.status.state)).toBe("failed");
+  expect(task.metadata?.code).toBe("auth");
+  expect(task.status.message.parts[0].content.value).toContain("requires sign-in");
+  expect(text(task)).toBe("");
+});
+
+it("rejects unsupported input parts before starting an agent", async () => {
+  const task = await start().send({ parts: [{ content: { $case: "data", value: { input: "unsupported" } } }] });
+  expect(stateName(task.status.state)).toBe("rejected");
+});
+
+it("reclaims idle capacity and recovers a context whose binding is stale", async () => {
+  const server = start("default", { session: { maxContexts: 1 } });
+  const first = text(await server.send({ contextId: "one", text: "who" }));
+  expect(text(await server.send({ contextId: "two", text: "who" }))).not.toBe(first);
+  const reopened = await server.send({ contextId: "one", text: "who" });
+  expect(stateName(reopened.status.state)).toBe("completed");
+  expect(text(reopened)).not.toBe(first);
+});
+
+it.each(["allow_once", "reject_once"])("responds to the same prompt with %s", async (kind) => {
+  const server = start();
+  const task = await server.send({ text: "permission" });
+  expect(stateName(task.status.state)).toBe("input-required");
+  const pending = task.status.message.parts.find((part: any) => part.content.$case === "data").content.value;
+  const option = pending.interaction.options.find((value: any) => value.kind === kind);
+  const resumed = await server.send({ taskId: task.id, parts: [
+    { content: { $case: "data", value: { interactionId: pending.interactionId, optionId: option.id } } },
+  ] });
+  expect(resumed.id).toBe(task.id);
+  expect(stateName(resumed.status.state)).toBe("completed");
+  expect(text(resumed)).toBe(option.id);
+});
+
+it.each(["default", "ambiguous", "ignore-cancel"])("cancels and reuses only a confirmed session (%s)", async (mode) => {
+  const server = start(mode, { timeouts: { cancelGraceMs: 150 } });
+  const pid = text(await server.send({ text: "who" }));
+  const live = server.startStream({ text: "wait" });
+  await vi.waitFor(() => expect(live.events.some((event) => event.payload.$case === "artifactUpdate")).toBe(true));
+  const id = live.events.find((e) => e.payload.$case === "task").payload.value.id;
+  await server.cancel(id);
+  await live.done;
+  const next = await server.send({ text: "who" });
+  expect(stateName((await server.getTask(id)).status.state)).toBe("canceled");
+  expect(text(await server.getTask(id))).toBe("partial");
+  if (mode === "default") expect(text(next)).toBe(pid);
+  else expect(text(next)).not.toBe(pid);
+});
+
+it("cancels pending approvals without starting a second prompt", async () => {
+  const server = start();
+  const task = await server.send({ text: "permission" });
+  expect(stateName(task.status.state)).toBe("input-required");
+  await server.cancel(task.id);
+  const next = await server.send({ text: "ready" });
+  expect(stateName((await server.getTask(task.id)).status.state)).toBe("canceled");
+  expect(text(next)).toBe("ready");
+});
+
+it("preserves timeout and partial output", async () => {
+  const server = start("default", { timeouts: { promptTimeoutMs: 200 } });
+  const task = await server.send({ text: "wait" });
+  expect(stateName(task.status.state)).toBe("failed");
+  expect(task.metadata?.code).toBe("timeout");
+  expect(text(task)).toBe("partial");
+});
+
+it("keeps a retiring child reserved after core's abort and release deadlines", async () => {
+  const server = start("ambiguous", {}, 100);
+  const original = AcpProcess.prototype.close;
+  let finish!: () => void;
+  const wait = new Promise<void>((resolve) => { finish = resolve; });
+  vi.spyOn(AcpProcess.prototype, "close").mockImplementation(async function (this: AcpProcess) {
+    await wait;
+    return original.call(this);
+  });
+  try {
+    const previous = text(await server.send({ text: "who" }));
+    const live = server.startStream({ text: "wait" });
+    await vi.waitFor(() => expect(live.events.some((event) => event.payload.$case === "artifactUpdate")).toBe(true));
+    await server.cancel(live.events.find((e) => e.payload.$case === "task").payload.value.id);
+    await server.registry.drain();
+    const blocked = await server.send({ text: "who" });
+    expect(blocked.metadata?.code).toBe("unavailable");
+    finish();
+    await vi.waitFor(async () => {
+      const next = await server.send({ text: "who" });
+      expect(stateName(next.status.state)).toBe("completed");
+      expect(text(next)).not.toBe(previous);
+    });
+  } finally {
+    finish();
+  }
+});

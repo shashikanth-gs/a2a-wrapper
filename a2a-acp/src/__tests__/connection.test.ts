@@ -87,6 +87,14 @@ describe("ACP stdio connection", () => {
     }
     await expectExited();
   });
+
+  it.skipIf(process.platform === "win32")("reaps an owned POSIX process group", async () => {
+    const opened = await AcpProcess.connect(launch("descendant"));
+    const descendant = Number(await readFile(`${pidFile}.child`, "utf8"));
+    await opened.process.close();
+    await expectExited();
+    expect(() => process.kill(descendant, 0)).toThrow(/ESRCH/);
+  });
 });
 
 it("loads operator launch config with a loopback server default", async () => {
