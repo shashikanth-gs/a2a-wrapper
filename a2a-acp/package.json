@@ -9,6 +9,12 @@
   "files": ["dist", "agents", "LICENSE", "CHANGELOG.md"],
   "publishConfig": { "access": "public" },
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shashikanth-gs/a2a-wrapper.git",
+    "directory": "a2a-acp"
+  },
+  "bugs": { "url": "https://github.com/shashikanth-gs/a2a-wrapper/issues" },
   "engines": { "node": ">=20" },
   "scripts": {
     "prepack": "node -e \"require('node:fs').copyFileSync('../LICENSE','LICENSE')\"",
