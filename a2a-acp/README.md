@@ -18,6 +18,8 @@ The [Copilot CLI sample](agents/copilot/config.json) shows the configuration for
 
 For OpenCode, use `"command": "opencode"` and `"args": ["acp"]` with a model configured in the workspace. Supply the names of any extra launch variables in `inheritEnv` and keep their values in the operator's environment. The wrapper launches the configured executable directly. On Windows, use a native executable or specify the appropriate interpreter explicitly for a script.
 
+For Kiro, install the standalone CLI and run `kiro-cli login` before starting the wrapper. The ACP handshake can succeed even when session creation still requires CLI sign-in. Use the [Kiro CLI sample](agents/kiro/config.json) for the tested V3 harness and untrusted workspace mode, which disables hooks during the smoke test. [Kiro ACP documentation](https://kiro.dev/docs/cli/acp/)
+
 The server defaults to `127.0.0.1:3050`. Optional settings include `session.maxContexts` (4), `session.idleTimeoutMs` (300000), `acp.initializeTimeoutMs` (10000), `timeouts.sessionTimeoutMs` (15000), `timeouts.promptTimeoutMs` (600000), and `timeouts.cancelGraceMs` (1500, maximum 2000).
 
 ## Behavior and compatibility
@@ -31,6 +33,7 @@ The server defaults to `127.0.0.1:3050`. Optional settings include `session.maxC
 | --- | --- | --- | --- | --- |
 | Copilot CLI 1.0.80 (ACP handshake identity, existing account) | Passed | Passed | Passed | Returned `end_turn`; follow-up opened a new session |
 | OpenCode 1.19.6 (deterministic local OpenAI-compatible model) | Passed | Passed | Passed | Returned `cancelled`; follow-up reused the session |
+| Kiro CLI 3.11.0 (V3 harness, CLI sign-in) | Passed | Passed | Passed | Confirmed stop; follow-up reused the session |
 
 Run the opt-in smoke test in a disposable workspace with an agent and model that support tool calls and require approval for shell commands:
 

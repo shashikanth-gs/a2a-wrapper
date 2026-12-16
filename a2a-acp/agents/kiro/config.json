@@ -1,0 +1,8 @@
+{
+  "acp": {
+    "command": "kiro-cli",
+    "args": ["acp", "--agent-engine=v3", "--workspace-trust=untrusted"],
+    "workingDirectory": "/absolute/path/to/workspace",
+    "inheritEnv": []
+  }
+}
