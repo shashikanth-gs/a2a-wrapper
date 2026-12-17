@@ -1,0 +1,12 @@
+{
+  "agentCard": {
+    "name": "Antigravity CLI via ACP",
+    "description": "Google Antigravity CLI over ACP."
+  },
+  "acp": {
+    "command": "agy",
+    "args": ["acp", "--stdio", "--include-default-customizations=false"],
+    "workingDirectory": "/absolute/path/to/workspace",
+    "inheritEnv": []
+  }
+}

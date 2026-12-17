@@ -1317,6 +1317,7 @@ export class RunRegistry {
         if (!live()) return;
         turn.observable = true;
         if (e.type === "text") turn.text += e.text;
+        else if (e.type === "tool") handle.noteTool(e);
         handle.sink?.event(e);
       },
       artifact(a: CoreArtifact) {
@@ -1605,6 +1606,8 @@ export class RunRegistry {
     // 4. persist (not awaited yet) and publish exactly one canceled status, then close the stream
     const persisted = this.persistTerminal(handle, "canceled", { by: by.id });
     const pub = publish ? publish({ taskId, contextId: handle.contextId }) : handle.sink;
+    // Nothing is published for the run after this, so a tool call that was still going gets its last word here.
+    for (const tool of handle.takeOpenTools()) pub?.event({ ...tool, state: "canceled" });
     pub?.status({ state: "canceled" });
     pub?.finished();
     this.closeRun(handle, "canceled");

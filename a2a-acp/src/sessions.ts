@@ -1,0 +1,190 @@
+/**
+ * The live ACP sessions: one child process per A2A context. This owns their lifetime (start, idle expiry, eviction,
+ * retirement and its retries); what happens during a prompt is in `turn.ts`.
+ */
+import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
+import { client, methods, type ClientConnection, type SessionNotification } from "@agentclientprotocol/sdk";
+import { createLogger } from "@a2a-wrapper/core";
+import { AcpProcess } from "./connection.js";
+import type { AcpAgentConfig } from "./config.js";
+import { answerPermission } from "./permission.js";
+import { publishUpdate } from "./translation.js";
+import type { ActiveTurn } from "./turn.js";
+
+const log = createLogger("acp");
+const CLEANUP_RETRY_MS = { first: 500, max: 30_000 };
+
+export class DeadlineError extends Error {}
+
+export async function within<T>(work: Promise<T>, ms: number): Promise<T> {
+  const timer = new AbortController();
+  try {
+    return await Promise.race([work, delay(ms, undefined, { signal: timer.signal }).then(() => {
+      throw new DeadlineError();
+    })]);
+  } finally {
+    timer.abort();
+  }
+}
+
+export interface Session {
+  readonly contextId: string;
+  /** What core persists for the context. Opaque; resolves to this object while the child lives. */
+  readonly ref: string;
+  readonly startupStop: AbortController;
+  startup?: Promise<void>;
+  process?: AcpProcess;
+  connection?: ClientConnection;
+  sessionId?: string;
+  canClose?: boolean;
+  active?: ActiveTurn;
+  idleTimer?: NodeJS.Timeout;
+  /** Order of last use, for choosing which idle session to give up. */
+  lastUsed: number;
+  retirement?: Promise<void>;
+  /** Set while the last cleanup attempt has failed and another one is scheduled. */
+  cleanupRetry?: { timer: NodeJS.Timeout; delayMs: number };
+}
+
+export interface SessionLimits {
+  maxContexts: number;
+  idleTimeoutMs: number;
+  sessionTimeoutMs: number;
+}
+
+export class SessionPool {
+  private readonly sessions = new Map<string, Session>();
+  private uses = 0;
+  private closed = false;
+
+  constructor(private readonly config: AcpAgentConfig, private readonly limits: SessionLimits) {}
+
+  get stopping(): boolean {
+    return this.closed;
+  }
+
+  get(contextId: string): Session | undefined {
+    return this.sessions.get(contextId);
+  }
+
+  byRef(ref: string): Session | undefined {
+    return [...this.sessions.values()].find((session) => session.ref === ref);
+  }
+
+  /** A new, not yet started session for the context, or `undefined` when no capacity can be freed. */
+  async create(contextId: string): Promise<Session | undefined> {
+    if (this.sessions.size >= this.limits.maxContexts) {
+      const [idle] = [...this.sessions.values()]
+        .filter((session) => session.idleTimer && !session.active && !session.retirement)
+        .sort((a, b) => a.lastUsed - b.lastUsed);
+      if (idle) await this.retire(idle).catch(() => {});
+    }
+    if (this.sessions.size >= this.limits.maxContexts || this.closed) return undefined;
+    const session: Session = { contextId, ref: randomUUID(), startupStop: new AbortController(), lastUsed: 0 };
+    this.sessions.set(contextId, session);
+    return session;
+  }
+
+  claim(session: Session, turn: ActiveTurn): void {
+    clearTimeout(session.idleTimer);
+    session.idleTimer = undefined;
+    session.lastUsed = ++this.uses;
+    session.active = turn;
+  }
+
+  markIdle(session: Session): void {
+    session.active = undefined;
+    session.idleTimer = setTimeout(() => { void this.retire(session).catch(() => {}); }, this.limits.idleTimeoutMs);
+    session.idleTimer.unref();
+  }
+
+  /** Start the child and open its ACP session. */
+  open(session: Session): Promise<void> {
+    return session.startup = this.start(session);
+  }
+
+  private async start(session: Session): Promise<void> {
+    const app = client({ name: "a2a-acp" })
+      .onNotification(methods.client.session.update, ({ params }) => this.update(session, params))
+      .onRequest(methods.client.session.requestPermission, ({ params, signal }) => {
+        const turn = session.active;
+        if (!turn || params.sessionId !== session.sessionId || session.retirement) return { outcome: { outcome: "cancelled" } };
+        const reply = answerPermission(turn, params, signal).finally(() => turn.pending.delete(reply));
+        turn.pending.add(reply);
+        return reply;
+      });
+    const opened = await AcpProcess.connect(this.config.acp, app, session.startupStop.signal, (child) => { session.process = child; });
+    session.connection = opened.connection;
+    session.canClose = Boolean(opened.initialization.agentCapabilities?.sessionCapabilities?.close);
+    const signal = AbortSignal.any([session.startupStop.signal, AbortSignal.timeout(this.limits.sessionTimeoutMs)]);
+    try {
+      const result = await opened.connection.agent.request(methods.agent.session.new, {
+        cwd: this.config.acp.workingDirectory, mcpServers: [],
+      }, { cancellationSignal: signal, stopWaitingOnCancel: true });
+      session.sessionId = result.sessionId;
+    } catch (error) {
+      if (signal.aborted && !session.startupStop.signal.aborted) throw new DeadlineError();
+      throw error;
+    }
+    void opened.connection.closed.then(() => {
+      if (!session.active && !session.retirement) void this.retire(session).catch(() => {});
+    });
+  }
+
+  private update(session: Session, params: SessionNotification): void {
+    const turn = session.active;
+    if (!turn || turn.run.signal.aborted || turn.permissionStop.signal.aborted || params.sessionId !== session.sessionId) return;
+    publishUpdate(turn, params.update);
+  }
+
+  retire(session: Session): Promise<void> {
+    if (!session.retirement) {
+      session.retirement = this.close(session);
+      session.retirement.then(() => { session.cleanupRetry = undefined; }, (error: unknown) => this.scheduleRetry(session, error));
+    }
+    return session.retirement;
+  }
+
+  /** The session stays reserved until its child is confirmed gone, so a failed attempt must be tried again. */
+  private scheduleRetry(session: Session, error: unknown): void {
+    if (this.closed) return;
+    const delayMs = Math.min(session.cleanupRetry ? session.cleanupRetry.delayMs * 2 : CLEANUP_RETRY_MS.first, CLEANUP_RETRY_MS.max);
+    log.warn("ACP child cleanup failed; retrying", {
+      contextId: session.contextId, retryInMs: delayMs, error: error instanceof Error ? error.message : String(error),
+    });
+    const timer = setTimeout(() => {
+      session.retirement = undefined;
+      void this.retire(session).catch(() => {});
+    }, delayMs);
+    timer.unref();
+    session.cleanupRetry = { timer, delayMs };
+  }
+
+  private async close(session: Session): Promise<void> {
+    clearTimeout(session.idleTimer);
+    session.idleTimer = undefined;
+    session.active?.permissionStop.abort();
+    session.startupStop.abort();
+    await session.startup?.catch(() => {});
+
+    if (session.canClose && session.connection && !session.connection.signal.aborted && session.sessionId && !session.active?.prompt) {
+      await within(session.connection.agent.request(methods.agent.session.close, { sessionId: session.sessionId }), 250).catch(() => {});
+    }
+    await session.process?.close();
+    if (this.sessions.get(session.contextId) === session) this.sessions.delete(session.contextId);
+  }
+
+  async shutdown(): Promise<void> {
+    this.closed = true;
+    const results = await Promise.allSettled([...this.sessions.values()].map(async (session) => {
+      clearTimeout(session.cleanupRetry?.timer);
+      // One more attempt for a child whose earlier cleanup failed or fails now.
+      await this.retire(session).catch(() => {
+        session.retirement = undefined;
+        return this.retire(session);
+      });
+    }));
+    if (results.some((result) => result.status === "rejected")) throw new Error("Some ACP child exits could not be confirmed.");
+  }
+}

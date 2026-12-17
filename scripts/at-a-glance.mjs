@@ -35,6 +35,7 @@ const WRAPPERS = [
   { dir: "a2a-opencode", drives: "OpenCode", sdk: "@opencode-ai/sdk" },
   { dir: "a2a-codex", drives: "OpenAI Codex", sdk: "@openai/codex-sdk" },
   { dir: "a2a-antigravity", drives: "Google Antigravity (Gemini)", sdk: "google-antigravity", python: true },
+  { dir: "a2a-acp", drives: "Local ACP agents", sdk: "@agentclientprotocol/sdk", sourceOnly: true },
 ];
 
 /**
@@ -44,26 +45,26 @@ const WRAPPERS = [
 const FACTS = [
   {
     label: "What it is",
-    text: "Five small servers, one per coding agent, that expose the agent over the open [A2A](https://a2a-protocol.org) (Agent2Agent) protocol. One command or one JSON file per agent.",
+    text: "Small servers that expose coding agents over the open [A2A](https://a2a-protocol.org) (Agent2Agent) protocol. Choose a native wrapper or configure a local Agent Client Protocol (ACP) agent.",
   },
   { label: "Protocol", text: "A2A v1.0 and v0.3 on the same port, over JSON-RPC and REST, with streaming over SSE." },
   {
     label: "Interoperable",
-    text: "CI runs the official A2A SDK clients for JavaScript (`@a2a-js/sdk`) and Python (`a2a-sdk`) against `a2a-copilot` and `a2a-claude`: JSON-RPC and REST, A2A v1.0 and v0.3, with and without streaming. The A2A layer is the shared `@a2a-wrapper/core`, the same code in all five wrappers.",
+    text: "CI runs the official A2A SDK clients for JavaScript (`@a2a-js/sdk`) and Python (`a2a-sdk`) against `a2a-copilot` and `a2a-claude`: JSON-RPC and REST, A2A v1.0 and v0.3, with and without streaming. The A2A layer is the shared `@a2a-wrapper/core`, shared by all wrappers.",
   },
   {
     label: "Proven in CI",
-    text: "`a2a-copilot` and `a2a-claude` run real tasks on Linux, macOS and Windows, on Node.js 20, 22 and 24, and inside their Docker containers. All five wrappers build and pass their unit tests on Linux, and start from their Docker images.",
+    text: "`a2a-copilot` and `a2a-claude` run real tasks on Linux, macOS and Windows, on Node.js 20, 22 and 24, and inside their Docker containers. All wrappers build and pass unit tests on Linux. The five native wrappers also have Docker smoke tests.",
   },
   {
     label: "Releases",
-    text: "Stable releases on npm, listed below. Merges to `main` with pending changes are published under the `canary` tag.",
+    text: "The five native wrappers have stable releases on npm. Merges to `main` with pending changes are published under the `canary` tag. ACP runs from source.",
   },
   {
     label: "Approvals",
-    text: "`interactions.mode`: `auto` (the backend's own policy decides), `ask` (permission requests and questions go to the A2A client) or `allow-all` (for containers and VMs).",
+    text: "`interactions.mode`: `auto` (the backend's own policy decides), `ask` (permission requests and questions go to the A2A client) or `allow-all` (for containers and VMs) on native wrappers. ACP forwards permission requests that the agent sends to its client.",
   },
-  { label: "Observability", text: "OpenTelemetry traces, and token usage on every finished task." },
+  { label: "Observability", text: "Native wrappers support OpenTelemetry traces and report token usage from their backends." },
 ];
 
 export function facts() {
@@ -79,7 +80,7 @@ export function facts() {
       const sdkVersion = w.python
         ? pinned(`${w.dir}/requirements.txt`, w.sdk)
         : pkg.dependencies[w.sdk].replace(/^[\^~]/, "");
-      return { name: pkg.name, version: pkg.version, drives: w.drives, sdk: w.sdk, sdkVersion };
+      return { name: pkg.name, version: pkg.version, drives: w.drives, sdk: w.sdk, sdkVersion, ...(w.sourceOnly && { sourceOnly: true }) };
     }),
   };
 }
@@ -88,14 +89,14 @@ export function render() {
   const f = facts();
   const lines = f.facts.map((fact) => `- **${fact.label}.** ${fact.text}`).join("\n");
   const rows = f.wrappers
-    .map((w) => `| [\`${w.name}\`](${w.name}/) | ${w.version} | ${w.drives} | \`${w.sdk}\` ${w.sdkVersion} |`)
+    .map((w) => `| [\`${w.name}\`](${w.name}/) | ${w.version}${w.sourceOnly ? " (from source)" : ""} | ${w.drives} | \`${w.sdk}\` ${w.sdkVersion} |`)
     .join("\n");
   return `## At a glance
 
 ${lines}
 - **Built on** [\`${f.core.name}\`](packages/core/) ${f.core.version} and the official \`@a2a-js/sdk\`. TypeScript, Node.js ${f.node}, ${f.license} license.
 
-| Package | Stable version | Drives | Backend SDK |
+| Package | Version | Drives | Backend SDK |
 |---|---|---|---|
 ${rows}
 `;

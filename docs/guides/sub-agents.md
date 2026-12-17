@@ -1,6 +1,6 @@
 # Sub-agents: let one agent call others
 
-Any wrapper can use other A2A agents as tools. You list them under `subAgents` in the parent's config; the parent's model then sees one tool per remote skill and calls it like any other tool. The remote agents do not have to be wrappers from this repository. Anything that serves an A2A agent card works.
+The native wrappers can use other A2A agents as tools. You list them under `subAgents` in the parent's config; the parent's model then sees one tool per remote skill and calls it like any other tool. The remote agents do not have to be wrappers from this repository. An ACP agent served by [`a2a-acp`](../../a2a-acp/) can be called as a remote agent. The `subAgents` config applies to the native parent wrappers.
 
 ```mermaid
 flowchart LR

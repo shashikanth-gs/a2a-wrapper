@@ -1,0 +1,51 @@
+{
+  "name": "a2a-acp",
+  "version": "0.1.0",
+  "description": "Expose local ACP agents through A2A.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "a2a-acp": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "agents",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shashikanth-gs/a2a-wrapper.git",
+    "directory": "a2a-acp"
+  },
+  "bugs": {
+    "url": "https://github.com/shashikanth-gs/a2a-wrapper/issues"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "prepack": "node -e \"require('node:fs').copyFileSync('../LICENSE','LICENSE')\"",
+    "postpack": "node -e \"require('node:fs').rmSync('LICENSE',{force:true})\"",
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest --run",
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "@a2a-wrapper/core": "3.3.0",
+    "@agentclientprotocol/sdk": "2.15.0",
+    "cross-spawn": "^7.0.6"
+  },
+  "devDependencies": {
+    "@types/cross-spawn": "^6.0.6",
+    "@types/node": "^20.10.0",
+    "typescript": "^5.3.0",
+    "vitest": "^1.0.0"
+  }
+}

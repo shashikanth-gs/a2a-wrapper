@@ -1,6 +1,6 @@
 # Configuration reference
 
-What all five wrappers share: HTTP endpoints, ports, the config file layout, environment variables and CLI flags. Backend-specific keys are in each wrapper's README ([a2a-copilot](../../a2a-copilot/README.md), [a2a-claude](../../a2a-claude/README.md), [a2a-opencode](../../a2a-opencode/README.md), [a2a-codex](../../a2a-codex/README.md), [a2a-antigravity](../../a2a-antigravity/README.md)), and each package ships a JSON schema in `schemas/agent-config.schema.json`.
+The endpoints and defaults below cover all wrappers. The config sections, environment variables and CLI flags that follow apply to the native wrappers. Backend-specific keys are in each native wrapper's README ([a2a-copilot](../../a2a-copilot/README.md), [a2a-claude](../../a2a-claude/README.md), [a2a-opencode](../../a2a-opencode/README.md), [a2a-codex](../../a2a-codex/README.md), [a2a-antigravity](../../a2a-antigravity/README.md)), and each native package ships a JSON schema in `schemas/agent-config.schema.json`. See [ACP provider](#acp-provider) for `a2a-acp` settings.
 
 ## Endpoints
 
@@ -18,17 +18,20 @@ What all five wrappers share: HTTP endpoints, ports, the config file layout, env
 
 ## Defaults
 
-| | a2a-copilot | a2a-claude | a2a-opencode | a2a-codex | a2a-antigravity |
-|---|---|---|---|---|---|
-| Port | 3000 | 3030 | 3000 | 3020 | 3040 |
-| Bind address | `0.0.0.0` | `0.0.0.0` | `0.0.0.0` | `0.0.0.0` | `0.0.0.0` |
-| Advertised host in the agent card | `localhost` | `localhost` | `localhost` | `localhost` | `localhost` |
-| Backend section | `copilot` | `claude` | `opencode` | `codex` | `antigravity` |
-| Workspace setting | `copilot.workspaceDirectory` | `claude.workingDirectory` | `opencode.projectDirectory` | `codex.workingDirectory` | `antigravity.workingDirectory` |
+| Wrapper | Port | Bind address | Workspace setting |
+|---|---|---|---|
+| a2a-copilot | 3000 | `0.0.0.0` | `copilot.workspaceDirectory` |
+| a2a-claude | 3030 | `0.0.0.0` | `claude.workingDirectory` |
+| a2a-opencode | 3000 | `0.0.0.0` | `opencode.projectDirectory` |
+| a2a-codex | 3020 | `0.0.0.0` | `codex.workingDirectory` |
+| a2a-antigravity | 3040 | `0.0.0.0` | `antigravity.workingDirectory` |
+| a2a-acp | 3050 | `127.0.0.1` | `acp.workingDirectory` |
+
+The agent card advertises `localhost` by default.
 
 ## Where settings come from
 
-Later sources win. Objects are merged key by key; arrays are replaced as a whole.
+For native wrappers, later sources win. Objects are merged key by key; arrays are replaced as a whole.
 
 ```mermaid
 flowchart LR
@@ -64,7 +67,7 @@ The model setting of every backend accepts `auto`: unset, empty, `auto` and `def
 
 ## Environment variables
 
-Shared by all wrappers:
+Shared by native wrappers:
 
 | Variable | Sets |
 |---|---|
@@ -91,7 +94,7 @@ Per wrapper:
 
 ## CLI flags
 
-Shared by all wrappers:
+Shared by native wrappers:
 
 | Flag | Meaning |
 |---|---|
@@ -106,7 +109,30 @@ Shared by all wrappers:
 
 Each wrapper adds its own: `--model`, a workspace flag (`--workspace`; `--directory` in a2a-opencode), `--interactions <auto|ask|allow-all>` (all five; `auto|allow-all` in a2a-codex), and backend flags such as `--permission-mode` (a2a-claude), `--opencode-url` and `--api-version` (a2a-opencode), `--auth-mode` and the `setup` subcommand (a2a-antigravity). Run `<wrapper> --help` for the list.
 
+## ACP provider
+
+`a2a-acp` requires a JSON file. Use a [runnable profile](../../examples/acp/) or specify the following settings.
+
+| Setting | Default | Purpose |
+|---|---|---|
+| `acp.command` | Required | Executable on `PATH` or an absolute executable path |
+| `acp.args` | `[]` | Arguments passed directly to the process |
+| `acp.workingDirectory` | Required | Existing absolute workspace path |
+| `acp.inheritEnv` | `[]` | Additional environment variable names to pass to the child |
+| `acp.initializeTimeoutMs` | 10000 | ACP handshake deadline in milliseconds |
+| `session.maxContexts` | 4 | Maximum number of owned ACP context processes |
+| `session.idleTimeoutMs` | 300000 | Idle time before an ACP session is retired |
+| `timeouts.sessionTimeoutMs` | 15000 | Deadline for establishing an ACP session |
+| `timeouts.promptTimeoutMs` | 600000 | Deadline for a prompt to settle |
+| `timeouts.cancelGraceMs` | 1500 | Time to wait for cancel confirmation, up to 2000 ms |
+
+`agentCard` and `server` are also accepted. Use `--agent-json` (or `--config` / `-c`) to select the file. `--port` / `-p` and `--hostname` override its server values. `--check` verifies the handshake without starting an HTTP server. `--help` / `-h` and `--version` / `-v` are available. Unknown CLI flags are errors.
+
+The wrapper starts the child without a shell and passes a limited set of platform variables, including `PATH`, home, temporary-directory, locale, and XDG settings. List any additional credentials required by the CLI by name in `acp.inheritEnv`, and provide their values in the operator environment. Configure model and tool policy in the CLI. The A2A card advertises streaming text. Permission requests received from the agent always go to the A2A client.
+
 ## Metadata keys on the wire
+
+The usage keys apply to native wrappers when the backend reports usage.
 
 | Key | Where | Meaning |
 |---|---|---|

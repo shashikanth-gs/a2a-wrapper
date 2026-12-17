@@ -10,7 +10,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, a2a-acp]
   schedule:
     # Mondays 04:17 UTC: catches a change in a hosted runner image or in an SDK's published binaries.
     - cron: "17 4 * * 1"

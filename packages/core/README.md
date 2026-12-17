@@ -351,7 +351,7 @@ The model is described in [the design doc](https://github.com/shashikanth-gs/a2a
 ### Task store
 
 A2A tasks (status, history, artifacts: what `tasks/get` and `tasks/list` read) are kept in memory by default and lost on
-restart. Pass the `taskStore` option of `createProviderServer` (every wrapper's `createA2AServer` takes it too) to keep them
+restart. Pass the `taskStore` option of `createProviderServer` (the native wrappers’ `createA2AServer` takes it too) to keep them
 elsewhere. Core ships the interface and `InMemoryTaskStore`; there is no built-in persistent store and the CLI cannot
 configure one ([#69](https://github.com/shashikanth-gs/a2a-wrapper/issues/69)).
 
@@ -589,7 +589,7 @@ The MCP entry invokes `npx -y a2a-mcp-skillmap@<SKILLMAP_PACKAGE_VERSION>` — n
 
 #### Wrapper integration
 
-Each wrapper provides a tiny adapter that maps the canonical `SynthesizedMcpDescriptor` into its own MCP entry shape (`McpStdioServerConfig` for a2a-copilot, `McpLocalServerConfig` for a2a-opencode), then merges the result into the resolved `mcp` map under `descriptor.key`:
+Each native wrapper provides an adapter that maps the canonical `SynthesizedMcpDescriptor` into its own MCP entry shape (`McpStdioServerConfig` for a2a-copilot, `McpLocalServerConfig` for a2a-opencode), then merges the result into the resolved `mcp` map under `descriptor.key`:
 
 <!-- snippet-prelude: declare const myDefaults: Required<import("@a2a-wrapper/core").BaseAgentConfig<{ apiUrl: string }>>; -->
 <!-- snippet-prelude: declare const config: Required<import("@a2a-wrapper/core").BaseAgentConfig<unknown>>; declare const workspaceDir: string; declare function toWrapperMcpEntry(descriptor: import("@a2a-wrapper/core").SynthesizedMcpDescriptor): NonNullable<import("@a2a-wrapper/core").BaseAgentConfig<unknown>["mcp"]>[string]; -->
@@ -617,7 +617,7 @@ Optional distributed tracing (new in 3.0.0): one `a2a.task.execute` span per req
 
 Usage tokens: call `applyUsageSummaryToActiveSpan(summary)` after `LlmUsageAccumulator.summary()`. When a backend OTel exporter is configured, core sets only `a2a.task.usage.*` on the task span (not `gen_ai.usage.*`) so Tempo SUMs do not double-count with vendor LLM spans.
 
-CLI bootstrap: with `otel.enabled` + `otel.exporter.endpoint`, `bootstrapOtelSdkFromConfig` (called by each wrapper CLI and by the legacy `createCli`) dynamically loads `@opentelemetry/sdk-node` + `@opentelemetry/exporter-trace-otlp-proto` (default `http/protobuf`; `@opentelemetry/exporter-trace-otlp-http` when `otel.exporter.protocol` is `http/json`; optional peers). When they are not installed it warns once and continues without spans. Local Phoenix demo (no Docker): `examples/otel-stack`.
+CLI bootstrap: with `otel.enabled` + `otel.exporter.endpoint`, `bootstrapOtelSdkFromConfig` (called by each native wrapper CLI and by the legacy `createCli`) dynamically loads `@opentelemetry/sdk-node` + `@opentelemetry/exporter-trace-otlp-proto` (default `http/protobuf`; `@opentelemetry/exporter-trace-otlp-http` when `otel.exporter.protocol` is `http/json`; optional peers). When they are not installed it warns once and continues without spans. Local Phoenix demo (no Docker): `examples/otel-stack`.
 
 <!-- snippet-prelude: declare const myDefaults: Required<import("@a2a-wrapper/core").BaseAgentConfig<{ apiUrl: string }>>; -->
 ```ts

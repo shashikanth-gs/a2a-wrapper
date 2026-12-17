@@ -1,6 +1,6 @@
 # Running in Docker
 
-Each wrapper ships a `Dockerfile`. One command, run from the repository root, builds the image:
+Each native wrapper ships a `Dockerfile`. For local ACP agents, follow the [source setup and examples](../../examples/acp/). The ACP provider needs access to the host CLI. One command, run from the repository root, builds the image:
 
 ```bash
 docker build -f a2a-claude/Dockerfile -t a2a-claude .
@@ -96,4 +96,4 @@ Codex's own sandbox cannot start inside Docker, so the Codex image runs [`agents
 - If you pass your own Codex config, set `interactions.mode` to `allow-all` in it too (or `sandboxMode` to `danger-full-access`), or its shell commands fail.
 - Do not use that config outside a container.
 
-The other wrappers apply their own tool permissions, which work the same in a container as outside one; see [Security](security.md). In a container you can throw away, `INTERACTIONS_MODE=allow-all` (or `interactions.mode: "allow-all"` in your config) turns every wrapper's permissions off in one setting: [what it sets per wrapper](running-tasks.md#allow-all-no-permissions-at-all).
+The other wrappers apply their own tool permissions, which work the same in a container as outside one; see [Security](security.md). In a container you can throw away, `INTERACTIONS_MODE=allow-all` (or `interactions.mode: "allow-all"` in your config) turns each native wrapper's permissions off in one setting: [what it sets per wrapper](running-tasks.md#allow-all-no-permissions-at-all).

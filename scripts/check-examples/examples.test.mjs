@@ -3,7 +3,8 @@
  *
  *   npm run check:examples
  *
- *  - every example agent config validates against its wrapper's JSON schema and loads through `resolveConfig`
+ *  - native example configs validate against their schemas and load through `resolveConfig`
+ *  - ACP profiles generate configs accepted by the ACP loader
  *  - every ```json block in the READMEs and docs parses, and config blocks validate against a schema
  *    (output samples with elisions belong in ```jsonc blocks, which are not checked)
  *  - every ```ts / ```typescript block type-checks against the built packages. Names a snippet takes for granted
@@ -13,8 +14,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
@@ -104,6 +106,30 @@ test("every JSON file under examples/ that is an agent config is covered", () =>
   }
 });
 
+for (const profile of readdirSync(join(ROOT, "a2a-acp", "agents"), { withFileTypes: true }).filter((entry) => entry.isDirectory())) {
+  test(`ACP profile ${profile.name} prepares a valid config`, async () => {
+    const { loadAgentConfig, validateLaunchConfig } = await import(
+      pathToFileURL(join(ROOT, "a2a-acp", "dist", "config.js")).href
+    );
+    const scratch = mkdtempSync(join(tmpdir(), "a2a-acp-example-"));
+    try {
+      const output = join(scratch, "agent.json");
+      const template = readJson(join(ROOT, "a2a-acp", "agents", profile.name, "config.json"));
+      execFileSync(process.execPath, [
+        join(ROOT, "examples", "acp", "prepare.mjs"), profile.name, scratch, output,
+      ]);
+      const config = loadAgentConfig(output);
+      await validateLaunchConfig(config.acp);
+      assert.deepEqual(config.acp, { ...template.acp, workingDirectory: realpathSync(scratch) });
+      assert.equal(config.agentCard.name, template.agentCard.name);
+      assert.equal(config.server.hostname, "127.0.0.1");
+      assert.equal(config.server.port, 3050);
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+}
+
 for (const [file, names] of exampleConfigs()) {
   for (const name of names) {
     test(`${rel(file)} is a valid a2a-${name} config`, async () => {
@@ -172,7 +198,7 @@ test("JSON blocks in READMEs and docs parse and validate", () => {
     assertNoCommentServer(value, where);
     const own = rel(file).match(/^a2a-(\w+)\//)?.[1];
     // Outside a wrapper's own README, the block must suit at least one wrapper.
-    const errors = (own ? [own] : WRAPPERS).map((n) => [n, schemaErrors(n, value, partialValidators)]);
+    const errors = (own && own in partialValidators ? [own] : WRAPPERS).map((n) => [n, schemaErrors(n, value, partialValidators)]);
     if (errors.every(([, e]) => e)) failures.push(`${where}: ${errors[0][0]}: ${errors[0][1]}`);
   }
   assert.deepEqual(failures, []);

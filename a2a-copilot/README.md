@@ -123,6 +123,8 @@ LangGraph / ADK / Microsoft Agent Framework
            (GitHub Copilot execution)
 ```
 
+For a locally installed Copilot CLI, see the [Copilot ACP example](../examples/acp/). It starts `copilot --acp --stdio` through `a2a-acp`.
+
 ## Quick Start
 
 ```bash
@@ -555,7 +557,7 @@ always done). Set `interactions.mode` to `ask` to route them through the A2A cli
 - **`autoAnswer`**: rules answered without a person, first match wins, in both modes. `match` fields are `kind`, `risk`
   (`low` for reads, `medium` for URLs and MCP tools, `high` for shell and writes; `subject.detail.readOnly` says when the backend reports an MCP tool as read-only, it does not lower the risk), `tool`
   (`shell`, `write`, `read`, `fetch`, `<server>/<tool>`, provider-native), `action`, and, for an MCP call (`action: "mcp"`),
-  `mcpServer` and `mcpTool`, which name the configured server and its tool the same way on every wrapper:
+  `mcpServer` and `mcpTool`, which name the configured server and its tool the same way on the native wrappers that support these rules:
   `{ "match": { "action": "mcp", "mcpServer": "vault" }, "answer": { "decline": true } }`. In `auto` mode a rule decides what it
   matches (a decline really denies, also for calls the pre-tool hook would otherwise approve) and the rest is still approved.
 - `timeoutMs` (default 10 minutes) and `onTimeout`: `fail` (default) ends the task, `deny` lets the run go on with the
