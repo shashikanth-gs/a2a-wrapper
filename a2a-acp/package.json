@@ -38,7 +38,7 @@
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
   },
   "dependencies": {
-    "@a2a-wrapper/core": "3.2.0",
+    "@a2a-wrapper/core": "3.3.0",
     "@agentclientprotocol/sdk": "2.15.0",
     "cross-spawn": "^7.0.6"
   },

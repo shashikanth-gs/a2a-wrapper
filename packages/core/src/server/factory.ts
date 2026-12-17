@@ -80,6 +80,7 @@ import { noteRequestMethods } from "../telemetry/context.js";
 import { PEER_HEADER } from "../telemetry/propagation.js";
 import type { OtelConfig } from "../telemetry/types.js";
 import { createLogger } from "../utils/logger.js";
+import { createHostGuard } from "./host-guard.js";
 import { buildSdkAgentCard, buildAgentCardForUrls, buildLegacyAgentCard } from "./agent-card.js";
 import type { BuildAgentCardInput } from "./agent-card.js";
 
@@ -424,6 +425,12 @@ export async function createA2AServer<T extends BuildAgentCardInput>(
   const trustProxy = (config as unknown as { server?: { trustProxy?: boolean | number | string | string[] } }).server
     ?.trustProxy;
   if (trustProxy !== undefined && trustProxy !== false) app.set("trust proxy", trustProxy);
+
+  // Before every route, the wrappers' own included.
+  app.use(createHostGuard({
+    advertiseHost: srv.advertiseHost,
+    allowedHosts: (srv as { allowedHosts?: string[] }).allowedHosts,
+  }));
 
   // ── Caller address ──────────────────────────────────────────────────────
   // The A2A SDK hands handlers only the request headers, not the socket. Record

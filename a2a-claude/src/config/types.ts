@@ -33,6 +33,8 @@ export interface ServerConfig {
    * Set to "https" when deployed behind TLS or a TLS-terminating reverse proxy.
    */
   advertiseProtocol?: "http" | "https";
+  /** Further Host names accepted on a connection that arrives over loopback (DNS rebinding protection), for a reverse proxy or tunnel on the same machine. ["*"] turns the check off. */
+  allowedHosts?: string[];
 }
 
 // ─── Claude Backend Config ──────────────────────────────────────────────────

@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.1.1
+
+### Patch Changes
+
+- Updated dependencies [6faa10f]
+  - @a2a-wrapper/core@3.3.0
+
 ## 3.1.0
 
 ### Minor Changes

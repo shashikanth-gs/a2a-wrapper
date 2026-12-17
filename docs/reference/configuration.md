@@ -48,7 +48,7 @@ flowchart LR
 | Section | What it holds | Owner |
 |---|---|---|
 | `agentCard` | `name`, `description` (the two required keys), `version`, `skills`, `streaming`, input and output modes, optional card signing | core |
-| `server` | `port`, `hostname` (bind address), `advertiseHost`, `advertiseProtocol`, `trustProxy` | core |
+| `server` | `port`, `hostname` (bind address), `advertiseHost`, `advertiseProtocol`, `trustProxy`, `allowedHosts` | core |
 | `session` | `reuseByContext`, `ttl`, `cleanupInterval`, plus `idleTtl` or `maxAge` depending on the wrapper. See [Session lifetime settings](../guides/restarts-and-persistence.md#session-lifetime-settings) | core, wrapper |
 | `features` | `streamArtifactChunks`, `trackUsage`, plus wrapper flags | core, wrapper |
 | `timeouts` | `prompt`, plus wrapper timeouts such as `steerAck` | wrapper |
