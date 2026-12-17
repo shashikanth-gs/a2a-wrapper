@@ -88,6 +88,17 @@ describe("ACP stdio connection", () => {
     await expectExited();
   });
 
+  it.runIf(process.platform === "win32")("starts an agent installed as a .cmd shim, by name and by path", async () => {
+    await writeFile(join(root, "shim-agent.cmd"), `@echo off\r\n"${process.execPath}" "${agentFixture}" %*\r\n`);
+    vi.stubEnv("PATH", `${root};${process.env.PATH}`);
+    for (const command of ["shim-agent", join(root, "shim-agent.cmd")]) {
+      const opened = await AcpProcess.connect({ command, args: ["stderr", pidFile], workingDirectory: root });
+      expect(opened.initialization.protocolVersion).toBe(1);
+      await opened.process.close();
+      await expectExited();
+    }
+  });
+
   it("reaps the processes an agent started", async () => {
     const opened = await AcpProcess.connect(launch("descendant"));
     const descendant = Number(await readFile(`${pidFile}.child`, "utf8"));
@@ -108,4 +119,11 @@ it("loads operator launch config with a loopback server default", async () => {
     server: { port: 3051, hostname: "127.0.0.1" },
     acp: { command: process.execPath, workingDirectory: root },
   });
+});
+
+it("loads interactions, events and otel from the config file", async () => {
+  const file = join(root, "agent.json");
+  const extra = { interactions: { mode: "allow-all" }, events: { enabled: false }, otel: { enabled: false }, features: { emitFileContents: true } };
+  await writeFile(file, JSON.stringify({ acp: launch("stderr"), ...extra }));
+  expect(loadAgentConfig(file)).toMatchObject(extra);
 });

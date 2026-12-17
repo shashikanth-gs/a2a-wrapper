@@ -1,6 +1,9 @@
 import { isAbsolute } from "node:path";
 import { stat } from "node:fs/promises";
-import { loadConfigFile, type BuildAgentCardInput } from "@a2a-wrapper/core";
+import {
+  loadConfigFile,
+  type BuildAgentCardInput, type EventsConfig, type InteractionsConfig, type OtelConfig,
+} from "@a2a-wrapper/core";
 
 export interface AcpLaunchConfig {
   command: string;
@@ -8,12 +11,23 @@ export interface AcpLaunchConfig {
   workingDirectory: string;
   inheritEnv?: readonly string[];
   initializeTimeoutMs?: number;
+  /** Call ACP `authenticate` with this advertised method id after the handshake. Unset: the agent's own CLI sign-in is used. */
+  authMethod?: string;
 }
 
 export interface AcpAgentConfig extends BuildAgentCardInput {
   acp: AcpLaunchConfig;
   session?: { maxContexts?: number; idleTimeoutMs?: number };
   timeouts?: { sessionTimeoutMs?: number; promptTimeoutMs?: number; cancelGraceMs?: number };
+  /** As in the other wrappers. The default mode is `ask`. */
+  interactions?: InteractionsConfig;
+  /** Sideband trace events, as in the other wrappers. */
+  events?: EventsConfig;
+  otel?: OtelConfig;
+  features?: {
+    /** Publish the contents of file edits as `diff` events. Off by default: only the paths are published. */
+    emitFileContents?: boolean;
+  };
 }
 
 const defaults: BuildAgentCardInput = {
@@ -33,6 +47,10 @@ export function loadAgentConfig(file: string): AcpAgentConfig {
     acp: config.acp,
     session: config.session,
     timeouts: config.timeouts,
+    ...(config.interactions ? { interactions: config.interactions } : {}),
+    ...(config.events ? { events: config.events } : {}),
+    ...(config.otel ? { otel: config.otel } : {}),
+    ...(config.features ? { features: config.features } : {}),
     agentCard: { ...defaults.agentCard, ...config.agentCard },
     server: { ...defaults.server, ...config.server },
   };
@@ -56,6 +74,9 @@ export async function validateLaunchConfig(config: AcpLaunchConfig): Promise<voi
   if (config.inheritEnv !== undefined && (!isStringArray(config.inheritEnv) ||
       config.inheritEnv.some((name) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)))) {
     throw new TypeError("acp.inheritEnv must be an array of environment variable names.");
+  }
+  if (config.authMethod !== undefined && (typeof config.authMethod !== "string" || !config.authMethod)) {
+    throw new TypeError("acp.authMethod must be the id of an authentication method the agent advertises.");
   }
   const timeout = config.initializeTimeoutMs;
   if (timeout !== undefined && (!Number.isInteger(timeout) || timeout < 1 || timeout > 120_000)) {

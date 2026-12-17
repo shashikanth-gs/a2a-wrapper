@@ -45,6 +45,9 @@ on:
       old_antigravity:
         description: "a2a-antigravity version to span back to (exclusive)"
         required: false
+      old_acp:
+        description: "a2a-acp version to span back to (exclusive)"
+        required: false
 
 concurrency:
   group: publish-${{ github.event.workflow_run.head_sha || github.run_id }}
@@ -336,6 +339,7 @@ jobs:
           OLD_OPENCODE: ${{ inputs.old_opencode }}
           OLD_CODEX: ${{ inputs.old_codex }}
           OLD_ANTIGRAVITY: ${{ inputs.old_antigravity }}
+          OLD_ACP: ${{ inputs.old_acp }}
         run: |
           set -euo pipefail
 
@@ -354,6 +358,7 @@ jobs:
               "a2a-opencode") OLD_VERSION="$OLD_OPENCODE" ;;
               "a2a-codex") OLD_VERSION="$OLD_CODEX" ;;
               "a2a-antigravity") OLD_VERSION="$OLD_ANTIGRAVITY" ;;
+              "a2a-acp") OLD_VERSION="$OLD_ACP" ;;
               *) OLD_VERSION="" ;;
             esac
 

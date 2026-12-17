@@ -26,6 +26,8 @@ let promptId;
 let marker = "";
 let permissionId;
 let permissions = 0;
+let usageCost = 0;
+let authenticated = false;
 
 function send(message) {
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
@@ -76,6 +78,39 @@ const scenarios = {
     text("All tests pass.", "m2");
     finish();
   },
+  "tool details"() {
+    update({ sessionUpdate: "tool_call", toolCallId: "tool-7", title: "Run tests", kind: "execute", status: "pending",
+      rawInput: { command: "npm test", api_key: "hunter2", env: "TOKEN=abc123" }, locations: [{ path: "/repo/a.ts", line: 3 }] });
+    update({ sessionUpdate: "tool_call_update", toolCallId: "tool-7", status: "completed",
+      content: [{ type: "content", content: { type: "text", text: "42 passed" } }] });
+    update({ sessionUpdate: "tool_call", toolCallId: "tool-8", title: "Edit config", kind: "edit", status: "completed",
+      content: [{ type: "diff", path: "/repo/config.ts", oldText: "port = 1", newText: "port = 2" }] });
+    text("done");
+    finish();
+  },
+  "thinking"() {
+    update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "I should run the tests" } });
+    text("done");
+    finish();
+  },
+  "usage"() {
+    update({ sessionUpdate: "usage_update", used: 1234, size: 200000, cost: { amount: usageCost += 0.25, currency: "USD" } });
+    text("done");
+    finish();
+  },
+  "mode switch"() {
+    update({ sessionUpdate: "current_mode_update", currentModeId: "bypassPermissions" });
+    text("done");
+    finish();
+  },
+  "image answer"() {
+    update({ sessionUpdate: "agent_message_chunk", content: { type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" } });
+    finish();
+  },
+  "link answer"() {
+    update({ sessionUpdate: "agent_message_chunk", content: { type: "resource_link", name: "report.html", uri: "file:///repo/report.html", mimeType: "text/html" } });
+    finish();
+  },
   "slow tool"() {
     update({ sessionUpdate: "tool_call", toolCallId: "tool-5", title: "Finished step", kind: "read", status: "completed" });
     update({ sessionUpdate: "tool_call", toolCallId: "tool-6", title: "Long build", kind: "execute", status: "in_progress" });
@@ -100,14 +135,19 @@ for await (const line of lines) {
       } });
       break;
     }
+    case "authenticate":
+      authenticated = request.params.methodId === "fixture-login";
+      send({ id: request.id, result: {} });
+      break;
     case "session/new":
       if (mode === "exit") process.exit(2);
-      if (mode === "auth") send({ id: request.id, error: { code: -32000, message: "auth required" } });
+      if (mode === "auth" || (mode === "needs-authenticate" && !authenticated)) send({ id: request.id, error: { code: -32000, message: "auth required" } });
       else send({ id: request.id, result: { sessionId } });
       break;
     case "session/prompt": {
       promptId = request.id;
-      const input = request.params.prompt.map((part) => part.text).join("");
+      const input = request.params.prompt
+        .map((part) => part.type === "resource_link" ? `<${part.name}|${part.uri}|${part.mimeType ?? "-"}>` : part.text).join("");
       if (Object.hasOwn(scenarios, input)) {
         scenarios[input]();
       } else if (input === "permission") {

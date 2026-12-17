@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { createRequire } from "node:module";
 import { parseArgs } from "node:util";
-import { parseCommonArgs } from "@a2a-wrapper/core";
+import { bootstrapOtelSdkFromConfig, parseCommonArgs, shutdownOtelSdk } from "@a2a-wrapper/core";
 import { createA2AServer, loadAgentConfig } from "./index.js";
 import { AcpProcess } from "./connection.js";
 
@@ -42,6 +42,7 @@ async function main(): Promise<void> {
     throw new Error("--port must be an integer between 0 and 65535.");
   }
   config.server = { ...config.server, ...overrides.server };
+  await bootstrapOtelSdkFromConfig(config.otel);
   const handle = await createA2AServer(config);
   let stopping = false;
   const stop = () => {
@@ -50,7 +51,7 @@ async function main(): Promise<void> {
     void handle.shutdown().catch((error: unknown) => {
       console.error(error instanceof Error ? error.message : "A2A server shutdown failed.");
       process.exitCode = 1;
-    });
+    }).finally(() => shutdownOtelSdk());
   };
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);

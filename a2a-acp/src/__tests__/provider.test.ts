@@ -30,7 +30,8 @@ function start(mode = "default", options: Partial<AcpAgentConfig> = {}, abortTim
 }
 
 function text(task: any): string {
-  return task.artifacts?.flatMap((a: any) => a.parts.map((p: any) => p.content.value)).join("") ?? "";
+  return task.artifacts?.filter((a: any) => a.name === "response")
+    .flatMap((a: any) => a.parts.map((p: any) => p.content.value)).join("") ?? "";
 }
 
 it("streams text once, keeps context across tasks and isolates other contexts", async () => {
@@ -268,4 +269,98 @@ it("reports a tool that was still running as canceled when the task is canceled"
   await server.cancel(live.events.find((e) => e.payload.$case === "task").payload.value.id);
   await live.done;
   expect(tools()).toEqual(["tool-5:completed", "tool-6:running", "tool-6:canceled"]);
+});
+
+async function events(text: string, options: Partial<AcpAgentConfig> = {}) {
+  const stream = await start("default", options).stream({ text });
+  expect(stream.error).toBeUndefined();
+  return stream.events.map((event: any) => event.payload);
+}
+
+const dataEvents = (payloads: any[], type: string) => payloads
+  .flatMap((payload) => payload.value.status?.message?.parts ?? [])
+  .filter((part: any) => part.content.$case === "data" && part.content.value.type === type)
+  .map((part: any) => part.content.value);
+
+it("forwards tool input, output and locations, with secrets redacted", async () => {
+  const tools = dataEvents(await events("tool details"), "tool").filter((event) => event.id === "tool-7");
+  expect(tools.at(-1)).toMatchObject({
+    name: "Run tests", kind: "execute", state: "completed",
+    input: { command: "npm test", api_key: "<redacted>", env: "TOKEN=<redacted>" },
+    output: "42 passed",
+    locations: [{ path: "/repo/a.ts", line: 3 }],
+  });
+  expect(JSON.stringify(tools)).not.toMatch(/hunter2|abc123/);
+});
+
+it("names the file a diff touches and keeps its contents out by default", async () => {
+  const payloads = await events("tool details");
+  expect(dataEvents(payloads, "tool").find((event) => event.id === "tool-8").locations).toEqual([{ path: "/repo/config.ts" }]);
+  expect(dataEvents(payloads, "diff")).toEqual([]);
+  expect(JSON.stringify(payloads)).not.toContain("port = 2");
+});
+
+it("forwards diff contents when the operator opts in", async () => {
+  expect(dataEvents(await events("tool details", { features: { emitFileContents: true } }), "diff"))
+    .toEqual([{ type: "diff", path: "/repo/config.ts", oldText: "port = 1", newText: "port = 2" }]);
+});
+
+it("forwards thinking as a thought, outside the answer", async () => {
+  const server = start();
+  const stream = await server.stream({ text: "thinking" });
+  const thought = stream.events.map((e: any) => e.payload).filter((p: any) => p.$case === "artifactUpdate" && p.value.artifact.artifactId.startsWith("thought:"));
+  expect(JSON.stringify(thought)).toContain("I should run the tests");
+  const id = stream.events.find((e: any) => e.payload.$case === "task")!.payload.value.id;
+  expect(text(await server.getTask(id))).toBe("done");
+});
+
+it("forwards context usage", async () => {
+  expect(JSON.stringify(await events("usage"))).toContain("200000");
+});
+
+it("tells the caller when the agent switches its own mode", async () => {
+  expect(dataEvents(await events("mode switch"), "log")).toEqual([
+    { type: "log", level: "warn", message: 'The agent switched to mode "bypassPermissions".' },
+  ]);
+});
+
+it("returns an image answer as a file", async () => {
+  const task = await start().send({ text: "image answer" });
+  const part = task.artifacts.flatMap((a: any) => a.parts).find((p: any) => p.content.$case === "raw");
+  expect(part.mediaType).toBe("image/png");
+  expect(Buffer.from(part.content.value).toString("base64")).toBe("iVBORw0KGgo=");
+});
+
+it("returns a linked file as a file part", async () => {
+  const task = await start().send({ text: "link answer" });
+  const part = task.artifacts.flatMap((a: any) => a.parts).find((p: any) => p.content.$case === "url");
+  expect(part).toMatchObject({ content: { value: "file:///repo/report.html" }, filename: "report.html", mediaType: "text/html" });
+});
+
+it("passes an https link from the caller to the agent as a resource_link", async () => {
+  const task = await start().send({ parts: [
+    { content: { $case: "text", value: "read " } },
+    { content: { $case: "url", value: "https://example.com/spec.md" }, filename: "spec.md", mediaType: "text/markdown" },
+  ] });
+  expect(text(task)).toBe("read <spec.md|https://example.com/spec.md|text/markdown>");
+});
+
+it("does not pass a local file link from the caller", async () => {
+  const task = await start().send({ parts: [{ content: { $case: "url", value: "file:///etc/passwd" }, filename: "passwd" }] });
+  expect(stateName(task.status.state)).toBe("rejected");
+});
+
+it("calls authenticate with the configured method before opening a session", async () => {
+  const task = await start("needs-authenticate", { acp: {
+    command: process.execPath, args: [fixture, "needs-authenticate", join(cwd, "pid")], workingDirectory: cwd, authMethod: "fixture-login",
+  } }).send({ text: "hello" });
+  expect(text(task)).toBe("hello");
+});
+
+it("says so when the configured authentication method is not one the agent offers", async () => {
+  const task = await start("default", { acp: {
+    command: process.execPath, args: [fixture, "default", join(cwd, "pid")], workingDirectory: cwd, authMethod: "nope",
+  } }).send({ text: "hello" });
+  expect(task.metadata?.code).toBe("auth");
+  expect(task.status.message.parts[0].content.value).toContain("fixture-login");
 });

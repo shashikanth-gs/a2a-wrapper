@@ -1,6 +1,7 @@
-import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { execFile, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { once } from "node:events";
 import { join } from "node:path";
+import spawn from "cross-spawn";
 import { Readable, Writable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import {
@@ -26,6 +27,9 @@ function exitsWithin(exit: Promise<void>, timeoutMs: number): Promise<boolean> {
   });
 }
 
+/** The configured `acp.authMethod` could not be used. */
+export class AcpAuthError extends Error {}
+
 /**
  * Kill a Windows process and everything it started. Windows has no process groups and finds descendants through their
  * parent, so this only works while the parent is still alive.
@@ -44,12 +48,15 @@ export class AcpProcess {
   private closing?: Promise<void>;
   private readonly exited: Promise<void>;
   private stderrBytes = 0;
+  private notFound = false;
 
   private constructor(private readonly child: ChildProcessWithoutNullStreams) {
     this.exited = new Promise((resolve) => {
       child.once("exit", () => resolve());
-      child.on("error", () => {
-        if (child.pid === undefined) resolve();
+      child.on("error", (error: NodeJS.ErrnoException) => {
+        // On Windows a command that does not exist is reported after cmd.exe has run, in place of the exit event.
+        this.notFound ||= error.code === "ENOENT";
+        if (child.pid === undefined || this.notFound) resolve();
         this.connection?.close(new Error("ACP child process failed."));
       });
     });
@@ -75,14 +82,14 @@ export class AcpProcess {
     signal?.throwIfAborted();
     let child: ChildProcessWithoutNullStreams;
     try {
+      // cross-spawn starts an executable directly, and on Windows can also start the .cmd shim npm installs for a CLI.
       child = spawn(config.command, [...(config.args ?? [])], {
         cwd: config.workingDirectory,
         env: childEnvironment(config.inheritEnv),
-        shell: false,
         detached: process.platform !== "win32",
         windowsHide: true,
         stdio: "pipe",
-      });
+      }) as ChildProcessWithoutNullStreams;
     } catch {
       throw new AcpConnectionError("spawn", "ACP process could not start (invalid launch options).");
     }
@@ -108,11 +115,23 @@ export class AcpProcess {
       if (initialization.protocolVersion !== PROTOCOL_VERSION) {
         throw new AcpConnectionError("initialize", "The agent did not negotiate ACP v1.");
       }
-      // An initialized connection can still advertise login methods.
+      // An initialized connection can still advertise login methods. One is used only when the operator names it.
+      if (config.authMethod !== undefined) {
+        const offered = (initialization.authMethods ?? []).map((method) => method.id);
+        if (!offered.includes(config.authMethod)) {
+          throw new AcpAuthError(`acp.authMethod "${config.authMethod}" is not offered by the agent. It offers: ${offered.join(", ") || "none"}.`);
+        }
+        await connection.agent.request(methods.agent.authenticate, { methodId: config.authMethod }, {
+          cancellationSignal: cancellation, stopWaitingOnCancel: true,
+        }).catch(() => {
+          throw new AcpAuthError(`The ACP agent did not accept the authentication method "${config.authMethod}". Sign in with the agent CLI and retry.`);
+        });
+      }
       return { process: owned, connection, initialization };
     } catch (error) {
       await owned.close();
-      if (error instanceof AcpConnectionError) throw error;
+      if (error instanceof AcpConnectionError || error instanceof AcpAuthError) throw error;
+      if (owned.notFound) throw new AcpConnectionError("spawn", "ACP process could not start (executable not found).");
       const reason = deadline.aborted ? "deadline exceeded" : "connection closed or invalid handshake";
       throw new AcpConnectionError("initialize", `ACP initialization failed (${reason}, ${owned.stderrBytes} stderr bytes).`);
     }

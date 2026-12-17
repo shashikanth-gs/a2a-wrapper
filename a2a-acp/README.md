@@ -17,13 +17,31 @@ The check verifies the handshake and exits without creating a session or sending
 
 The [Copilot CLI sample](agents/copilot/config.json) shows the configuration for an installed agent. Replace the example workspace path before running it.
 
-For OpenCode, use the [OpenCode sample](agents/opencode/config.json) with a model configured in the workspace. Supply the names of any extra launch variables in `inheritEnv` and keep their values in the operator's environment. The wrapper launches the configured executable directly. On Windows, use a native executable or specify the appropriate interpreter explicitly for a script.
+For OpenCode, use the [OpenCode sample](agents/opencode/config.json) with a model configured in the workspace. Supply the names of any extra launch variables in `inheritEnv` and keep their values in the operator's environment. The wrapper launches the configured executable directly. On Windows, a CLI installed with npm (a `.cmd` shim) works by name or by path.
 
 For Kiro, install the standalone CLI and run `kiro-cli login` before starting the wrapper. The ACP handshake can succeed even when session creation still requires CLI sign-in. Use the [Kiro CLI sample](agents/kiro/config.json) for the tested V3 harness and untrusted workspace mode, which disables hooks during the smoke test. [Kiro ACP documentation](https://kiro.dev/docs/cli/acp/)
 
 For Antigravity CLI, sign in to `agy` and use the [Antigravity CLI sample](agents/antigravity/config.json). This uses Google's native ACP subprocess. Antigravity's own permission policy can allow sandboxed commands before asking the ACP client, so select an action that requires approval when testing a denial. [Antigravity ACP documentation](https://antigravity.google/docs/cli/acp/) · [Agent permissions](https://antigravity.google/docs/agent-settings/)
 
 The server defaults to `127.0.0.1:3050`. Optional settings include `session.maxContexts` (4), `session.idleTimeoutMs` (300000), `acp.initializeTimeoutMs` (10000), `timeouts.sessionTimeoutMs` (15000), `timeouts.promptTimeoutMs` (600000), and `timeouts.cancelGraceMs` (1500, maximum 2000).
+
+The config also takes `interactions` (default mode `ask`), `events` and `otel`, with the same meaning as in the other wrappers. `acp.authMethod` names an authentication method the agent advertises; the wrapper calls ACP `authenticate` with it before opening a session.
+
+## What an A2A client receives
+
+| The ACP agent sends | The A2A client receives |
+| --- | --- |
+| Message text | The `response` artifact, streamed. Messages with different `messageId`s are separated by a blank line |
+| Image, audio, resource or resource link | A file part in an `attachment` artifact |
+| Thinking | A `thought:` artifact, separate from the answer |
+| Tool call | A `tool` event with name, kind, state, input, output and locations. Credential-like values are redacted |
+| File edit | The path, in the tool event's locations. Set `features.emitFileContents` to also receive `diff` events with the contents |
+| Plan | A `plan` event |
+| Context usage and cost | A `usage` event, and the turn's cost on completion when the agent reports it in USD |
+| A change of session mode | A `log` event with level `warn` |
+| Permission request | `input-required`, showing the command, paths and proposed change of the tool call. Control and direction-changing characters are written out |
+
+A caller can attach an `http` or `https` link to a message; it reaches the agent as a `resource_link`.
 
 ## Behavior and compatibility
 

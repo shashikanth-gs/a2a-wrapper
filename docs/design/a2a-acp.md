@@ -24,7 +24,7 @@ A2A client ↔ @a2a-wrapper/core ↔ a2a-acp ↔ ACP agent subprocess
 
 ## Configuration and process ownership
 
-The operator configures the executable, argument array, workspace directory, and any additional credential environment variable names. Spawn directly without shell interpretation and use the validated absolute workspace for both the child and `session/new`. Requests cannot choose the executable, workspace, or environment. The Agent Card describes the configured agent and advertises text support.
+The operator configures the executable, argument array, workspace directory, and any additional credential environment variable names. Spawn directly without shell interpretation (on Windows a `.cmd` shim runs through `cmd.exe`, with its arguments escaped by cross-spawn) and use the validated absolute workspace for both the child and `session/new`. Requests cannot choose the executable, workspace, or environment. The Agent Card describes the configured agent and advertises text support.
 
 Default to loopback and explicit approval. Launch with the environment needed for platform execution and account discovery plus explicitly opted-in variables. Keep environment values out of protocol output and diagnostics. Authentication happens outside the wrapper. The connection layer accepts a successful handshake that advertises authentication methods. The session layer handles an `auth_required` response from `session/new` and gives the operator sign-in guidance without starting a prompt.
 
