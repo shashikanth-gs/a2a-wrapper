@@ -128,6 +128,7 @@ describe("Signed Agent Card", () => {
 
     const config = makeConfig();
     config.server.advertiseHost = "trusted.example";
+    Object.assign(config.server, { allowedHosts: ["attacker.example"] }); // past the Host guard: the signer must not trust it either
     config.server.advertiseProtocol = "https";
     const handle = await createA2AServer(config, mockExecutorFactory, {
       agentCardSigning: {

@@ -212,6 +212,13 @@ export interface ServerConfig {
    * @default false
    */
   trustProxy?: boolean | number | string | string[];
+
+  /**
+   * Further `Host` names accepted on a connection that arrives over loopback. Such a request is otherwise refused
+   * unless it names an IP address, `localhost`, this machine or {@link advertiseHost} (DNS rebinding protection).
+   * Needed for a reverse proxy or tunnel on the same machine that forwards a public name. `["*"]` turns the check off.
+   */
+  allowedHosts?: string[];
 }
 
 // ─── Session Config ─────────────────────────────────────────────────────────

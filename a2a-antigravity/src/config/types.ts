@@ -27,6 +27,8 @@ export interface ServerConfig {
   hostname?: string;
   advertiseHost?: string;
   advertiseProtocol?: "http" | "https";
+  /** Further Host names accepted on a connection that arrives over loopback (DNS rebinding protection), for a reverse proxy or tunnel on the same machine. ["*"] turns the check off. */
+  allowedHosts?: string[];
 }
 
 // ─── Antigravity Backend Config ─────────────────────────────────────────────

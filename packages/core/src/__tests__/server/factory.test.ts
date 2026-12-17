@@ -132,6 +132,8 @@ describe("Property 16: Dynamic agent card URL rewriting", () => {
     await fc.assert(
       fc.asyncProperty(arbProto, arbHost, async (proto, host) => {
         const config = makeConfig();
+        // A same-host proxy that forwards public names declares them (DNS rebinding protection).
+        Object.assign(config.server, { allowedHosts: ["*"] });
         const handle = await createA2AServer(config, mockExecutorFactory);
 
         try {
@@ -173,6 +175,8 @@ describe("Property 16: Dynamic agent card URL rewriting", () => {
     await fc.assert(
       fc.asyncProperty(arbProto, arbHost, async (proto, host) => {
         const config = makeConfig();
+        // A same-host proxy that forwards public names declares them (DNS rebinding protection).
+        Object.assign(config.server, { allowedHosts: ["*"] });
         const handle = await createA2AServer(config, mockExecutorFactory);
 
         try {

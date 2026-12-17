@@ -37,6 +37,8 @@ export interface ServerConfig {
    * reverse proxy. The A2A spec requires HTTPS for production deployments.
    */
   advertiseProtocol?: "http" | "https";
+  /** Further Host names accepted on a connection that arrives over loopback (DNS rebinding protection), for a reverse proxy or tunnel on the same machine. ["*"] turns the check off. */
+  allowedHosts?: string[];
 }
 
 // ─── Provider Config (BYOK) ─────────────────────────────────────────────────
