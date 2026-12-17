@@ -1,5 +1,6 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { once } from "node:events";
+import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import {
@@ -22,6 +23,18 @@ function exitsWithin(exit: Promise<void>, timeoutMs: number): Promise<boolean> {
       clearTimeout(timer);
       resolve(true);
     });
+  });
+}
+
+/**
+ * Kill a Windows process and everything it started. Windows has no process groups and finds descendants through their
+ * parent, so this only works while the parent is still alive.
+ */
+function killWindowsTree(pid: number): Promise<void> {
+  const taskkill = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe");
+  return new Promise((resolve) => {
+    // A failure (already exited, access denied) is left to the exit check and the signals that follow.
+    execFile(taskkill, ["/pid", String(pid), "/T", "/F"], { windowsHide: true, timeout: 5_000 }, () => resolve());
   });
 }
 
@@ -106,11 +119,20 @@ export class AcpProcess {
   }
 
   close(): Promise<void> {
-    return this.closing ??= this.stop();
+    // A failed attempt is not cached: the owner calls again to retry.
+    return this.closing ??= this.stop().catch((error: unknown) => {
+      this.closing = undefined;
+      throw error;
+    });
   }
 
   private async stop(): Promise<void> {
     this.connection?.close();
+    const { pid, exitCode, signalCode } = this.child;
+    if (process.platform === "win32" && pid !== undefined && exitCode === null && signalCode === null) {
+      // Before stdin closes: once the agent exits, its descendants can no longer be found.
+      await killWindowsTree(pid);
+    }
     this.child.stdin.end();
     if (await this.stoppedWithin(250)) return;
     this.signal("SIGTERM");

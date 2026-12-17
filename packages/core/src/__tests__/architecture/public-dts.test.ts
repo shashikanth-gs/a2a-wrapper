@@ -16,7 +16,7 @@ import { emitDeclarations, entryDts, findSdkLeaks, type VirtualFiles } from "./p
  *   any module can be deep-imported).
  */
 
-const WRAPPERS = ["a2a-antigravity", "a2a-claude", "a2a-codex", "a2a-copilot", "a2a-opencode"];
+const WRAPPERS = ["a2a-acp", "a2a-antigravity", "a2a-claude", "a2a-codex", "a2a-copilot", "a2a-opencode"];
 const SDK_TYPED_SUBPATHS = ["./legacy"];
 
 const files: VirtualFiles = new Map();

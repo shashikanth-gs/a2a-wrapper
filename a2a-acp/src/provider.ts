@@ -5,12 +5,17 @@ import {
   type ClientConnection, type ContentBlock, type PromptResponse, type SessionNotification,
 } from "@agentclientprotocol/sdk";
 import {
-  ABORT_FAILED_OUTCOME, createResponseStream, SessionNotFoundError, turnArtifactId,
+  ABORT_FAILED_OUTCOME, createLogger, createResponseStream, PromptTimeoutError, promptTimeoutFailure,
+  SessionNotFoundError, turnArtifactId,
   type AbortOutcome, type CoreRequest, type CoreTaskRun, type ProviderExecutor, type TaskRunInfo,
 } from "@a2a-wrapper/core";
 import { AcpConnectionError, AcpProcess } from "./connection.js";
 import { validateLaunchConfig, type AcpAgentConfig } from "./config.js";
+import { PromptClock } from "./prompt-clock.js";
 import { answerPermission, publishUpdate, type TurnOutput } from "./translation.js";
+
+const log = createLogger("acp");
+const CLEANUP_RETRY_MS = { first: 500, max: 30_000 };
 
 class DeadlineError extends Error {}
 
@@ -43,6 +48,8 @@ interface ContextSlot {
   active?: ActiveTurn;
   idleTimer?: NodeJS.Timeout;
   retirement?: Promise<void>;
+  /** Set while the last cleanup attempt has failed and another one is scheduled. */
+  cleanupRetry?: { timer: NodeJS.Timeout; delayMs: number };
 }
 
 function positive(value: number | undefined, fallback: number, field: string, max = 2_147_483_647): number {
@@ -53,6 +60,8 @@ function positive(value: number | undefined, fallback: number, field: string, ma
 
 export class AcpProvider implements ProviderExecutor {
   private readonly slots = new Map<string, ContextSlot>();
+  /** Contexts whose bound session is gone. Their next completed turn tells the caller the history is not there. */
+  private readonly lostSessions = new Set<string>();
   private readonly maxContexts: number;
   private readonly idleTimeoutMs: number;
   private readonly sessionTimeoutMs: number;
@@ -92,11 +101,19 @@ export class AcpProvider implements ProviderExecutor {
 
     if (run.signal.aborted) return;
     let slot = this.slots.get(run.contextId);
+    if (slot && !request.session && !slot.active && !slot.retirement) {
+      // Core decides who may resume a context. With no session handed over (expired, deleted, or the binding could
+      // not be read) this turn must not see the old conversation, so the live session is retired first.
+      await this.retire(slot).catch(() => {});
+      if (run.signal.aborted) return;
+      slot = this.slots.get(run.contextId);
+    }
     if (this.stopping || slot?.retirement || slot?.active) {
       run.fail({ code: "unavailable", retryable: true, message: "The ACP context is still closing or busy." });
       return;
     }
     if (request.session && (slot?.ref !== request.session.ref || slot.connection?.signal.aborted)) {
+      this.lostSessions.add(run.contextId);
       throw new SessionNotFoundError();
     }
 
@@ -124,6 +141,7 @@ export class AcpProvider implements ProviderExecutor {
       tools: new Map(),
       pending: new Set(),
       permissionStop: new AbortController(),
+      clock: new PromptClock(this.promptTimeoutMs),
     };
     slot.active = turn;
 
@@ -144,18 +162,19 @@ export class AcpProvider implements ProviderExecutor {
         throw new Error("ACP session closed before the prompt.");
       }
       turn.prompt = connection.agent.request(methods.agent.session.prompt, { sessionId, prompt });
-      const result = await within(turn.prompt, this.promptTimeoutMs);
+      const result = await turn.clock.race(turn.prompt);
       if (run.signal.aborted) return;
+      const reset = this.lostSessions.delete(run.contextId) ? { sessionReset: true } : undefined;
 
       this.finishOutput(turn);
       const meta = { acpStopReason: result.stopReason };
       switch (result.stopReason) {
         case "end_turn":
-          run.complete({});
+          run.complete(reset ? { meta: reset } : {});
           break;
         case "max_tokens":
         case "max_turn_requests":
-          run.complete({ meta: { ...meta, truncated: true } });
+          run.complete({ meta: { ...meta, ...reset, truncated: true } });
           break;
         case "refusal":
           run.reject({ code: "forbidden", message: "The ACP agent refused the prompt.", meta });
@@ -166,10 +185,10 @@ export class AcpProvider implements ProviderExecutor {
     } catch (error) {
       if (run.signal.aborted) return;
       this.finishOutput(turn);
-      if (error instanceof DeadlineError && turn.prompt) {
+      if (error instanceof PromptTimeoutError) {
         // Stop before releasing the context lane and keep the timeout outcome.
         await this.stopTurn(slot, turn);
-        run.fail({ code: "timeout", message: "ACP prompt timed out." });
+        run.fail(promptTimeoutFailure(this.promptTimeoutMs));
       } else {
         await this.retire(slot).catch(() => {});
         if (error instanceof RequestError && error.code === RequestError.authRequired().code) {
@@ -279,7 +298,26 @@ export class AcpProvider implements ProviderExecutor {
   }
 
   private retire(slot: ContextSlot): Promise<void> {
-    return slot.retirement ??= this.closeSlot(slot);
+    if (!slot.retirement) {
+      slot.retirement = this.closeSlot(slot);
+      slot.retirement.then(() => { slot.cleanupRetry = undefined; }, (error: unknown) => this.scheduleCleanupRetry(slot, error));
+    }
+    return slot.retirement;
+  }
+
+  /** The slot stays reserved until its child is confirmed gone, so a failed attempt must be tried again. */
+  private scheduleCleanupRetry(slot: ContextSlot, error: unknown): void {
+    if (this.stopping) return;
+    const delayMs = Math.min(slot.cleanupRetry ? slot.cleanupRetry.delayMs * 2 : CLEANUP_RETRY_MS.first, CLEANUP_RETRY_MS.max);
+    log.warn("ACP child cleanup failed; retrying", {
+      contextId: slot.contextId, retryInMs: delayMs, error: error instanceof Error ? error.message : String(error),
+    });
+    const timer = setTimeout(() => {
+      slot.retirement = undefined;
+      void this.retire(slot).catch(() => {});
+    }, delayMs);
+    timer.unref();
+    slot.cleanupRetry = { timer, delayMs };
   }
 
   private async closeSlot(slot: ContextSlot): Promise<void> {
@@ -305,7 +343,14 @@ export class AcpProvider implements ProviderExecutor {
 
   async shutdown(): Promise<void> {
     this.stopping = true;
-    const results = await Promise.allSettled([...this.slots.values()].map((slot) => this.retire(slot)));
+    const results = await Promise.allSettled([...this.slots.values()].map(async (slot) => {
+      clearTimeout(slot.cleanupRetry?.timer);
+      // One more attempt for a child whose earlier cleanup failed or fails now.
+      await this.retire(slot).catch(() => {
+        slot.retirement = undefined;
+        return this.retire(slot);
+      });
+    }));
     if (results.some((result) => result.status === "rejected")) throw new Error("Some ACP child exits could not be confirmed.");
   }
 }

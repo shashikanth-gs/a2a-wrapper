@@ -28,9 +28,9 @@ The server defaults to `127.0.0.1:3050`. Optional settings include `session.maxC
 ## Behavior and compatibility
 
 - Text parts stream through per-turn artifacts. Follow-up tasks with the same context reuse the session while its child is live.
-- ACP tool approval requests use A2A `input-required`. Reply with the same task and the selected interaction option. Agent-native tools and their local policy still apply. The working directory does not contain the agent's filesystem access.
-- ACP `cancelled` confirms a stop if the connection is healthy. Other results discard the session. An unconfirmed retirement keeps its process slot and blocks replacement work on the same context. POSIX cleanup checks the owned process group. Windows cleanup covers the direct child.
-- Sessions are in memory. Expiry, an unconfirmed stop, process failure, and wrapper restarts can remove conversation continuity. Filesystem and terminal callbacks, MCP injection, attachment inputs, native steering, and ACP v2 are outside this release.
+- ACP tool approval requests use A2A `input-required`. Reply with the same task and the selected interaction option. The prompt timeout does not run while a request waits for its reply. Agent-native tools and their local policy still apply. The working directory does not contain the agent's filesystem access.
+- ACP `cancelled` confirms a stop if the connection is healthy. Other results discard the session. An unconfirmed retirement keeps its process slot and blocks replacement work on the same context. A cleanup that cannot confirm the child exited is retried. POSIX cleanup checks the owned process group. Windows cleanup terminates the process tree of a running child.
+- Sessions are in memory. Expiry, an unconfirmed stop, process failure, and wrapper restarts can remove conversation continuity. When a context continues on a new session because its previous one is gone, the completed task carries `sessionReset: true` in its metadata. Filesystem and terminal callbacks, MCP injection, attachment inputs, native steering, and ACP v2 are outside this release.
 
 | Agent tested on macOS | Streaming and stored text | Follow-up context | A2A permission denial | Cancellation |
 | --- | --- | --- | --- | --- |

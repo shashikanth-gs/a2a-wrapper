@@ -6,7 +6,11 @@ const [mode, pidFile] = process.argv.slice(2);
 writeFileSync(pidFile, String(process.pid));
 
 if (mode === "descendant") {
-  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000);"], { stdio: "ignore" });
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000);"], {
+    stdio: "ignore",
+    // On Windows libuv kills non-detached children with their parent, which would hide a missing tree kill.
+    detached: process.platform === "win32",
+  });
   writeFileSync(`${pidFile}.child`, String(child.pid));
   process.on("SIGTERM", () => {});
 }

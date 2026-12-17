@@ -144,3 +144,62 @@ it("keeps a retiring child reserved after core's abort and release deadlines", a
     finish();
   }
 });
+
+it("frees a context once a failed child cleanup succeeds on retry", async () => {
+  const server = start("ambiguous");
+  const previous = text(await server.send({ text: "who" }));
+  const original = AcpProcess.prototype.close;
+  let calls = 0;
+  vi.spyOn(AcpProcess.prototype, "close").mockImplementation(async function (this: AcpProcess) {
+    if (++calls === 1) throw new Error("exit could not be confirmed");
+    return original.call(this);
+  });
+  const live = server.startStream({ text: "wait" });
+  await vi.waitFor(() => expect(live.events.some((event) => event.payload.$case === "artifactUpdate")).toBe(true));
+  await server.cancel(live.events.find((e) => e.payload.$case === "task").payload.value.id);
+  await live.done;
+  await vi.waitFor(async () => {
+    const next = await server.send({ text: "who" });
+    expect(stateName(next.status.state)).toBe("completed");
+    expect(text(next)).not.toBe(previous);
+  }, { timeout: 4_000, interval: 100 });
+});
+
+it("does not count the time a person takes to approve against the prompt timeout", async () => {
+  const server = start("default", { timeouts: { promptTimeoutMs: 800 } });
+  await server.send({ text: "who" });
+  const task = await server.send({ text: "permission" });
+  expect(stateName(task.status.state)).toBe("input-required");
+  await new Promise((resolve) => setTimeout(resolve, 1_600));
+  expect(stateName((await server.getTask(task.id)).status.state)).toBe("input-required");
+  const pending = task.status.message.parts.find((part: any) => part.content.$case === "data").content.value;
+  const resumed = await server.send({ taskId: task.id, parts: [
+    { content: { $case: "data", value: { interactionId: pending.interactionId, optionId: "yes" } } },
+  ] });
+  expect(stateName(resumed.status.state)).toBe("completed");
+  expect(text(resumed)).toBe("yes");
+});
+
+it("tells the caller when a context continues on a new session", async () => {
+  const server = start("default", { session: { maxContexts: 1 } });
+  const first = await server.send({ contextId: "one", text: "who" });
+  expect(JSON.stringify(first)).not.toContain("sessionReset");
+  await server.send({ contextId: "two", text: "who" });
+  const reopened = await server.send({ contextId: "one", text: "who" });
+  expect(stateName(reopened.status.state)).toBe("completed");
+  expect(reopened.metadata?.sessionReset).toBe(true);
+  const after = await server.send({ contextId: "one", text: "who" });
+  expect(after.metadata?.sessionReset).toBeUndefined();
+});
+
+it("never runs a turn in a live session that core did not hand over", async () => {
+  const alice = start();
+  expect(text(await alice.send({ contextId: "shared", text: "remember alice-secret" }))).toBe("remember alice-secret");
+  const bob = createProviderTestServer(provider!, {
+    user: "bob",
+    registry: { interactionPolicy: { mode: "ask" }, store: alice.runStore },
+  });
+  vi.spyOn(alice.runStore, "getBinding").mockRejectedValue(new Error("store unavailable"));
+  const task = await bob.send({ contextId: "shared", text: "recall" });
+  expect(text(task)).not.toContain("alice-secret");
+});

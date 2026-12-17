@@ -1,5 +1,6 @@
 import type { RequestPermissionRequest, RequestPermissionResponse, SessionUpdate } from "@agentclientprotocol/sdk";
 import type { CoreEvent, CoreTaskRun, InteractionOption, ResponseStream } from "@a2a-wrapper/core";
+import type { PromptClock } from "./prompt-clock.js";
 
 type Tool = Extract<CoreEvent, { type: "tool" }>;
 export interface TurnOutput {
@@ -7,6 +8,7 @@ export interface TurnOutput {
   readonly response: ResponseStream;
   readonly tools: Map<string, Tool>;
   readonly permissionStop: AbortController;
+  readonly clock: PromptClock;
   streamed: boolean;
 }
 
@@ -54,12 +56,12 @@ export async function answerPermission(
     permissionKinds.has(option.kind) ? [{ id: option.optionId, label: option.name, kind: option.kind }] : [],
   );
   if (!options.length || new Set(options.map((option) => option.id)).size !== options.length) return cancelled;
-  const reply = await turn.run.ask({
+  const reply = await turn.clock.whilePaused(() => turn.run.ask({
     kind: "permission",
     title: request.toolCall.title ?? "ACP tool permission",
     subject: { tool: request.toolCall.title ?? undefined, action: request.toolCall.kind ?? undefined },
     options,
-  }, { signal });
+  }, { signal }));
   if (signal.aborted || reply.outcome !== "selected" || !options.some((option) => option.id === reply.optionId)) {
     return cancelled;
   }

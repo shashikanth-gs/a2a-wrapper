@@ -88,12 +88,16 @@ describe("ACP stdio connection", () => {
     await expectExited();
   });
 
-  it.skipIf(process.platform === "win32")("reaps an owned POSIX process group", async () => {
+  it("reaps the processes an agent started", async () => {
     const opened = await AcpProcess.connect(launch("descendant"));
     const descendant = Number(await readFile(`${pidFile}.child`, "utf8"));
-    await opened.process.close();
-    await expectExited();
-    expect(() => process.kill(descendant, 0)).toThrow(/ESRCH/);
+    try {
+      await opened.process.close();
+      await expectExited();
+      await vi.waitFor(() => expect(() => process.kill(descendant, 0)).toThrow(/ESRCH/));
+    } finally {
+      try { process.kill(descendant, "SIGKILL"); } catch { /* already gone */ }
+    }
   });
 });
 
