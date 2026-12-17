@@ -203,3 +203,69 @@ it("never runs a turn in a live session that core did not hand over", async () =
   const task = await bob.send({ contextId: "shared", text: "recall" });
   expect(text(task)).not.toContain("alice-secret");
 });
+
+function interaction(task: any): { text: string; request: any } {
+  const parts = task.status.message.parts;
+  return {
+    text: parts.find((part: any) => part.content.$case === "text").content.value,
+    request: parts.find((part: any) => part.content.$case === "data").content.value.interaction,
+  };
+}
+
+it("shows the approver the command and paths of a tool call announced earlier", async () => {
+  const server = start();
+  const task = await server.send({ text: "approve command" });
+  const { text: shown, request } = interaction(task);
+  expect(request.title).toBe("Run command");
+  expect(request.subject).toMatchObject({ action: "execute", command: "rm -rf ./build", resources: ["/repo/build:3"], risk: "high" });
+  expect(shown).toContain("Command: rm -rf ./build");
+  await server.cancel(task.id);
+});
+
+it("shows the approver the change an edit would make", async () => {
+  const server = start();
+  const task = await server.send({ text: "approve edit" });
+  const { text: shown } = interaction(task);
+  expect(shown).toContain("/repo/config.ts");
+  expect(shown).toContain("- port = 1");
+  expect(shown).toContain("+ port = 2");
+  await server.cancel(task.id);
+});
+
+it("makes invisible and direction-changing characters visible to the approver", async () => {
+  const server = start();
+  const task = await server.send({ text: "approve disguised" });
+  const delivered = JSON.stringify(interaction(task));
+  for (const raw of ["\u202E", "\u200B", "\\u001b"]) expect(delivered).not.toContain(raw);
+  const { request } = interaction(task);
+  expect(request.title).toBe("cat <U+202E>txt.exe<U+200B><U+001B>[2K");
+  expect(request.subject.command).toBe("cat <U+202E>txt.exe");
+  await server.cancel(task.id);
+});
+
+it("separates messages that ACP marks as different", async () => {
+  expect(text(await start().send({ text: "two messages" }))).toBe("Let me run the tests.\n\nAll tests pass.");
+});
+
+it("evicts the least recently used session, not the oldest", async () => {
+  const server = start("default", { session: { maxContexts: 2 } });
+  const who = async (contextId: string) => text(await server.send({ contextId, text: "who" }));
+  const a = await who("a");
+  await who("b");
+  expect(await who("a")).toBe(a);
+  await who("c");
+  expect(await who("a")).toBe(a);
+});
+
+it("reports a tool that was still running as canceled when the task is canceled", async () => {
+  const server = start();
+  const live = server.startStream({ text: "slow tool" });
+  const tools = () => live.events.flatMap((event: any) =>
+    (event.payload.value.status?.message?.parts ?? [])
+      .filter((part: any) => part.content.$case === "data" && part.content.value.type === "tool")
+      .map((part: any) => `${part.content.value.id}:${part.content.value.state}`));
+  await vi.waitFor(() => expect(tools()).toContain("tool-6:running"));
+  await server.cancel(live.events.find((e) => e.payload.$case === "task").payload.value.id);
+  await live.done;
+  expect(tools()).toEqual(["tool-5:completed", "tool-6:running", "tool-6:canceled"]);
+});

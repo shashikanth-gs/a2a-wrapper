@@ -36,11 +36,51 @@ function finish(stopReason = "end_turn") {
   promptId = undefined;
 }
 
-function text(value) {
-  send({ method: "session/update", params: { sessionId, update: {
-    sessionUpdate: "agent_message_chunk", content: { type: "text", text: value },
-  } } });
+function update(value) {
+  send({ method: "session/update", params: { sessionId, update: value } });
 }
+
+function text(value, messageId) {
+  update({ sessionUpdate: "agent_message_chunk", ...(messageId ? { messageId } : {}), content: { type: "text", text: value } });
+}
+
+function ask(toolCall) {
+  permissionId = `approval-${++permissions}`;
+  send({ id: permissionId, method: "session/request_permission", params: {
+    sessionId, toolCall,
+    options: [
+      { optionId: "yes", kind: "allow_once", name: "Allow once" },
+      { optionId: "no", kind: "reject_once", name: "Reject once" },
+    ],
+  } });
+}
+
+// Scripted turns for the translation tests, by prompt text.
+const scenarios = {
+  "approve command"() {
+    update({ sessionUpdate: "tool_call", toolCallId: "tool-2", title: "Run command", kind: "execute", status: "pending",
+      rawInput: { command: "rm -rf ./build" }, locations: [{ path: "/repo/build", line: 3 }] });
+    ask({ toolCallId: "tool-2" });
+  },
+  "approve edit"() {
+    update({ sessionUpdate: "tool_call", toolCallId: "tool-3", title: "Edit config", kind: "edit", status: "pending",
+      content: [{ type: "diff", path: "/repo/config.ts", oldText: "port = 1", newText: "port = 2" }] });
+    ask({ toolCallId: "tool-3", status: "pending" });
+  },
+  "approve disguised"() {
+    ask({ toolCallId: "tool-4", kind: "execute", title: "cat \u202Etxt.exe\u200B\u001b[2K", rawInput: { command: "cat \u202Etxt.exe" } });
+  },
+  "two messages"() {
+    text("Let me run the ", "m1");
+    text("tests.", "m1");
+    text("All tests pass.", "m2");
+    finish();
+  },
+  "slow tool"() {
+    update({ sessionUpdate: "tool_call", toolCallId: "tool-5", title: "Finished step", kind: "read", status: "completed" });
+    update({ sessionUpdate: "tool_call", toolCallId: "tool-6", title: "Long build", kind: "execute", status: "in_progress" });
+  },
+};
 
 for await (const line of lines) {
   const request = JSON.parse(line);
@@ -68,15 +108,10 @@ for await (const line of lines) {
     case "session/prompt": {
       promptId = request.id;
       const input = request.params.prompt.map((part) => part.text).join("");
-      if (input === "permission") {
-        permissionId = `approval-${++permissions}`;
-        send({ id: permissionId, method: "session/request_permission", params: {
-          sessionId, toolCall: { toolCallId: "tool-1", title: "Print test marker", kind: "execute" },
-          options: [
-            { optionId: "yes", kind: "allow_once", name: "Allow once" },
-            { optionId: "no", kind: "reject_once", name: "Reject once" },
-          ],
-        } });
+      if (Object.hasOwn(scenarios, input)) {
+        scenarios[input]();
+      } else if (input === "permission") {
+        ask({ toolCallId: "tool-1", title: "Print test marker", kind: "execute" });
       } else if (input === "wait") {
         text("partial");
       } else if (input === "exit") {

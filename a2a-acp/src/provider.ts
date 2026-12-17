@@ -12,7 +12,8 @@ import {
 import { AcpConnectionError, AcpProcess } from "./connection.js";
 import { validateLaunchConfig, type AcpAgentConfig } from "./config.js";
 import { PromptClock } from "./prompt-clock.js";
-import { answerPermission, publishUpdate, type TurnOutput } from "./translation.js";
+import { answerPermission } from "./permission.js";
+import { publishUpdate, type TurnOutput } from "./translation.js";
 
 const log = createLogger("acp");
 const CLEANUP_RETRY_MS = { first: 500, max: 30_000 };
@@ -47,6 +48,8 @@ interface ContextSlot {
   canClose?: boolean;
   active?: ActiveTurn;
   idleTimer?: NodeJS.Timeout;
+  /** Order of last use, for choosing which idle session to give up. */
+  lastUsed: number;
   retirement?: Promise<void>;
   /** Set while the last cleanup attempt has failed and another one is scheduled. */
   cleanupRetry?: { timer: NodeJS.Timeout; delayMs: number };
@@ -68,6 +71,7 @@ export class AcpProvider implements ProviderExecutor {
   private readonly promptTimeoutMs: number;
   private readonly cancelGraceMs: number;
   private stopping = false;
+  private uses = 0;
 
   constructor(private readonly config: AcpAgentConfig) {
     this.maxContexts = positive(config.session?.maxContexts, 4, "session.maxContexts");
@@ -120,7 +124,9 @@ export class AcpProvider implements ProviderExecutor {
     const fresh = slot === undefined;
     if (!slot) {
       if (this.slots.size >= this.maxContexts) {
-        const idle = [...this.slots.values()].find((entry) => entry.idleTimer && !entry.active && !entry.retirement);
+        const [idle] = [...this.slots.values()]
+          .filter((entry) => entry.idleTimer && !entry.active && !entry.retirement)
+          .sort((a, b) => a.lastUsed - b.lastUsed);
         if (idle) await this.retire(idle).catch(() => {});
       }
       if (run.signal.aborted) return;
@@ -128,12 +134,13 @@ export class AcpProvider implements ProviderExecutor {
         run.fail({ code: "unavailable", retryable: true, message: "ACP child process capacity is full." });
         return;
       }
-      slot = { contextId: run.contextId, ref: randomUUID(), startupStop: new AbortController() };
+      slot = { contextId: run.contextId, ref: randomUUID(), startupStop: new AbortController(), lastUsed: 0 };
       this.slots.set(run.contextId, slot);
     }
 
     clearTimeout(slot.idleTimer);
     slot.idleTimer = undefined;
+    slot.lastUsed = ++this.uses;
     const turn: ActiveTurn = {
       run,
       response: createResponseStream(run, { chunks: true, id: turnArtifactId("response", run.taskId, request.turn) }),

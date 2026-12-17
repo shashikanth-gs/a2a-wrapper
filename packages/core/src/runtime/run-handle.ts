@@ -23,6 +23,7 @@
  * which route every call through the handle's gate (see `run-registry.ts`).
  */
 
+import type { CoreEvent } from "../model/run.js";
 import { CANCELED } from "../model/cancel.js";
 import type {
   CoreCaller,
@@ -156,6 +157,8 @@ export interface RunHandleInit {
  * @internal Runtime-internal mutable state. Not part of the public API: other
  * runtimes (interactions, steering) see a run only through `RunInteractionHandle`.
  */
+type ToolEvent = Extract<CoreEvent, { type: "tool" }>;
+
 export class RunHandle {
   readonly runId: string;
   readonly taskId: string;
@@ -197,6 +200,19 @@ export class RunHandle {
   queueSeq?: number;
   /** The turn in progress, or the last one. */
   turn?: RunTurn;
+  /** Tool calls reported as not finished yet, by id: a cancel reports them as canceled. */
+  private readonly openTools = new Map<string, ToolEvent>();
+
+  noteTool(event: ToolEvent): void {
+    if (event.state === "started" || event.state === "running") this.openTools.set(event.id, event);
+    else this.openTools.delete(event.id);
+  }
+
+  takeOpenTools(): ToolEvent[] {
+    const open = [...this.openTools.values()];
+    this.openTools.clear();
+    return open;
+  }
   /**
    * Turns of this task that ran before this handle existed (a restart that adopted the run, or continued the task):
    * the ordinal of a turn is `turnBase` plus its place in {@link turns}.

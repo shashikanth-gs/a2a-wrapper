@@ -1,69 +1,73 @@
-import type { RequestPermissionRequest, RequestPermissionResponse, SessionUpdate } from "@agentclientprotocol/sdk";
-import type { CoreEvent, CoreTaskRun, InteractionOption, ResponseStream } from "@a2a-wrapper/core";
+import type { SessionUpdate, ToolCallContent, ToolCallLocation, ToolCallStatus, ToolCallUpdate } from "@agentclientprotocol/sdk";
+import type { CoreTaskRun, ResponseStream } from "@a2a-wrapper/core";
 import type { PromptClock } from "./prompt-clock.js";
 
-type Tool = Extract<CoreEvent, { type: "tool" }>;
+/** What is known about one tool call so far. ACP sends it in pieces. */
+export interface ToolCallState {
+  readonly id: string;
+  title?: string;
+  kind?: string;
+  status?: ToolCallStatus;
+  input?: unknown;
+  output?: unknown;
+  locations?: readonly ToolCallLocation[];
+  content?: readonly ToolCallContent[];
+}
+
 export interface TurnOutput {
   readonly run: CoreTaskRun;
   readonly response: ResponseStream;
-  readonly tools: Map<string, Tool>;
+  readonly tools: Map<string, ToolCallState>;
   readonly permissionStop: AbortController;
   readonly clock: PromptClock;
   streamed: boolean;
+  /** `messageId` of the text streamed last, when the agent sends one. */
+  messageId?: string;
+}
+
+/** `update` over `previous`: a field that is absent or null keeps its earlier value, `content` is replaced as a whole. */
+export function mergeToolCall(previous: ToolCallState | undefined, update: ToolCallUpdate): ToolCallState {
+  return {
+    id: update.toolCallId,
+    title: update.title ?? previous?.title,
+    kind: update.kind ?? previous?.kind,
+    status: update.status ?? previous?.status,
+    input: update.rawInput ?? previous?.input,
+    output: update.rawOutput ?? previous?.output,
+    locations: update.locations ?? previous?.locations,
+    content: update.content ?? previous?.content,
+  };
 }
 
 const toolStates = { pending: "started", in_progress: "running", completed: "completed", failed: "failed" } as const;
 
+function publishText(turn: TurnOutput, text: string, messageId: string | null | undefined): void {
+  const newMessage = turn.streamed && messageId != null && turn.messageId !== undefined && messageId !== turn.messageId;
+  turn.streamed = true;
+  if (messageId != null) turn.messageId = messageId;
+  turn.response.delta(newMessage ? `\n\n${text}` : text);
+}
+
 export function publishUpdate(turn: TurnOutput, update: SessionUpdate): void {
   switch (update.sessionUpdate) {
     case "agent_message_chunk":
-      if (update.content.type === "text" && update.content.text) {
-        turn.streamed = true;
-        turn.response.delta(update.content.text);
-      }
+      if (update.content.type === "text" && update.content.text) publishText(turn, update.content.text, update.messageId);
       break;
     case "tool_call":
     case "tool_call_update": {
-      const previous = turn.tools.get(update.toolCallId);
-      const event: Tool = {
+      const call = mergeToolCall(turn.tools.get(update.toolCallId), update);
+      turn.tools.set(call.id, call);
+      turn.run.event({
         type: "tool",
-        id: update.toolCallId,
-        name: update.title ?? previous?.name ?? "ACP tool",
-        kind: update.kind ?? previous?.kind,
-        state: update.status ? toolStates[update.status] : previous?.state ?? "started",
-      };
-      turn.tools.set(event.id, event);
-      turn.run.event(event);
+        id: call.id,
+        name: call.title ?? "ACP tool",
+        kind: call.kind,
+        state: toolStates[call.status ?? "pending"],
+      });
       break;
     }
     case "plan":
       turn.run.event({ type: "plan", entries: update.entries.map((entry) => ({ text: entry.content, status: entry.status })) });
       break;
   }
-}
-
-const permissionKinds = new Set(["allow_once", "allow_always", "reject_once", "reject_always"]);
-const cancelled: RequestPermissionResponse = { outcome: { outcome: "cancelled" } };
-
-export async function answerPermission(
-  turn: TurnOutput,
-  request: RequestPermissionRequest,
-  requestSignal: AbortSignal,
-): Promise<RequestPermissionResponse> {
-  const signal = AbortSignal.any([requestSignal, turn.run.signal, turn.permissionStop.signal]);
-  if (signal.aborted) return cancelled;
-  const options: InteractionOption[] = request.options.flatMap((option) =>
-    permissionKinds.has(option.kind) ? [{ id: option.optionId, label: option.name, kind: option.kind }] : [],
-  );
-  if (!options.length || new Set(options.map((option) => option.id)).size !== options.length) return cancelled;
-  const reply = await turn.clock.whilePaused(() => turn.run.ask({
-    kind: "permission",
-    title: request.toolCall.title ?? "ACP tool permission",
-    subject: { tool: request.toolCall.title ?? undefined, action: request.toolCall.kind ?? undefined },
-    options,
-  }, { signal }));
-  if (signal.aborted || reply.outcome !== "selected" || !options.some((option) => option.id === reply.optionId)) {
-    return cancelled;
-  }
-  return { outcome: { outcome: "selected", optionId: reply.optionId } };
 }
