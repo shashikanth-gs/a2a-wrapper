@@ -12,9 +12,11 @@ afterEach(async () => {
 });
 
 let executed = 0;
+let built = 0;
 
 async function start(server: Record<string, unknown> = {}): Promise<number> {
   executed = 0;
+  built = 0;
   const handle = await createA2AServer(
     {
       agentCard: { name: "guard", description: "guard test" },
@@ -29,7 +31,16 @@ async function start(server: Record<string, unknown> = {}): Promise<number> {
       },
       cancelTask: async () => {},
     }) as never,
-    { registerRoutes: (app) => void app.get("/custom", (_req, res) => void res.json({ ok: true })) },
+    {
+      registerRoutes: (app) => {
+        app.get("/custom", (_req, res) => void res.json({ ok: true }));
+        // Like the wrappers' POST /context/build: it does its work whether or not there is a body.
+        app.post("/act", (_req, res) => {
+          built++;
+          res.json({ ok: true });
+        });
+      },
+    },
   );
   if (!handle.server.listening) await new Promise<void>((resolve) => handle.server.once("listening", resolve));
   close = () => handle.shutdown();
@@ -92,5 +103,37 @@ describe("DNS rebinding protection", () => {
     expect(hostName("Example.COM.:8443")).toBe("example.com");
     expect(hostName("[::1]:3000")).toBe("::1");
     expect(hostName("::1")).toBe("::1");
+  });
+});
+
+describe("requests another web site makes a browser send", () => {
+  function send(port: number, method: string, path: string, headers: Record<string, string>): Promise<number> {
+    return new Promise((resolve, reject) => {
+      const req = http.request({ host: "127.0.0.1", port, path, method, headers, agent: false }, (res) => {
+        resolve(res.statusCode!);
+        res.destroy();
+      });
+      req.on("error", reject);
+      req.end();
+    });
+  }
+
+  it.each(["text/plain", "application/x-www-form-urlencoded"])("refuses a cross-site %s POST to a route that acts", async (type) => {
+    const port = await start();
+    expect(await send(port, "POST", "/act", { "content-type": type, origin: "https://attacker.example", "sec-fetch-site": "cross-site" })).toBe(403);
+    expect(built).toBe(0);
+  });
+
+  it.each([
+    ["a client that is not a browser", {}],
+    ["a page of this server", { "sec-fetch-site": "same-origin" }],
+    ["a page on another port of this machine", { "sec-fetch-site": "same-site" }],
+    ["a request the user typed", { "sec-fetch-site": "none" }],
+  ])("lets %s through", async (_name, headers) => {
+    expect(await send(await start(), "POST", "/act", headers as Record<string, string>)).toBe(200);
+  });
+
+  it("lets a cross-site link read, which changes nothing", async () => {
+    expect(await send(await start(), "GET", "/health", { "sec-fetch-site": "cross-site" })).toBe(200);
   });
 });
