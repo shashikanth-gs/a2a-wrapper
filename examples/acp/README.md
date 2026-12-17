@@ -1,6 +1,46 @@
 # Run a local ACP agent over A2A
 
-These examples launch an installed coding agent over ACP stdio and expose it through the shared A2A HTTP interface. They run from this checkout. The CLI and its model credentials are installed separately.
+These examples launch a coding agent over ACP stdio and expose it through the shared A2A HTTP interface.
+
+- [Try it with no account](#try-it-with-no-account): five seconds, nothing to sign in to
+- [Start one agent](#start-one-agent): Copilot CLI, Kiro CLI, Antigravity CLI or OpenCode
+- [Send a task](#send-a-task), [stream it](#stream-it), [approve what it wants to do](#approve-what-it-wants-to-do)
+- [Common configurations](#common-configurations)
+
+## Try it with no account
+
+From a clone of this repository, with Node 20 or later and nothing built:
+
+```sh
+node examples/acp/try-it/demo.mjs
+```
+
+It installs `a2a-acp` from npm into a temporary folder, serves [a 90-line ACP agent](try-it/agent.mjs) over A2A, and asks it to create a file. The agent asks for permission first, so you see what an A2A client sees and decide:
+
+```text
+4. The task is now "input-required". This is what the A2A client is asked:
+
+   | Create hello.txt
+   | /tmp/a2a-acp-demo-x7Qk2/workspace/hello.txt
+   | + Hello from an ACP agent, approved over A2A.
+   | Tool: Create hello.txt
+   | Action: edit
+   | Risk: high
+   | 1. Allow
+   | 2. Reject
+
+   hello.txt exists yet? no
+
+Allow this? [y/N] y
+
+6. Task completed. The agent said:
+
+   | Done. hello.txt is in the workspace.
+
+   hello.txt exists now? yes
+```
+
+Say no and the file is never created. `--allow` and `--reject` answer for you.
 
 | Profile | ACP command | Prepare the agent |
 | --- | --- | --- |
@@ -11,7 +51,7 @@ These examples launch an installed coding agent over ACP stdio and expose it thr
 
 ## Start one agent
 
-Check out the `a2a-acp` branch and run these commands from the repository root. Substitute `copilot`, `kiro`, `antigravity`, or `opencode` for the profile name. Use a scratch workspace for the example.
+The CLI and its model credentials are installed separately. These commands run from a clone of this repository and use its ready-made profiles (without a clone, see the [package quick start](../../a2a-acp/#quick-start)). Substitute `copilot`, `kiro`, `antigravity`, or `opencode` for the profile name. Use a scratch workspace for the example.
 
 ```sh
 npm ci
@@ -52,6 +92,115 @@ curl -fsS http://127.0.0.1:3050/a2a/jsonrpc \
 ```
 
 Look for `result.status.state` to be `completed` and the answer in the `response` artifact. Send the task's `contextId` in your next message to continue on the same live session. To run another ACP agent alongside it, prepare a second config and start it with a different `--port`. Stop a foreground server with Ctrl+C.
+
+## Stream it
+
+The same request with `message/stream` returns Server-Sent Events: the answer as it is written, plus an event for each tool call with its input, output and the files it touches.
+
+```sh
+curl -N http://127.0.0.1:3050/a2a/jsonrpc \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "jsonrpc": "2.0",
+    "id": "stream",
+    "method": "message/stream",
+    "params": {
+      "message": {
+        "kind": "message",
+        "role": "user",
+        "messageId": "example-stream",
+        "parts": [{"kind": "text", "text": "List the files in this folder and tell me what the project is."}]
+      }
+    }
+  }'
+```
+
+## Approve what it wants to do
+
+When the agent asks before running a command or editing a file, the task stops in `input-required`. The status message has two parts: text for a person, and data for a program. The data part looks like this:
+
+```jsonc
+{
+  "interactionId": "5fb775b7-...",
+  "interaction": {
+    "kind": "permission",
+    "title": "npm test",
+    "subject": { "action": "execute", "command": "npm test", "risk": "high" },
+    "options": [
+      { "id": "once", "label": "Allow once", "kind": "allow_once" },
+      { "id": "reject", "label": "Reject", "kind": "reject_once" }
+    ]
+  }
+}
+```
+
+Answer on the same task, with the `interactionId` and the `id` of the option you choose. Option ids come from the agent, so read them from the request:
+
+```sh
+curl -fsS http://127.0.0.1:3050/a2a/jsonrpc \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "jsonrpc": "2.0",
+    "id": "approve",
+    "method": "message/send",
+    "params": {
+      "message": {
+        "kind": "message",
+        "role": "user",
+        "messageId": "example-approval",
+        "taskId": "THE_TASK_ID",
+        "contextId": "THE_CONTEXT_ID",
+        "parts": [{"kind": "data", "data": {"interactionId": "THE_INTERACTION_ID", "optionId": "once"}}]
+      }
+    }
+  }'
+```
+
+The agent continues the same turn. The prompt timeout is paused while it waits for you.
+
+## Common configurations
+
+Add any of these to the generated `agent.json`.
+
+Answer reads without asking, deny anything that deletes, and ask about the rest:
+
+```json
+{
+  "interactions": {
+    "mode": "ask",
+    "autoAnswer": [
+      { "match": { "action": "delete" }, "answer": { "decline": true } },
+      { "match": { "action": "read" }, "answer": { "kind": "allow_once" } }
+    ]
+  }
+}
+```
+
+`action` is the kind the agent gives its tool call, so use rules as a convenience and keep the real limits in the agent's own policy.
+
+Pass an API key through to the agent (the name only; the value stays in your environment):
+
+```json
+{
+  "acp": { "inheritEnv": ["ANTHROPIC_API_KEY"] }
+}
+```
+
+More parallel conversations, kept alive for half an hour:
+
+```jsonc
+{
+  "session": { "maxContexts": 8, "idleTimeoutMs": 1800000 }
+}
+```
+
+Send file contents of edits to the client as `diff` events (by default only the paths are sent):
+
+```jsonc
+{
+  "features": { "emitFileContents": true }
+}
+```
 
 ## Verify streaming, permissions, and cancellation
 

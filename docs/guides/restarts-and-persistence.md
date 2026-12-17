@@ -53,7 +53,7 @@ The interfaces and what each method must guarantee are in the [core README](../.
 
 ## ACP sessions
 
-`a2a-acp` binds each live context to a child process and uses in-memory stores. After idle expiry, a child failure, an unconfirmed cancellation, or a wrapper restart, the next turn may need a new ACP session. Its `createA2AServer(config)` API takes only the config. Tune the context cap and idle expiry with [`session.maxContexts` and `session.idleTimeoutMs`](../reference/configuration.md#acp-provider).
+`a2a-acp` binds each live context to a child process and uses in-memory stores. After idle expiry, a child failure, an unconfirmed cancellation, or a wrapper restart, the next turn may need a new ACP session. `createA2AServer(config, { runStore, taskStore })` accepts the same stores as the native wrappers: a task store keeps tasks across a restart, while the ACP session itself ends with the process. A context that continues on a new session says so with `sessionReset: true` in the task's metadata. Tune the context cap and idle expiry with [`session.maxContexts` and `session.idleTimeoutMs`](../reference/configuration.md#acp-provider).
 
 ## Native session lifetime settings
 

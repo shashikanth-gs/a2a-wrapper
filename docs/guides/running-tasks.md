@@ -71,7 +71,7 @@ The native wrappers are headless by default. Nobody is asked anything, and what 
 
 a2a-copilot, a2a-claude, a2a-opencode and a2a-antigravity can instead pass permission requests and the model's questions to the A2A client (`mode: "ask"`). **a2a-codex cannot**: Codex never asks anybody, so its `interactions` section only knows `auto` and `allow-all` (`mode: "ask"` is accepted but has no effect: it runs as `auto`, with a warning).
 
-`a2a-acp` always forwards permission requests that the CLI sends. The CLI’s own tool policy determines when it asks. Use the same task and the chosen interaction option as in the reply example below. This provider handles tool permissions. The mode and auto-answer rules shown here apply to native wrappers.
+`a2a-acp` uses the same `interactions` section, with `ask` as its default. The CLI’s own tool policy determines when it asks in the first place. The request shows the command, paths and proposed change of the tool call, and you answer it on the same task as in the reply example below. ACP agents send permission requests only, not free-form questions. There is a [runnable example](../../examples/acp/#try-it-with-no-account).
 
 ```json
 {

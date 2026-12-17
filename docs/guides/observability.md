@@ -4,7 +4,7 @@ How to collect traces from the native wrappers with [OpenTelemetry](https://open
 
 Everything on this page needs `@a2a-wrapper/core` 3.0.0 or later and the wrapper releases built on it. Core 2.x has no OpenTelemetry support, no `otel` config section and no `events.transport: "both"`.
 
-`a2a-acp` uses the shared A2A task lifecycle. Its config has no `otel` or `events` section, and it does not report token usage.
+`a2a-acp` takes the same `otel` and `events` sections as the native wrappers. Usage is what the ACP agent reports: context window size as a `usage` event, and the turn's cost when the agent reports one in USD. ACP agents do not report per-call token counts.
 
 ## Two channels (keep both)
 

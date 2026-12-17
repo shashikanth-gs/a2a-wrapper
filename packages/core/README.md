@@ -42,6 +42,8 @@ Shared infrastructure core for [A2A protocol](https://a2a-protocol.org) wrapper 
 
 </details>
 
+> Looking for a ready-made server? The wrappers built on this package are [a2a-copilot](../../a2a-copilot/), [a2a-claude](../../a2a-claude/), [a2a-opencode](../../a2a-opencode/), [a2a-codex](../../a2a-codex/), [a2a-antigravity](../../a2a-antigravity/) and [a2a-acp](../../a2a-acp/) for any local Agent Client Protocol agent.
+
 ## Installation
 
 ```bash

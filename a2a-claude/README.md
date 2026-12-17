@@ -32,6 +32,8 @@ Claude is Anthropic's model family, and the Claude Agent SDK gives it a producti
 - A `Dockerfile` is included (built from the monorepo root; CI builds the image and checks that it starts on pull requests that touch code or Docker files; see [Docker](#docker))
 - TypeScript source with full type declarations
 
+> Using a coding CLI that speaks the Agent Client Protocol instead? [`a2a-acp`](../a2a-acp/README.md) serves it over A2A in the same way.
+
 ## Quick Start
 
 Requires Node.js 20 or newer. From a checkout of the monorepo (run from the repository root):

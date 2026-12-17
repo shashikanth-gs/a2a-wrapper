@@ -124,11 +124,11 @@ One server, both versions, chosen per request from the `A2A-Version` header. The
 
 ## State
 
-Core keeps two stores, both in memory unless you supply your own: the run store (sessions per `contextId`, queued messages, pending questions) and the task store (A2A tasks). The native wrappers can use operator-supplied stores. ACP keeps its live session bindings in memory and owns one subprocess per active context. [Restarts and persistence](../guides/restarts-and-persistence.md) describes what that means in practice.
+Core keeps two stores, both in memory unless you supply your own: the run store (sessions per `contextId`, queued messages, pending questions) and the task store (A2A tasks). Every wrapper accepts operator-supplied stores. ACP owns one subprocess per active context, and its live sessions end with that process. [Restarts and persistence](../guides/restarts-and-persistence.md) describes what that means in practice.
 
 ## Two telemetry channels
 
-The native wrappers support both telemetry channels. ACP uses the shared A2A task lifecycle and does not configure OTLP or report token usage.
+All wrappers support both telemetry channels. Token counts come from the native backends; ACP agents report context size and, optionally, cost.
 
 - **A2A sideband artifacts** (`trace.lifecycle`, `trace.mcp`, `trace.usage`, ...) travel in the task itself, or to an HTTP collector, for orchestrators and A2A clients.
 - **OpenTelemetry spans** go to a collector over OTLP, for tracing platforms. Optional, and off unless configured.

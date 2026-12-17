@@ -71,7 +71,19 @@ Listens on port 3040.
 
 ### Local ACP agent
 
-Use [the ACP examples](../../examples/acp/) to build from source and prepare a config for Copilot CLI, Kiro CLI, Antigravity CLI (`agy`), or OpenCode. The default endpoint is `http://127.0.0.1:3050`. The examples include an ACP handshake check and a first A2A task.
+For a coding agent that speaks the Agent Client Protocol (Copilot CLI, Kiro CLI, Antigravity CLI, OpenCode and others). Save a config that names the CLI and the folder it works in, as `agent.json`:
+
+```json
+{
+  "acp": { "command": "opencode", "args": ["acp"], "workingDirectory": "/absolute/path/to/your/project" }
+}
+```
+
+```bash
+npx a2a-acp --agent-json agent.json
+```
+
+Listens on `http://127.0.0.1:3050`. Commands for each CLI are in the [ACP examples](../../examples/acp/).
 
 The native wrappers print their agent card, JSON-RPC, REST and `/health` URLs at startup.
 

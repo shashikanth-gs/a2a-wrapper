@@ -45,6 +45,6 @@ This policy covers all workspace packages in the [a2a-wrapper monorepo](https://
 - **`a2a-claude`** (`a2a-claude/`) — A2A wrapper for Claude
 - **`a2a-codex`** (`a2a-codex/`) — A2A wrapper for OpenAI Codex
 - **`a2a-antigravity`** (`a2a-antigravity/`) — A2A wrapper for Google Antigravity
-- **`a2a-acp`** (`a2a-acp/`) — A2A wrapper for local ACP agents. Available from source.
+- **`a2a-acp`** (`a2a-acp/`) — A2A wrapper for local ACP agents.
 
 For deployment guidance (network exposure, permission modes, workspace hygiene), see the [Security Guide](docs/guides/security.md).

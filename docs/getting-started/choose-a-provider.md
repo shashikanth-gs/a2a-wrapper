@@ -8,7 +8,22 @@ Every row below was checked against the source of the current release. What chan
 
 Use [`a2a-acp`](../../a2a-acp/) when you have a local ACP-compatible CLI. It launches the CLI over stdio and exposes text tasks, streaming, follow-up context, cancellation, and permission forwarding on `127.0.0.1:3050` by default. The CLI manages sign-in, model selection, and its tool policy. See the [runnable profiles](../../examples/acp/) for Copilot CLI, Kiro, Antigravity CLI (`agy`), and OpenCode.
 
-The current ACP provider runs from source. Its configuration covers the executable, workspace, process limits, and timeouts. Native steering, usage reporting, MCP and A2A sub-agent injection, and wrapper-managed OpenTelemetry are outside its current scope. [ACP configuration](../reference/configuration.md#acp-provider)
+| | a2a-acp |
+|---|---|
+| Install | `npx a2a-acp --agent-json agent.json` |
+| Backend | Any CLI that speaks ACP v1 over stdio, one process per conversation |
+| Credentials and models | Whatever the CLI is signed in to and configured for |
+| Default port and bind | 3050 on `127.0.0.1` |
+| Multi-turn by `contextId` | Yes, while the CLI process is alive (idle limit 5 minutes by default) |
+| Cancel stops the backend turn | Yes. The session is kept only if the agent confirms the stop |
+| Steer a running task | Queued instead |
+| Can ask the A2A client for permission | Yes, and it is the default. The request shows the command, paths and proposed change |
+| What the client sees while it works | Text, thinking, tool calls with input and output, plans, file paths (file contents are opt-in) |
+| Cost per task | If the agent reports one |
+| OpenTelemetry | Yes (`otel`) |
+| MCP servers and `subAgents` from the wrapper's config | No; configure tools in the CLI |
+
+Choose it when the agent you want already has an ACP mode, or has no native wrapper here. Choose a native wrapper when you want MCP servers, sub-agents or token counts managed from the config. [ACP configuration](../reference/configuration.md#acp-provider)
 
 The comparisons below cover the five native wrappers.
 
@@ -18,6 +33,7 @@ The comparisons below cover the five native wrappers.
 - **You want Claude, with permission prompts and structured output**: [a2a-claude](../../a2a-claude/README.md).
 - **You want to switch between model providers freely**: [a2a-opencode](../../a2a-opencode/README.md). You run the OpenCode server yourself.
 - **You want an OS-level sandbox around the agent**: [a2a-codex](../../a2a-codex/README.md). It cannot ask for permission, the sandbox is the control.
+- **You already use a coding CLI that speaks ACP** (Kiro, OpenCode, Copilot CLI, Antigravity CLI): [a2a-acp](../../a2a-acp/README.md). No SDK or server to set up.
 - **You want Gemini through Google Antigravity**: [a2a-antigravity](../../a2a-antigravity/README.md). It needs Python next to Node.
 
 ## Backend and setup

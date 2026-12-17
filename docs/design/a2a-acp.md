@@ -1,6 +1,6 @@
 # Generic ACP provider
 
-This proposal adds `a2a-acp`, a provider that exposes a locally installed Agent Client Protocol (ACP) agent through the existing A2A server. An operator can configure an agent executable and workspace without adding a provider implementation for each agent. Native SDK providers continue to serve integrations that need provider-specific capabilities.
+This is the design of `a2a-acp`, a provider that exposes a locally installed Agent Client Protocol (ACP) agent through the existing A2A server. An operator can configure an agent executable and workspace without adding a provider implementation for each agent. Native SDK providers continue to serve integrations that need provider-specific capabilities.
 
 [Runnable profiles](../../examples/acp/) and the [compatibility matrix](../../a2a-acp/#behavior-and-compatibility) document the implementation in this checkout.
 
@@ -8,7 +8,7 @@ This proposal adds `a2a-acp`, a provider that exposes a locally installed Agent 
 
 The first release targets a trusted local operator, one configured agent per wrapper instance, and stable ACP v1 over stdio. It supports text prompts, streamed responses, follow-up turns, tool permission requests, cancellation, and child process cleanup. GitHub Copilot CLI is the initial interoperability target. A second implementation must pass the same checks using configuration alone before the provider is documented as interoperable.
 
-The first release does not implement interactive sign-in, client filesystem or terminal callbacks, session restore after restart, attachment input, MCP injection, ACP v2, agent installation, or multi-tenant hosting.
+The first release does not implement interactive sign-in (a non-interactive `authenticate` with a configured method is supported), client filesystem or terminal callbacks, session restore after restart, file uploads (http and https links are passed on), MCP injection, ACP v2, agent installation, or multi-tenant hosting.
 
 ## Integration with core
 
@@ -16,7 +16,7 @@ The package implements the existing [provider contract](../../packages/core/src/
 
 Use the latest stable release of the official `@agentclientprotocol/sdk` at implementation time and record the resolved version in the lockfile. The design was validated with SDK 2.15.0. Its root entry point implements stable ACP v1. Use the SDK's typed client, callbacks, and stdio framing throughout the provider. Third-party ACP clients are design references. [Official TypeScript SDK](https://agentclientprotocol.github.io/typescript-sdk/)
 
-Develop the provider on the `a2a-acp` integration branch. Keep the workspace package private through the implementation slices. Remove the package's `private` flag only when the release and interoperability criteria are met.
+The package is published to npm with the other wrappers, from the same workflow.
 
 ```text
 A2A client ↔ @a2a-wrapper/core ↔ a2a-acp ↔ ACP agent subprocess

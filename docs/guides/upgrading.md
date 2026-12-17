@@ -19,6 +19,10 @@ npm install a2a-claude@latest
 
 Each package's `CHANGELOG.md` has the complete list of changes. This page is the summary by what you have to do.
 
+> **Upgrading to core 3.3 or later** (every wrapper release from 17 December 2026): a request that arrives over loopback with a `Host` header the server does not know is refused, as protection against DNS rebinding. Only a reverse proxy or tunnel **on the same machine** that forwards a public hostname needs a change: add the name to `server.allowedHosts`. Details in the [advisory](https://github.com/shashikanth-gs/a2a-wrapper/security/advisories/GHSA-769j-pv6g-7q52).
+>
+> `a2a-acp` is a new package and has nothing to upgrade from. Start with its [README](../../a2a-acp/README.md).
+
 ## What is new
 
 - Messages to a running task: `queue`, `steer`, `interrupt` ([guide](running-tasks.md))

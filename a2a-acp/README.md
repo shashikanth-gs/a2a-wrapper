@@ -1,16 +1,43 @@
 # a2a-acp
 
+[![npm](https://img.shields.io/npm/v/a2a-acp.svg)](https://www.npmjs.com/package/a2a-acp)
+
 Expose an installed Agent Client Protocol (ACP) coding agent through the shared A2A server. This wrapper uses stable ACP v1 over stdio and the [official ACP TypeScript SDK](https://agentclientprotocol.github.io/typescript-sdk/).
 
-Start with the [runnable examples](../examples/acp/) for **Copilot CLI**, **Kiro CLI**, **Antigravity CLI (`agy`)**, and **OpenCode**. Each profile comes with a launch config, a first A2A request, and a smoke test.
+Start with the [runnable examples](../examples/acp/) for **Copilot CLI**, **Kiro CLI**, **Antigravity CLI (`agy`)**, and **OpenCode**, or [see it work in five seconds](../examples/acp/#try-it-with-no-account) with no account and no agent installed.
 
-## Run from this repository
+## Quick start
+
+You need Node 20 or later and an ACP agent. This uses OpenCode; the command and arguments for the others are in the [examples](../examples/acp/).
+
+Save this as `agent.json`, with `workingDirectory` set to the absolute path of the folder the agent should work in:
+
+```json
+{
+  "agentCard": { "name": "OpenCode", "description": "OpenCode over A2A" },
+  "acp": {
+    "command": "opencode",
+    "args": ["acp"],
+    "workingDirectory": "/absolute/path/to/your/project"
+  }
+}
+```
+
+Check that the agent answers the ACP handshake, then start the server:
 
 ```sh
-npm ci
-npm run build -w @a2a-wrapper/core -w a2a-acp
-node a2a-acp/dist/cli.js --agent-json /path/to/agent.json --check
-node a2a-acp/dist/cli.js --agent-json /path/to/agent.json
+npx a2a-acp --agent-json agent.json --check
+npx a2a-acp --agent-json agent.json
+```
+
+It is now an A2A agent on `http://127.0.0.1:3050`:
+
+```sh
+curl -s http://127.0.0.1:3050/a2a/jsonrpc -H 'content-type: application/json' -d '{
+  "jsonrpc": "2.0", "id": 1, "method": "message/send",
+  "params": { "message": { "kind": "message", "messageId": "m1", "role": "user",
+    "parts": [{ "kind": "text", "text": "What does this project do?" }] } }
+}'
 ```
 
 The check verifies the handshake and exits without creating a session or sending a prompt. Sign in using the agent's own CLI when required. A successful handshake can still be followed by an authentication error at session creation or prompt execution.
@@ -48,7 +75,7 @@ A caller can attach an `http` or `https` link to a message; it reaches the agent
 - Text parts stream through per-turn artifacts. Follow-up tasks with the same context reuse the session while its child is live.
 - ACP tool approval requests use A2A `input-required`. Reply with the same task and the selected interaction option. The prompt timeout does not run while a request waits for its reply. Agent-native tools and their local policy still apply. The working directory does not contain the agent's filesystem access.
 - ACP `cancelled` confirms a stop if the connection is healthy. Other results discard the session. An unconfirmed retirement keeps its process slot and blocks replacement work on the same context. A cleanup that cannot confirm the child exited is retried. POSIX cleanup checks the owned process group. Windows cleanup terminates the process tree of a running child.
-- Sessions are in memory. Expiry, an unconfirmed stop, process failure, and wrapper restarts can remove conversation continuity. When a context continues on a new session because its previous one is gone, the completed task carries `sessionReset: true` in its metadata. Filesystem and terminal callbacks, MCP injection, attachment inputs, native steering, and ACP v2 are outside this release.
+- Sessions are in memory. Expiry, an unconfirmed stop, process failure, and wrapper restarts can remove conversation continuity. When a context continues on a new session because its previous one is gone, the completed task carries `sessionReset: true` in its metadata. Filesystem and terminal callbacks, MCP injection, file uploads (links are supported), native steering, and ACP v2 are outside this release.
 
 | Agent tested on macOS | Streaming and stored text | Follow-up context | A2A permission denial | Cancellation |
 | --- | --- | --- | --- | --- |
@@ -57,7 +84,7 @@ A caller can attach an `http` or `https` link to a message; it reaches the agent
 | Kiro CLI 3.11.0 (V3 harness, CLI sign-in) | Passed | Passed | Passed | Confirmed stop; follow-up reused the session |
 | Antigravity CLI 1.5.32 (`agy acp`, cached CLI sign-in) | Passed | Passed | Passed for an edit to an existing test file outside the workspace | Confirmed stop; follow-up reused the session |
 
-Run the opt-in smoke test in a disposable workspace. Select the file probe if the CLI’s tool policy allows the harmless shell command without asking.
+Run the opt-in smoke test from a clone of this repository, in a disposable workspace. Select the file probe if the CLI’s tool policy allows the harmless shell command without asking.
 
 ```sh
 node a2a-acp/scripts/smoke.mjs /path/to/agent.json

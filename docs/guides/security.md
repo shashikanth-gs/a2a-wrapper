@@ -45,6 +45,7 @@ Each wrapper has its own guardrails. They limit what the *backend* may do inside
 | `a2a-codex` | `codex.sandboxMode` | `read-only`, or the default `workspace-write` with `networkAccessEnabled: false` (also the default) | `danger-full-access` |
 | `a2a-copilot` | `interactions.mode` (default `auto`: **every permission request is approved**) | `interactions.mode: "ask"` so a client decides, in a container with a scratch workspace | Mounting your home directory or real credentials |
 | `a2a-opencode` | `--auto-approve` / `AUTO_APPROVE` (**on by default**) | `--no-auto-approve`, with `interactions.mode: "ask"` where a human can approve, otherwise a container with a scratch workspace | Leaving auto-approve on with a real workspace and a network-reachable port |
+| `a2a-acp` | The CLI's own tool policy decides when it asks; `interactions.mode` (default `ask`) decides what happens to the request | A CLI policy that asks before commands and edits, with the default `ask` | A CLI that auto-approves its own tools, or `interactions.mode: "allow-all"` |
 | `a2a-antigravity` | `antigravity.policies` (see "Command Policy and `run_command`" in its README) | Keep `run_command` disabled unless the workspace is trusted, or use `interactions.mode: "ask"` | Enabling `run_command` on untrusted input |
 
 `a2a-codex` never asks the A2A client (`interactions.mode: "ask"` has no effect there; it runs as `auto`, with a warning). With `interactions.mode: "ask"` (Claude, Copilot, OpenCode, Antigravity) remember that the endpoint is unauthenticated: whoever can reach it can answer.
