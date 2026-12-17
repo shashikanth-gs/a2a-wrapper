@@ -33,16 +33,16 @@ One command or one JSON file per agent. A standard [A2A](https://a2a-protocol.or
 - **Releases.** The five native wrappers have stable releases on npm. Merges to `main` with pending changes are published under the `canary` tag. ACP runs from source.
 - **Approvals.** `interactions.mode`: `auto` (the backend's own policy decides), `ask` (permission requests and questions go to the A2A client) or `allow-all` (for containers and VMs) on native wrappers. ACP forwards permission requests that the agent sends to its client.
 - **Observability.** Native wrappers support OpenTelemetry traces and report token usage from their backends.
-- **Built on** [`@a2a-wrapper/core`](packages/core/) 3.3.0 and the official `@a2a-js/sdk`. TypeScript, Node.js >=20.0.0, MIT license.
+- **Built on** [`@a2a-wrapper/core`](packages/core/) 3.3.1 and the official `@a2a-js/sdk`. TypeScript, Node.js >=20.0.0, MIT license.
 
 | Package | Version | Drives | Backend SDK |
 |---|---|---|---|
-| [`a2a-copilot`](a2a-copilot/) | 3.1.1 | GitHub Copilot | `@microsoft/copilot-sdk` 2.0.8 |
-| [`a2a-claude`](a2a-claude/) | 1.2.1 | Claude | `@anthropic-ai/claude-agent-sdk` 0.3.337 |
-| [`a2a-opencode`](a2a-opencode/) | 2.2.1 | OpenCode | `@opencode-ai/sdk` 1.19.6 |
-| [`a2a-codex`](a2a-codex/) | 2.2.1 | OpenAI Codex | `@openai/codex-sdk` 0.174.0 |
-| [`a2a-antigravity`](a2a-antigravity/) | 1.2.1 | Google Antigravity (Gemini) | `google-antigravity` 0.1.24 |
-| [`a2a-acp`](a2a-acp/) | 0.1.0 (from source) | Local ACP agents | `@agentclientprotocol/sdk` 2.15.0 |
+| [`a2a-copilot`](a2a-copilot/) | 3.1.2 | GitHub Copilot | `@microsoft/copilot-sdk` 2.0.8 |
+| [`a2a-claude`](a2a-claude/) | 1.2.2 | Claude | `@anthropic-ai/claude-agent-sdk` 0.3.337 |
+| [`a2a-opencode`](a2a-opencode/) | 2.2.2 | OpenCode | `@opencode-ai/sdk` 1.19.6 |
+| [`a2a-codex`](a2a-codex/) | 2.2.2 | OpenAI Codex | `@openai/codex-sdk` 0.174.0 |
+| [`a2a-antigravity`](a2a-antigravity/) | 1.2.2 | Google Antigravity (Gemini) | `google-antigravity` 0.1.24 |
+| [`a2a-acp`](a2a-acp/) | 0.2.0 (from source) | Local ACP agents | `@agentclientprotocol/sdk` 2.15.0 |
 <!-- at-a-glance:end -->
 
 ## The problem
