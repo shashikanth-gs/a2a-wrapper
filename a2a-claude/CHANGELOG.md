@@ -1,5 +1,12 @@
 # a2a-claude
 
+## 1.2.1
+
+### Patch Changes
+
+- Updated dependencies [6faa10f]
+  - @a2a-wrapper/core@3.3.0
+
 ## 1.2.0
 
 ### Minor Changes
