@@ -17,6 +17,20 @@
   "publishConfig": {
     "access": "public"
   },
+  "keywords": [
+    "a2a",
+    "agent-to-agent",
+    "acp",
+    "agent-client-protocol",
+    "ai-agents",
+    "coding-agent",
+    "opencode",
+    "kiro",
+    "copilot",
+    "interoperability",
+    "multi-agent",
+    "streaming"
+  ],
   "license": "MIT",
   "repository": {
     "type": "git",

@@ -35,7 +35,7 @@ const WRAPPERS = [
   { dir: "a2a-opencode", drives: "OpenCode", sdk: "@opencode-ai/sdk" },
   { dir: "a2a-codex", drives: "OpenAI Codex", sdk: "@openai/codex-sdk" },
   { dir: "a2a-antigravity", drives: "Google Antigravity (Gemini)", sdk: "google-antigravity", python: true },
-  { dir: "a2a-acp", drives: "Local ACP agents", sdk: "@agentclientprotocol/sdk", sourceOnly: true },
+  { dir: "a2a-acp", drives: "Local ACP agents", sdk: "@agentclientprotocol/sdk" },
 ];
 
 /**
@@ -58,13 +58,13 @@ const FACTS = [
   },
   {
     label: "Releases",
-    text: "The five native wrappers have stable releases on npm. Merges to `main` with pending changes are published under the `canary` tag. ACP runs from source.",
+    text: "All wrappers, including `a2a-acp`, have releases on npm. Merges to `main` with pending changes are published under the `canary` tag.",
   },
   {
     label: "Approvals",
-    text: "`interactions.mode`: `auto` (the backend's own policy decides), `ask` (permission requests and questions go to the A2A client) or `allow-all` (for containers and VMs) on native wrappers. ACP forwards permission requests that the agent sends to its client.",
+    text: "`interactions.mode`: `auto` (the backend's own policy decides), `ask` (permission requests and questions go to the A2A client) or `allow-all` (for containers and VMs). `a2a-acp` defaults to `ask`; `a2a-codex` cannot ask.",
   },
-  { label: "Observability", text: "Native wrappers support OpenTelemetry traces and report token usage from their backends." },
+  { label: "Observability", text: "All wrappers support OpenTelemetry traces. The native wrappers report token usage from their backends; `a2a-acp` reports what the ACP agent sends." },
 ];
 
 export function facts() {
@@ -80,7 +80,7 @@ export function facts() {
       const sdkVersion = w.python
         ? pinned(`${w.dir}/requirements.txt`, w.sdk)
         : pkg.dependencies[w.sdk].replace(/^[\^~]/, "");
-      return { name: pkg.name, version: pkg.version, drives: w.drives, sdk: w.sdk, sdkVersion, ...(w.sourceOnly && { sourceOnly: true }) };
+      return { name: pkg.name, version: pkg.version, drives: w.drives, sdk: w.sdk, sdkVersion };
     }),
   };
 }
@@ -89,7 +89,7 @@ export function render() {
   const f = facts();
   const lines = f.facts.map((fact) => `- **${fact.label}.** ${fact.text}`).join("\n");
   const rows = f.wrappers
-    .map((w) => `| [\`${w.name}\`](${w.name}/) | ${w.version}${w.sourceOnly ? " (from source)" : ""} | ${w.drives} | \`${w.sdk}\` ${w.sdkVersion} |`)
+    .map((w) => `| [\`${w.name}\`](${w.name}/) | ${w.version} | ${w.drives} | \`${w.sdk}\` ${w.sdkVersion} |`)
     .join("\n");
   return `## At a glance
 

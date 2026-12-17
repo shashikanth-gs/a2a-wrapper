@@ -2,7 +2,7 @@
 
 # a2a-wrapper
 
-**Run GitHub Copilot, Claude, OpenCode, Codex or Antigravity as a server that any other agent can call.**
+**Run GitHub Copilot, Claude, OpenCode, Codex, Antigravity or any ACP coding agent as a server that any other agent can call.**
 
 One command or one JSON file per agent. A standard [A2A](https://a2a-protocol.org) endpoint comes out.
 
@@ -18,7 +18,7 @@ One command or one JSON file per agent. A standard [A2A](https://a2a-protocol.or
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
-  <img src="docs/assets/hero-light.svg" alt="Any A2A client (your orchestrator, another agent, or curl) speaks the A2A protocol to the native wrapper servers built on @a2a-wrapper/core: a2a-copilot, a2a-claude, a2a-opencode, a2a-codex and a2a-antigravity. Each wrapper drives its own coding agent backend." width="100%">
+  <img src="docs/assets/hero-light.svg" alt="Any A2A client (your orchestrator, another agent, or curl) speaks the A2A protocol to the native wrapper servers built on @a2a-wrapper/core, shown here for a2a-copilot, a2a-claude, a2a-opencode, a2a-codex and a2a-antigravity. Each wrapper drives its own coding agent backend." width="100%">
 </picture>
 
 </div>
@@ -30,9 +30,9 @@ One command or one JSON file per agent. A standard [A2A](https://a2a-protocol.or
 - **Protocol.** A2A v1.0 and v0.3 on the same port, over JSON-RPC and REST, with streaming over SSE.
 - **Interoperable.** CI runs the official A2A SDK clients for JavaScript (`@a2a-js/sdk`) and Python (`a2a-sdk`) against `a2a-copilot` and `a2a-claude`: JSON-RPC and REST, A2A v1.0 and v0.3, with and without streaming. The A2A layer is the shared `@a2a-wrapper/core`, shared by all wrappers.
 - **Proven in CI.** `a2a-copilot` and `a2a-claude` run real tasks on Linux, macOS and Windows, on Node.js 20, 22 and 24, and inside their Docker containers. All wrappers build and pass unit tests on Linux. The five native wrappers also have Docker smoke tests.
-- **Releases.** The five native wrappers have stable releases on npm. Merges to `main` with pending changes are published under the `canary` tag. ACP runs from source.
-- **Approvals.** `interactions.mode`: `auto` (the backend's own policy decides), `ask` (permission requests and questions go to the A2A client) or `allow-all` (for containers and VMs) on native wrappers. ACP forwards permission requests that the agent sends to its client.
-- **Observability.** Native wrappers support OpenTelemetry traces and report token usage from their backends.
+- **Releases.** All wrappers, including `a2a-acp`, have releases on npm. Merges to `main` with pending changes are published under the `canary` tag.
+- **Approvals.** `interactions.mode`: `auto` (the backend's own policy decides), `ask` (permission requests and questions go to the A2A client) or `allow-all` (for containers and VMs). `a2a-acp` defaults to `ask`; `a2a-codex` cannot ask.
+- **Observability.** All wrappers support OpenTelemetry traces. The native wrappers report token usage from their backends; `a2a-acp` reports what the ACP agent sends.
 - **Built on** [`@a2a-wrapper/core`](packages/core/) 3.3.1 and the official `@a2a-js/sdk`. TypeScript, Node.js >=20.0.0, MIT license.
 
 | Package | Version | Drives | Backend SDK |
@@ -42,7 +42,7 @@ One command or one JSON file per agent. A standard [A2A](https://a2a-protocol.or
 | [`a2a-opencode`](a2a-opencode/) | 2.2.2 | OpenCode | `@opencode-ai/sdk` 1.19.6 |
 | [`a2a-codex`](a2a-codex/) | 2.2.2 | OpenAI Codex | `@openai/codex-sdk` 0.174.0 |
 | [`a2a-antigravity`](a2a-antigravity/) | 1.2.2 | Google Antigravity (Gemini) | `google-antigravity` 0.1.24 |
-| [`a2a-acp`](a2a-acp/) | 0.2.0 (from source) | Local ACP agents | `@agentclientprotocol/sdk` 2.15.0 |
+| [`a2a-acp`](a2a-acp/) | 0.2.0 | Local ACP agents | `@agentclientprotocol/sdk` 2.15.0 |
 <!-- at-a-glance:end -->
 
 ## The problem
@@ -58,6 +58,7 @@ Coding agents are good at working in a repository, but each one is a CLI or an S
 - **Streaming.** The same call over SSE, with progress while the agent works.
 - **Conversations.** Messages with the same `contextId` can continue a live backend session.
 - **Cancel that reaches the backend.** `tasks/cancel` requests that the running turn stop. ACP discards the session when the agent cannot confirm the stop.
+
 The native wrappers also support configured MCP tools, [sub-agents](docs/guides/sub-agents.md), and token usage reporting.
 
 ### A2A in three sentences
@@ -130,7 +131,9 @@ The step by step version, for every provider, is in the [Quickstart](docs/gettin
 
 ## Pick a provider
 
-Use [a2a-acp](a2a-acp/) to expose a locally installed ACP agent. The [runnable examples](examples/acp/) cover Kiro, Antigravity CLI (`agy`), Copilot CLI, and OpenCode. The native wrappers below integrate with individual backends.
+**Your coding CLI speaks ACP** (Kiro, OpenCode, Copilot CLI, Antigravity CLI and others)? Use [a2a-acp](a2a-acp/): name the CLI in a config file and run `npx a2a-acp --agent-json agent.json`. Permission prompts go to the A2A client, with the command or edit shown. [Quick start](a2a-acp/#quick-start) · [Examples](examples/acp/) · [![npm](https://img.shields.io/npm/v/a2a-acp.svg)](https://www.npmjs.com/package/a2a-acp)
+
+The native wrappers below integrate with individual backends through their SDKs.
 
 | | [a2a-copilot](a2a-copilot/) | [a2a-claude](a2a-claude/) | [a2a-opencode](a2a-opencode/) | [a2a-codex](a2a-codex/) | [a2a-antigravity](a2a-antigravity/) |
 |---|---|---|---|---|---|
@@ -172,6 +175,7 @@ The server speaks A2A v1.0 and v0.3 on the same port and picks one per request f
 
 | Example | What it shows | Needs |
 |---|---|---|
+| [ACP in five seconds](examples/acp/#try-it-with-no-account) | An agent asks to create a file; you approve or reject it over A2A | Nothing |
 | [Local ACP agents](examples/acp/) | Run Kiro, Antigravity CLI, Copilot CLI, or OpenCode over A2A | The selected CLI and a working model |
 | [Copilot quickstart](examples/copilot-quickstart/) | One config file turns Copilot into an A2A server | Copilot access |
 | [Software engineering crew](examples/software-engineering-crew/) | A planner hands a feature to Claude, then the result to Codex for tests | Nothing in `--mock` mode; API keys for the real run |
@@ -205,7 +209,7 @@ Everything is indexed in [docs/](docs/README.md).
 
 ## Works on
 
-**`a2a-copilot` and `a2a-claude` run real tasks in CI on Linux, macOS and Windows, on Node.js 20, 22 and 24. All five wrappers build and pass their unit tests on Linux, and start from their Docker images.** On every code change:
+**`a2a-copilot` and `a2a-claude` run real tasks in CI on Linux, macOS and Windows, on Node.js 20, 22 and 24. All wrappers build and pass their unit tests on Linux, and the five native wrappers start from their Docker images.** On every code change:
 
 - **All three operating systems.** CI starts `a2a-copilot` and `a2a-claude` on Linux, macOS and Windows, on Node 20, 22 and 24, and sends each one real tasks over A2A: it fetches the agent card, sends a blocking task and a streamed task, and requires both to complete with the expected answer.
 - **Docker.** Each native wrapper ships a Dockerfile. CI builds all five images, starts each one and fetches its agent card and health endpoint from the host. The `a2a-copilot` and `a2a-claude` containers also answer a blocking task and a streamed task.

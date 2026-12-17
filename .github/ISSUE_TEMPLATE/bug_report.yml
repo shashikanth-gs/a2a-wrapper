@@ -6,7 +6,7 @@ body:
     id: package
     attributes:
       label: Package
-      options: ["@a2a-wrapper/core", a2a-claude, a2a-codex, a2a-copilot, a2a-opencode, a2a-antigravity, examples, docs]
+      options: ["@a2a-wrapper/core", a2a-claude, a2a-codex, a2a-copilot, a2a-opencode, a2a-antigravity, a2a-acp, examples, docs]
     validations: { required: true }
   - type: input
     id: version

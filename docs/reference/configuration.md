@@ -49,7 +49,7 @@ flowchart LR
 |---|---|---|
 | `agentCard` | `name`, `description` (the two required keys), `version`, `skills`, `streaming`, input and output modes, optional card signing | core |
 | `server` | `port`, `hostname` (bind address), `advertiseHost`, `advertiseProtocol`, `trustProxy`, `allowedHosts` | core |
-| `session` | `reuseByContext`, `ttl`, `cleanupInterval`, plus `idleTtl` or `maxAge` depending on the wrapper. See [Session lifetime settings](../guides/restarts-and-persistence.md#session-lifetime-settings) | core, wrapper |
+| `session` | `reuseByContext`, `ttl`, `cleanupInterval`, plus `idleTtl` or `maxAge` depending on the wrapper. See [Session lifetime settings](../guides/restarts-and-persistence.md#native-session-lifetime-settings) | core, wrapper |
 | `features` | `streamArtifactChunks`, `trackUsage`, plus wrapper flags | core, wrapper |
 | `timeouts` | `prompt`, plus wrapper timeouts such as `steerAck` | wrapper |
 | `logging` | `level`: `debug`, `info`, `warn`, `error` | core |
@@ -120,15 +120,20 @@ Each wrapper adds its own: `--model`, a workspace flag (`--workspace`; `--direct
 | `acp.workingDirectory` | Required | Existing absolute workspace path |
 | `acp.inheritEnv` | `[]` | Additional environment variable names to pass to the child |
 | `acp.initializeTimeoutMs` | 10000 | ACP handshake deadline in milliseconds |
+| `acp.authMethod` | Unset | Id of an authentication method the agent advertises. The wrapper calls ACP `authenticate` with it after the handshake. Unset: the CLI's own sign-in is used |
 | `session.maxContexts` | 4 | Maximum number of owned ACP context processes |
 | `session.idleTimeoutMs` | 300000 | Idle time before an ACP session is retired |
 | `timeouts.sessionTimeoutMs` | 15000 | Deadline for establishing an ACP session |
 | `timeouts.promptTimeoutMs` | 600000 | Deadline for a prompt to settle |
 | `timeouts.cancelGraceMs` | 1500 | Time to wait for cancel confirmation, up to 2000 ms |
+| `interactions` | `{ "mode": "ask" }` | What happens to the agent's permission requests: the shared [`interactions`](#config-sections) section. `ask` sends them to the A2A client, `allow-all` accepts them, `auto` declines what no rule answers |
+| `features.emitFileContents` | `false` | Send the contents of file edits as `diff` events. Paths are sent either way |
+| `events` | Core defaults | Sideband events, as in the native wrappers |
+| `otel` | Off | OpenTelemetry, as in the native wrappers. See [Observability](../guides/observability.md) |
 
 `agentCard` and `server` are also accepted. Use `--agent-json` (or `--config` / `-c`) to select the file. `--port` / `-p` and `--hostname` override its server values. `--check` verifies the handshake without starting an HTTP server. `--help` / `-h` and `--version` / `-v` are available. Unknown CLI flags are errors.
 
-The wrapper starts the child without a shell and passes a limited set of platform variables, including `PATH`, home, temporary-directory, locale, and XDG settings. List any additional credentials required by the CLI by name in `acp.inheritEnv`, and provide their values in the operator environment. Configure model and tool policy in the CLI. The A2A card advertises streaming text. Permission requests received from the agent always go to the A2A client.
+The wrapper starts the child without a shell (on Windows, a `.cmd` shim runs through `cmd.exe`) and passes a limited set of platform variables, including `PATH`, home, temporary-directory, locale, and XDG settings. List any additional credentials required by the CLI by name in `acp.inheritEnv`, and provide their values in the operator environment. Configure model and tool policy in the CLI. The A2A card advertises streaming text. What a client receives for each kind of ACP update is listed in the [package README](../../a2a-acp/README.md#what-an-a2a-client-receives).
 
 ## Metadata keys on the wire
 

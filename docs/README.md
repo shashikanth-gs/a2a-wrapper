@@ -1,6 +1,6 @@
 # a2a-wrapper documentation
 
-These pages describe the packages in this checkout. For the ACP provider, start with the [local agent examples](../examples/acp/). Coming from an earlier major? See [Upgrading](guides/upgrading.md).
+These pages describe the packages in this checkout. For the ACP provider, start with its [quick start](../a2a-acp/README.md#quick-start) or the [examples](../examples/acp/). Coming from an earlier major? See [Upgrading](guides/upgrading.md).
 
 ## Getting started
 

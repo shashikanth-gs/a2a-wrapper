@@ -32,6 +32,8 @@ OpenAI Codex is a production-grade software engineering agent. It handles reposi
 - TypeScript source with full type declarations
 - Requires Node.js 20 or later
 
+> Using a coding CLI that speaks the Agent Client Protocol instead? [`a2a-acp`](../a2a-acp/README.md) serves it over A2A in the same way, including permission prompts.
+
 ## Quick Start
 
 **Option A — OpenAI API key:**
