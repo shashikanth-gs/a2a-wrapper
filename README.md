@@ -42,7 +42,7 @@ One command or one JSON file per agent. A standard [A2A](https://a2a-protocol.or
 | [`a2a-opencode`](a2a-opencode/) | 2.2.2 | OpenCode | `@opencode-ai/sdk` 1.19.6 |
 | [`a2a-codex`](a2a-codex/) | 2.2.2 | OpenAI Codex | `@openai/codex-sdk` 0.174.0 |
 | [`a2a-antigravity`](a2a-antigravity/) | 1.2.2 | Google Antigravity (Gemini) | `google-antigravity` 0.1.24 |
-| [`a2a-acp`](a2a-acp/) | 0.2.0 | Local ACP agents | `@agentclientprotocol/sdk` 2.15.0 |
+| [`a2a-acp`](a2a-acp/) | 0.2.1 | Local ACP agents | `@agentclientprotocol/sdk` 2.15.0 |
 <!-- at-a-glance:end -->
 
 ## The problem

@@ -1,5 +1,11 @@
 # a2a-acp
 
+## 0.2.1
+
+### Patch Changes
+
+- a78dd3e: README: install from npm, a quick start, and npm keywords.
+
 ## 0.2.0
 
 ### Minor Changes
