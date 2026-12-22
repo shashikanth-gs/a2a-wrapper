@@ -6,8 +6,9 @@
 
 import { describe, it, expect, beforeEach } from "vitest";
 import { RUN_OPTIONS_META_KEY, summarizeEvent, type ProviderTestServer } from "@a2a-wrapper/core";
+import { ClaudeProvider } from "../claude/provider.js";
 import { DEFAULTS } from "../config/defaults.js";
-import { happyTurn } from "./helpers/fake-client.js";
+import { FakeClaudeClient, happyTurn } from "./helpers/fake-client.js";
 import { serve, states, useWorkspace } from "./helpers/harness.js";
 
 const ctx = useWorkspace();
@@ -128,5 +129,37 @@ describe("features.runOptions off", () => {
   it("is the default", () => {
     expect(DEFAULTS.features.runOptions).toBe(false);
     expect(DEFAULTS.features.runOptionsAllowedModels).toEqual([]);
+  });
+});
+
+describe("run-options config validation", () => {
+  const init = () => new ClaudeProvider(ctx.config, { clientFactory: () => new FakeClaudeClient([]) }).initialize();
+
+  it("accepts the flags as booleans and an array of model names, and accepts them unset", async () => {
+    ctx.config.features.runOptionsAllowedModels = ["a", "b"];
+    await expect(init()).resolves.toBeUndefined();
+    ctx.config.features.runOptions = false;
+    ctx.config.features.runOptionsAllowedModels = [];
+    await expect(init()).resolves.toBeUndefined();
+    delete ctx.config.features.runOptions;
+    delete ctx.config.features.runOptionsAllowedModels;
+    await expect(init()).resolves.toBeUndefined();
+  });
+
+  it("rejects a runOptions that is not a boolean", async () => {
+    ctx.config.features.runOptions = "true" as never;
+    await expect(init()).rejects.toThrow('features.runOptions must be a boolean (got "true").');
+  });
+
+  it("rejects a runOptionsAllowedModels that is not an array", async () => {
+    ctx.config.features.runOptionsAllowedModels = "claude-opus-5-5" as never;
+    await expect(init()).rejects.toThrow(
+      'features.runOptionsAllowedModels must be an array of model names (got "claude-opus-5-5").',
+    );
+  });
+
+  it("rejects a runOptionsAllowedModels with an entry that is not a string", async () => {
+    ctx.config.features.runOptionsAllowedModels = ["a", 5] as never;
+    await expect(init()).rejects.toThrow('features.runOptionsAllowedModels must be an array of model names (got ["a",5]).');
   });
 });
