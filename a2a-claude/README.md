@@ -235,7 +235,7 @@ A caller can choose the model and the reasoning effort of one turn, for example 
 {
   "features": {
     "runOptions": true,
-    "runOptionsAllowedModels": ["claude-sonnet-5", "claude-opus-5"]
+    "runOptionsAllowedModels": ["claude-sonnet-5", "claude-opus-4-8"]
   }
 }
 ```
@@ -243,7 +243,7 @@ A caller can choose the model and the reasoning effort of one turn, for example 
 | Flag | Default | Meaning |
 |---|---|---|
 | `features.runOptions` | `false` | Honour the `urn:a2a-wrapper:run-options:v1` metadata key and advertise it in the agent card's `capabilities.extensions`. When `false` the key is ignored (the turn runs on the configured model, no error) and it is not on the card. |
-| `features.runOptionsAllowedModels` | `[]` | The models a caller may choose. Empty means any model. `claude.model` itself is not checked against it. Both flags are type-checked at startup. |
+| `features.runOptionsAllowedModels` | `[]` | The models a caller may choose, compared exactly (case-sensitive) after trimming and normalization (`auto` / `default` mean the configured model). Empty means any model. The configured `claude.model` is always allowed. Both flags are type-checked at startup. |
 
 The caller sets the key on the metadata of the message that starts the turn:
 
@@ -258,16 +258,15 @@ The caller sets the key on the metadata of the message that starts the turn:
 }
 ```
 
-- `model` is any model name the CLI accepts. `effort` is one of `low`, `medium`, `high`, `xhigh`, `max`.
-- A field the message leaves out comes from `claude.model` / `claude.effort`. `{}` and `{ "model": "" }` count as no value.
+- `model` is any model name the CLI accepts; `auto` and `default` mean the configured model. `effort` is one of `low`, `medium`, `high`, `xhigh`, `max`.
+- A field the message leaves out comes from `claude.model` / `claude.effort`. `{}`, `{ "model": "" }` and a whitespace-only value count as no value, and `model` and `effort` are trimmed.
 - A value that is not an object, a field that is not a non-empty string and an unknown field are dropped without an error.
 - A model outside a non-empty `runOptionsAllowedModels`, or an effort that is not one of the five levels, fails the turn with code `invalid_request` and `retryable: false`.
-- Only the message that starts a turn counts. A message sent with `queue` carries its own options and they apply to the turn it starts; the options of a message sent with `steer` are ignored, because it joins a turn that is already running.
+- Only the message that starts a turn counts. A message sent with `queue` carries its own options and they apply to the turn it starts; a message sent with `interrupt` starts its own turn with its options. The options of a message sent with `steer` are ignored when it is folded into the running turn; a steered message that core requeues (for example on an interrupt) runs as its own turn with its own options.
 - Nothing persists between turns: a turn without the key runs on the configured model and effort. The session itself carries on, so the conversation continues on whichever model the latest turn used.
 - `claude.thinking` is not changed by run options.
+- `claude.fallbackModel` is dropped for a turn whose model equals it (the SDK refuses a fallback that is the model itself); other turns keep it.
 - `x-usage` and the usage artifacts name the model the turn ran on, not the configured one.
-
-Known limitation: a queued message that is replayed after the wrapper restarts has lost its run options and runs on the configured model.
 
 ### Structured output
 
@@ -717,7 +716,7 @@ none falls back to another. Delivery modes are new in 1.0.0.
 
 Known limitations:
 
-- The run options (`urn:a2a-wrapper:run-options:v1`) of a steered message are ignored; a queued message's apply to the turn it starts. See [Per-turn model and effort](#per-turn-model-and-effort).
+- The run options (`urn:a2a-wrapper:run-options:v1`) of a steered message are ignored when it is folded into the running turn (one that core requeues runs as its own turn with its own options); a queued or interrupting message's apply to the turn it starts. See [Per-turn model and effort](#per-turn-model-and-effort).
 - A `steer` answered `queued` splits the task into turns. If the CLI later folds the message into the turn in flight, the
   wrapper keeps that turn going (no split).
 - The CLI's own queue lives in its process, so an `interrupt` (which replaces the process) would lose a steered message the
