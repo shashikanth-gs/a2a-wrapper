@@ -62,6 +62,17 @@ export interface SessionRef {
  */
 export type CoreAbortSignal = Omit<AbortSignal, "reason"> & { readonly reason: AbortReason | undefined };
 
+/**
+ * Per-turn options a caller may ask for (`urn:a2a-wrapper:run-options:v1` in message metadata). Both fields are
+ * non-empty strings; core validates nothing else, the provider decides what it accepts.
+ */
+export interface CoreRunOptions {
+  /** The model for this turn. */
+  model?: string;
+  /** The reasoning effort for this turn. */
+  effort?: string;
+}
+
 /** What a provider receives for one turn. */
 export interface CoreRequest {
   /** One per task. */
@@ -109,6 +120,12 @@ export interface CoreRequest {
     trace?: CoreTraceContext;
     metadata: Meta;
   };
+  /**
+   * Run options from the message that STARTS this turn (a queued message's own, not the running turn's). A message
+   * steered into a running turn does not change them. Absent when the message carried none, or none that was valid.
+   * Providers that do not opt in ignore it.
+   */
+  runOptions?: CoreRunOptions;
   /** Negotiated A2A extensions, opaque to providers. */
   extensions: ReadonlyMap<string, unknown>;
 }

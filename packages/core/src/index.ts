@@ -310,6 +310,8 @@ export {
   CORE_STATE_META_KEY,
   DELIVERY_META_KEY,
   DELIVERY_RESULT_META_KEY,
+  RUN_OPTIONS_META_KEY,
+  parseRunOptions,
   deliveryResultToMetadata,
   deliveryResultFromMetadata,
   deliveryResultText,
