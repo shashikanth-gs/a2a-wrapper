@@ -218,6 +218,25 @@ export interface FeatureFlags {
   holdTaskForBackgroundWork?: boolean;
   /** Publish background-task set changes as sideband events. Default: true. */
   emitBackgroundTaskEvents?: boolean;
+  /**
+   * Let a caller choose the model and effort of a turn with the
+   * `urn:a2a-wrapper:run-options:v1` metadata key (`{ model?, effort? }`) on the
+   * message that starts it. Default: false (the key is ignored and not on the
+   * agent card).
+   *
+   * When on, the key is advertised in the agent card's `capabilities.extensions`.
+   * A field the message leaves out comes from `claude.model` / `claude.effort`,
+   * and nothing carries over to the next turn. `claude.thinking` is never changed.
+   * An effort other than low, medium, high, xhigh or max fails the turn with
+   * `invalid_request`.
+   */
+  runOptions?: boolean;
+  /**
+   * The models a caller may choose with run options (`features.runOptions`).
+   * Default: [] (any model). When non-empty, a model not in the list fails the
+   * turn with `invalid_request`; `claude.model` itself is not checked.
+   */
+  runOptionsAllowedModels?: string[];
 }
 
 // ─── Timeout Config ─────────────────────────────────────────────────────────

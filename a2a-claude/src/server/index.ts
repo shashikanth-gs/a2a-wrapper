@@ -8,8 +8,16 @@
 
 import { createRequire } from "node:module";
 import express from "express";
-import { createProviderServer, buildAgentCard } from "@a2a-wrapper/core";
-import type { ProviderServerHandle, RunStore, TaskStore, EventTransport, EventTransportFn, InteractionPolicy } from "@a2a-wrapper/core";
+import { createProviderServer, buildAgentCard, RUN_OPTIONS_META_KEY } from "@a2a-wrapper/core";
+import type {
+  AgentCardExtensionConfig,
+  ProviderServerHandle,
+  RunStore,
+  TaskStore,
+  EventTransport,
+  EventTransportFn,
+  InteractionPolicy,
+} from "@a2a-wrapper/core";
 
 import type { AgentConfig } from "../config/types.js";
 import { ClaudeProvider } from "../claude/provider.js";
@@ -74,11 +82,26 @@ export function registryOptionsOf(config: Required<AgentConfig>, runStore?: RunS
   };
 }
 
+/** The agent card entry of the run-options key: declared only when `features.runOptions` is on. */
+const RUN_OPTIONS_EXTENSION: AgentCardExtensionConfig = {
+  uri: RUN_OPTIONS_META_KEY,
+  description: "Per-turn model and effort. Send {model?, effort?} on the message that starts a turn.",
+};
+
+/** The config as served: with `features.runOptions`, a copy whose agent card declares the run-options extension. */
+function withCardExtensions(config: Required<AgentConfig>): Required<AgentConfig> {
+  if (config.features.runOptions !== true) return config;
+  const declared = (config.agentCard.extensions ?? []).filter((e) => e.uri !== RUN_OPTIONS_META_KEY);
+  const extensions = [...declared, RUN_OPTIONS_EXTENSION];
+  return { ...config, agentCard: { ...config.agentCard, extensions } };
+}
+
 /**
  * Create, wire, and start the A2A server.
  * Returns a handle that can be used to shut down.
  */
-export async function createA2AServer(config: Required<AgentConfig>, options: ClaudeServerOptions = {}): Promise<ServerHandle> {
+export async function createA2AServer(input: Required<AgentConfig>, options: ClaudeServerOptions = {}): Promise<ServerHandle> {
+  const config = withCardExtensions(input);
   const provider = new ClaudeProvider(config, { ...(options.eventTransport ? { eventTransport: options.eventTransport } : {}) });
   const handle = await createProviderServer<Required<AgentConfig>>(config, provider, {
     protocolVersion: "1.0",

@@ -39,7 +39,7 @@ import type {
 } from "@a2a-wrapper/core";
 
 import type { AgentConfig, McpStdioServerConfig } from "../config/types.js";
-import { createClaudeClient, buildQueryOptions } from "./client-factory.js";
+import { createClaudeClient, buildQueryOptions, VALID_EFFORT_LEVELS } from "./client-factory.js";
 import type { ClaudeClientLike, SDKMessageLike } from "./client-factory.js";
 import { validateMcpServers, toClaudeMcpEntry } from "./mcp-adapter.js";
 import { CLAUDE_BACKEND_PATHS } from "./backend-paths.js";
@@ -55,7 +55,6 @@ export const SESSION_FORMAT = "1";
 
 /** Modes a headless deployment can run in: nothing ever asks. */
 const HEADLESS_PERMISSION_MODES = new Set(["acceptEdits", "dontAsk", "plan", "bypassPermissions"]);
-const VALID_EFFORT_LEVELS = new Set(["low", "medium", "high", "xhigh", "max"]);
 const VALID_THINKING_TYPES = new Set(["adaptive", "enabled", "disabled"]);
 const VALID_OUTPUT_FORMAT_TYPES = new Set(["json_schema"]);
 

@@ -9,7 +9,7 @@
 import { query, getSessionInfo } from "@anthropic-ai/claude-agent-sdk";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { buildClaudeOtelEnv } from "@a2a-wrapper/core";
-import type { AgentConfig, ClaudeThinkingConfig } from "../config/types.js";
+import type { AgentConfig, ClaudeEffortLevel, ClaudeThinkingConfig } from "../config/types.js";
 import { buildMcpServers } from "./mcp-adapter.js";
 
 // ─── Narrow Interfaces (for testability) ────────────────────────────────────
@@ -108,6 +108,9 @@ export interface ClaudeClientLike {
 
 // ─── Option Mapping ──────────────────────────────────────────────────────────
 
+/** The effort levels the SDK accepts: checked for `claude.effort` at startup and for a turn's run options. */
+export const VALID_EFFORT_LEVELS: ReadonlySet<string> = new Set<ClaudeEffortLevel>(["low", "medium", "high", "xhigh", "max"]);
+
 /**
  * Marketplace plugins are installed lazily and, by default, *asynchronously* —
  * with this flag unset the SDK installs nothing at all, reports no error, and
@@ -153,7 +156,14 @@ function resolveThinking(
 
 export function buildQueryOptions(
   config: Required<AgentConfig>,
-  turn: { resume?: string; abortController?: AbortController; canUseTool?: CanUseToolLike },
+  turn: {
+    resume?: string;
+    abortController?: AbortController;
+    canUseTool?: CanUseToolLike;
+    /** This turn's model and effort (run options), in place of `claude.model` / `claude.effort`. */
+    model?: string;
+    effort?: ClaudeEffortLevel;
+  },
 ): QueryOptionsLike {
   const claude = config.claude;
 
@@ -178,9 +188,9 @@ export function buildQueryOptions(
 
   const opts: QueryOptionsLike = {
     cwd: claude.workingDirectory || undefined,
-    model: claude.model || undefined,
+    model: (turn.model ?? claude.model) || undefined,
     fallbackModel: claude.fallbackModel || undefined,
-    effort: claude.effort,
+    effort: turn.effort ?? claude.effort,
     thinking: resolveThinking(claude.thinking, config.features.emitThinkingEvents),
     outputFormat: claude.outputFormat,
     permissionMode: claude.permissionMode ?? "acceptEdits",
