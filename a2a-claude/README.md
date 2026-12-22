@@ -227,6 +227,48 @@ Two more things worth knowing:
 - `{ "type": "disabled" }` means no `thinking` sideband events can ever fire, regardless of `features.emitThinkingEvents`.
 - Both values are validated at startup. An unsupported effort level or a malformed `thinking` object fails `initialize()` with a message naming the allowed values.
 
+### Per-turn model and effort
+
+A caller can choose the model and the reasoning effort of one turn, for example to carry on a conversation on another model after a model-specific rate limit. It is off by default; turn it on with `features.runOptions`:
+
+```json
+{
+  "features": {
+    "runOptions": true,
+    "runOptionsAllowedModels": ["claude-sonnet-5", "claude-opus-5"]
+  }
+}
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `features.runOptions` | `false` | Honour the `urn:a2a-wrapper:run-options:v1` metadata key and advertise it in the agent card's `capabilities.extensions`. When `false` the key is ignored (the turn runs on the configured model, no error) and it is not on the card. |
+| `features.runOptionsAllowedModels` | `[]` | The models a caller may choose. Empty means any model. `claude.model` itself is not checked against it. Both flags are type-checked at startup. |
+
+The caller sets the key on the metadata of the message that starts the turn:
+
+```json
+{
+  "jsonrpc": "2.0", "id": "1", "method": "message/send",
+  "params": { "message": {
+    "kind": "message", "messageId": "m1", "role": "user",
+    "parts": [{ "kind": "text", "text": "Carry on from where we stopped." }],
+    "metadata": { "urn:a2a-wrapper:run-options:v1": { "model": "claude-sonnet-5", "effort": "high" } }
+  } }
+}
+```
+
+- `model` is any model name the CLI accepts. `effort` is one of `low`, `medium`, `high`, `xhigh`, `max`.
+- A field the message leaves out comes from `claude.model` / `claude.effort`. `{}` and `{ "model": "" }` count as no value.
+- A value that is not an object, a field that is not a non-empty string and an unknown field are dropped without an error.
+- A model outside a non-empty `runOptionsAllowedModels`, or an effort that is not one of the five levels, fails the turn with code `invalid_request` and `retryable: false`.
+- Only the message that starts a turn counts. A message sent with `queue` carries its own options and they apply to the turn it starts; the options of a message sent with `steer` are ignored, because it joins a turn that is already running.
+- Nothing persists between turns: a turn without the key runs on the configured model and effort. The session itself carries on, so the conversation continues on whichever model the latest turn used.
+- `claude.thinking` is not changed by run options.
+- `x-usage` and the usage artifacts name the model the turn ran on, not the configured one.
+
+Known limitation: a queued message that is replayed after the wrapper restarts has lost its run options and runs on the configured model.
+
 ### Structured output
 
 - **`claude.outputFormat`** (object, optional) — Request structured JSON output.
@@ -311,7 +353,9 @@ Two more things worth knowing:
     "emitTodoEvents": true,
     "emitRateLimitEvents": true,
     "holdTaskForBackgroundWork": true,
-    "emitBackgroundTaskEvents": true
+    "emitBackgroundTaskEvents": true,
+    "runOptions": false,
+    "runOptionsAllowedModels": []
   },
 
   "timeouts": {
@@ -673,6 +717,7 @@ none falls back to another. Delivery modes are new in 1.0.0.
 
 Known limitations:
 
+- The run options (`urn:a2a-wrapper:run-options:v1`) of a steered message are ignored; a queued message's apply to the turn it starts. See [Per-turn model and effort](#per-turn-model-and-effort).
 - A `steer` answered `queued` splits the task into turns. If the CLI later folds the message into the turn in flight, the
   wrapper keeps that turn going (no split).
 - The CLI's own queue lives in its process, so an `interrupt` (which replaces the process) would lose a steered message the
