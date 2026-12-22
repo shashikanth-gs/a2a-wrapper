@@ -36,6 +36,12 @@ describe("parseRunOptions", () => {
     expect(parseRunOptions({ [KEY]: { model: 5, effort: "high", extra: 1 } })).toEqual({ effort: "high" });
   });
 
+  it("trims model and effort; a whitespace-only value is dropped", () => {
+    expect(parseRunOptions({ [KEY]: { model: " m ", effort: " high " } })).toEqual({ model: "m", effort: "high" });
+    expect(parseRunOptions({ [KEY]: { model: "  " } })).toBeUndefined();
+    expect(parseRunOptions({ [KEY]: { model: "  ", effort: "low" } })).toEqual({ effort: "low" });
+  });
+
   it("is undefined when no valid field remains", () => {
     expect(parseRunOptions({ [KEY]: "x" })).toBeUndefined();
     expect(parseRunOptions({ [KEY]: null })).toBeUndefined();
@@ -128,6 +134,22 @@ describe("which message's run options a turn gets", () => {
 
     h.provider.runs[1].view.complete({});
     await first;
+  });
+
+  it("an interrupting message carries its own run options to the turn it starts", async () => {
+    const h = build();
+    const first = h.drain(message("", "first"));
+    await vi.waitFor(() => expect(h.provider.runs).toHaveLength(1));
+    const { taskId } = h.provider.runs[0].req;
+
+    const second = h.drain(message(taskId, "second", withOptions("interrupt", { model: "interrupt-model", effort: "low" })));
+    await vi.waitFor(() => expect(h.provider.runs).toHaveLength(2));
+    expect(h.provider.abort).toHaveBeenCalledTimes(1);
+    expect(h.provider.runs[0].req.runOptions).toBeUndefined();
+    expect(h.provider.runs[1].req.runOptions).toEqual({ model: "interrupt-model", effort: "low" });
+
+    h.provider.runs[1].view.complete({});
+    await Promise.all([first, second]);
   });
 
   it("a steered message's run options are not used: steer() is called and no run() request carries them", async () => {

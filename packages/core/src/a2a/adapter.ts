@@ -564,14 +564,14 @@ export function toDeliveryAckMessage(result: DeliveryResult, ids: { taskId: stri
 
 /**
  * The per-turn run options in message metadata ({@link RUN_OPTIONS_META_KEY}). A value that is not an object is
- * ignored, and so are fields that are not non-empty strings and fields core does not know. `undefined` when no valid
- * field is left, so an empty or malformed value reads the same as no value.
+ * ignored, and so are fields that are not non-empty strings (after trimming) and fields core does not know. `model` and
+ * `effort` are trimmed. `undefined` when no valid field is left, so an empty or malformed value reads the same as no value.
  */
 export function parseRunOptions(metadata: Record<string, unknown> | undefined): CoreRunOptions | undefined {
   const raw = metadata?.[RUN_OPTIONS_META_KEY];
   if (!isObject(raw)) return undefined;
-  const model = typeof raw.model === "string" && raw.model ? raw.model : undefined;
-  const effort = typeof raw.effort === "string" && raw.effort ? raw.effort : undefined;
+  const model = typeof raw.model === "string" && raw.model.trim() ? raw.model.trim() : undefined;
+  const effort = typeof raw.effort === "string" && raw.effort.trim() ? raw.effort.trim() : undefined;
   if (model === undefined && effort === undefined) return undefined;
   return { ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}) };
 }

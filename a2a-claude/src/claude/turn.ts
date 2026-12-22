@@ -36,6 +36,7 @@ import {
   usageDelta,
   usageToMetadata,
   SESSION_NOT_FOUND,
+  normalizeModel,
   promptTimeoutFailure,
   type AbortOutcome,
   type AbortReason,
@@ -457,20 +458,22 @@ export class ClaudeTurn {
   /**
    * This turn's model and effort: the run options of the message that started it (`features.runOptions`) over `claude.model` /
    * `claude.effort`, resolved once per turn so nothing carries over to the next. A model outside
-   * `features.runOptionsAllowedModels` or an unknown effort is refused with the message the turn fails with.
+   * `features.runOptionsAllowedModels` (the configured `claude.model` is always allowed) or an unknown effort is refused with the message the turn fails with.
    */
   private effectiveRunOptions(): { model?: string; effort?: ClaudeEffortLevel } | { error: string } {
     const { claude, features } = this.cfg;
     const ro = features.runOptions === true ? this.request.runOptions : undefined;
     const allowed = features.runOptionsAllowedModels ?? [];
-    if (ro?.model !== undefined && allowed.length > 0 && !allowed.includes(ro.model)) {
-      return { error: `Model "${ro.model}" is not allowed by features.runOptionsAllowedModels.` };
+    // "auto" / "default" mean the configured model, as they do for `claude.model`.
+    const model = normalizeModel(ro?.model);
+    if (model !== undefined && model !== claude.model && allowed.length > 0 && !allowed.includes(model)) {
+      return { error: `Model "${model}" is not allowed by features.runOptionsAllowedModels.` };
     }
     if (ro?.effort !== undefined && !VALID_EFFORT_LEVELS.has(ro.effort)) {
-      return { error: `Effort "${ro.effort}" is invalid. Use one of: low, medium, high, xhigh, max.` };
+      return { error: `Effort "${ro.effort}" is invalid. Use one of: ${[...VALID_EFFORT_LEVELS].join(", ")}.` };
     }
     return {
-      model: ro?.model ?? claude.model,
+      model: model ?? claude.model,
       effort: (ro?.effort as ClaudeEffortLevel | undefined) ?? claude.effort,
     };
   }

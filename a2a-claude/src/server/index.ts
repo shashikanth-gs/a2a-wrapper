@@ -88,11 +88,16 @@ const RUN_OPTIONS_EXTENSION: AgentCardExtensionConfig = {
   description: "Per-turn model and effort. Send {model?, effort?} on the message that starts a turn.",
 };
 
-/** The config as served: with `features.runOptions`, a copy whose agent card declares the run-options extension. */
+/**
+ * The config as served: a copy whose agent card declares the run-options extension with `features.runOptions` and never
+ * carries it without (an operator-declared entry would advertise a key the wrapper ignores).
+ */
 function withCardExtensions(config: Required<AgentConfig>): Required<AgentConfig> {
-  if (config.features.runOptions !== true) return config;
-  const declared = (config.agentCard.extensions ?? []).filter((e) => e.uri !== RUN_OPTIONS_META_KEY);
-  const extensions = [...declared, RUN_OPTIONS_EXTENSION];
+  const on = config.features.runOptions === true;
+  const declared = config.agentCard.extensions ?? [];
+  if (!on && !declared.some((e) => e.uri === RUN_OPTIONS_META_KEY)) return config;
+  const others = declared.filter((e) => e.uri !== RUN_OPTIONS_META_KEY);
+  const extensions = on ? [...others, RUN_OPTIONS_EXTENSION] : others;
   return { ...config, agentCard: { ...config.agentCard, extensions } };
 }
 

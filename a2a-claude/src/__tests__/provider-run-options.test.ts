@@ -83,7 +83,40 @@ describe("features.runOptions on", () => {
   });
 });
 
+describe("model normalization", () => {
+  it("auto / default mean the configured model, and pass the allow-list check", async () => {
+    ctx.config.features.runOptionsAllowedModels = ["only-this"];
+    const { server, client } = serve(ctx.config, [happyTurn("s", "ok"), happyTurn("s", "ok")]);
+    const a = await send(server, { model: "auto" }, "ctx-a");
+    const b = await send(server, { model: " Default " }, "ctx-b");
+    expect(states(a.summary).at(-1)).toBe("completed");
+    expect(states(b.summary).at(-1)).toBe("completed");
+    for (const call of client.calls) expect(call.options.model).toBe("claude-boot");
+  });
+});
+
+describe("fallbackModel", () => {
+  it("is omitted for a turn whose model is the fallback, and kept for another model", async () => {
+    ctx.config.claude.fallbackModel = "x";
+    const { server, client } = serve(ctx.config, [happyTurn("s", "ok"), happyTurn("s", "ok")]);
+    await send(server, { model: "x" }, "ctx-a");
+    await send(server, { model: "y" }, "ctx-b");
+    expect(client.calls[0].options.model).toBe("x");
+    expect(client.calls[0].options.fallbackModel).toBeUndefined();
+    expect(client.calls[1].options.model).toBe("y");
+    expect(client.calls[1].options.fallbackModel).toBe("x");
+  });
+});
+
 describe("runOptionsAllowedModels", () => {
+  it("the configured claude.model is always allowed", async () => {
+    ctx.config.features.runOptionsAllowedModels = ["a"];
+    const { server, client } = serve(ctx.config, [happyTurn("s", "ok")]);
+    const { summary } = await send(server, { model: "claude-boot" });
+    expect(states(summary).at(-1)).toBe("completed");
+    expect(client.calls[0].options.model).toBe("claude-boot");
+  });
+
   it("a model outside the list fails the turn before any query starts", async () => {
     ctx.config.features.runOptionsAllowedModels = ["a"];
     const { server, client } = serve(ctx.config, [happyTurn("s", "ok")]);

@@ -186,10 +186,12 @@ export function buildQueryOptions(
   // Hook F — Claude Code subprocess OTel + TRACEPARENT from active task span.
   const env = buildClaudeOtelEnv(config.otel, baseEnv);
 
+  const model = (turn.model ?? claude.model) || undefined;
   const opts: QueryOptionsLike = {
     cwd: claude.workingDirectory || undefined,
-    model: (turn.model ?? claude.model) || undefined,
-    fallbackModel: claude.fallbackModel || undefined,
+    model,
+    // The SDK refuses a fallback that is the model itself, which a per-turn model can make it.
+    fallbackModel: claude.fallbackModel && claude.fallbackModel !== model ? claude.fallbackModel : undefined,
     effort: turn.effort ?? claude.effort,
     thinking: resolveThinking(claude.thinking, config.features.emitThinkingEvents),
     outputFormat: claude.outputFormat,

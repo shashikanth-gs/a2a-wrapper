@@ -67,6 +67,17 @@ describe("agent card run-options extension", () => {
     expect(own).toEqual([{ uri: "urn:example:own:v1", description: "own" }]);
   });
 
+  it("is not advertised when the operator declared it but features.runOptions is off", async () => {
+    config.agentCard.extensions = [
+      { uri: RUN_OPTIONS_META_KEY, description: "mine" },
+      { uri: "urn:example:own:v1", description: "own" },
+    ];
+    const uris = await cardExtensionUris("1.0");
+    expect(uris).not.toContain(RUN_OPTIONS_META_KEY);
+    expect(uris).toContain("urn:example:own:v1");
+    expect(await cardExtensionUris()).not.toContain(RUN_OPTIONS_META_KEY);
+  });
+
   it("is listed once when the operator already declared it", async () => {
     config.features.runOptions = true;
     config.agentCard.extensions = [{ uri: RUN_OPTIONS_META_KEY, description: "mine" }];
