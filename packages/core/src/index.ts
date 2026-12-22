@@ -28,6 +28,7 @@ export { deepMerge, substituteEnvTokens, substituteEnvTokensInString, substitute
 export type {
   SkillConfig,
   AgentCardConfig,
+  AgentCardExtensionConfig,
   ServerConfig,
   SessionConfig,
   BaseFeatureFlags,

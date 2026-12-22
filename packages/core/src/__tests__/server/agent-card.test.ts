@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import * as fc from "fast-check";
-import { buildAgentCard, buildLegacyAgentCard } from "../../server/agent-card.js";
+import { buildAgentCard, buildLegacyAgentCard, TRACE_EXTENSION_URI } from "../../server/agent-card.js";
 
 /**
  * Property-based tests for the Agent Card Builder module.
@@ -204,5 +204,43 @@ describe("A2A v1.0 AgentCard shape", () => {
       server: { port: 3000 },
     });
     expect(withProvider.provider).toEqual({ organization: "Acme", url: "" });
+  });
+});
+
+describe("provider-declared agent card extensions", () => {
+  const server = { advertiseProtocol: "http" as const, advertiseHost: "localhost", port: 3000 };
+  const base = { name: "Agent", description: "Desc" };
+  const declared = { uri: "urn:x", description: "d" };
+
+  it("appends declared extensions after the trace extension on the v1.0 card", () => {
+    const card = buildAgentCard({ agentCard: { ...base, extensions: [declared] }, server });
+    const extensions = card.capabilities!.extensions!;
+    expect(extensions.map((e) => e.uri)).toEqual([TRACE_EXTENSION_URI, "urn:x"]);
+    expect(extensions[1]).toMatchObject({ uri: "urn:x", description: "d", required: false });
+  });
+
+  it("keeps required: true when the provider sets it", () => {
+    const card = buildAgentCard({
+      agentCard: { ...base, extensions: [{ ...declared, required: true }] },
+      server,
+    });
+    expect(card.capabilities!.extensions![1]).toMatchObject({ uri: "urn:x", required: true });
+  });
+
+  it("appends declared extensions after the trace extension on the legacy card", () => {
+    const card = buildLegacyAgentCard(
+      { ...base, extensions: [declared] },
+      "http://localhost:3000/a2a/jsonrpc",
+      "http://localhost:3000/a2a/rest",
+    );
+    expect(card.capabilities.extensions.map((e) => e.uri)).toEqual([TRACE_EXTENSION_URI, "urn:x"]);
+    expect(card.capabilities.extensions[1]).toMatchObject({ uri: "urn:x", description: "d", required: false });
+  });
+
+  it("advertises only the trace extension when none are declared", () => {
+    const v1 = buildAgentCard({ agentCard: base, server });
+    const legacy = buildLegacyAgentCard(base, "http://localhost:3000/a2a/jsonrpc", "http://localhost:3000/a2a/rest");
+    expect(v1.capabilities!.extensions!.map((e) => e.uri)).toEqual([TRACE_EXTENSION_URI]);
+    expect(legacy.capabilities.extensions.map((e) => e.uri)).toEqual([TRACE_EXTENSION_URI]);
   });
 });

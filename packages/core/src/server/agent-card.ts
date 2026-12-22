@@ -114,6 +114,24 @@ function buildTraceExtension() {
 }
 
 /**
+ * Builds the full `capabilities.extensions` list: the trace extension followed
+ * by any extensions the provider declared in `agentCard.extensions`.
+ *
+ * @internal
+ */
+function buildExtensions(agentCard: AgentCardConfig) {
+  return [
+    buildTraceExtension(),
+    ...(agentCard.extensions ?? []).map((ext) => ({
+      uri: ext.uri,
+      description: ext.description,
+      required: ext.required ?? false,
+      params: undefined,
+    })),
+  ];
+}
+
+/**
  * Constructs the native A2A v1.0 `AgentCard` for a given pair of
  * JSON-RPC / REST endpoint URLs.
  *
@@ -165,7 +183,7 @@ export function buildAgentCardForUrls(
       // stateTransitionHistory is intentionally omitted: the field was
       // removed from AgentCapabilities entirely in A2A v1.0, not merely
       // defaulted to false.
-      extensions: [buildTraceExtension()],
+      extensions: buildExtensions(agentCard),
       // Replaces the old top-level `supportsAuthenticatedExtendedCard`.
       extendedAgentCard: false,
     },
@@ -242,7 +260,7 @@ export interface LegacyAgentCard {
     streaming: boolean;
     pushNotifications: boolean;
     stateTransitionHistory: boolean;
-    extensions: { uri: string; description: string }[];
+    extensions: { uri: string; description: string; required?: boolean }[];
   };
   protocolVersion: string;
   skills: ReturnType<typeof mapSkill>[];
@@ -273,7 +291,7 @@ export function buildLegacyAgentCard(
       streaming: agentCard.streaming ?? true,
       pushNotifications: agentCard.pushNotifications ?? false,
       stateTransitionHistory: false,
-      extensions: [buildTraceExtension()],
+      extensions: buildExtensions(agentCard),
     },
     protocolVersion: "0.3.0",
     skills: (agentCard.skills ?? []).map(mapSkill),
