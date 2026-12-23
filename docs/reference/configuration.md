@@ -47,7 +47,7 @@ flowchart LR
 
 | Section | What it holds | Owner |
 |---|---|---|
-| `agentCard` | `name`, `description` (the two required keys), `version`, `skills`, `streaming`, input and output modes, optional card signing | core |
+| `agentCard` | `name`, `description` (the two required keys), `version`, `skills`, `streaming`, input and output modes, `extensions` (extra entries for the card's `capabilities.extensions`: `uri`, `description`, optional `required`), optional card signing | core |
 | `server` | `port`, `hostname` (bind address), `advertiseHost`, `advertiseProtocol`, `trustProxy`, `allowedHosts` | core |
 | `session` | `reuseByContext`, `ttl`, `cleanupInterval`, plus `idleTtl` or `maxAge` depending on the wrapper. See [Session lifetime settings](../guides/restarts-and-persistence.md#native-session-lifetime-settings) | core, wrapper |
 | `features` | `streamArtifactChunks`, `trackUsage`, plus wrapper flags | core, wrapper |
@@ -145,5 +145,6 @@ The usage keys apply to native wrappers when the backend reports usage.
 | `urn:a2a-wrapper:usage:v1` | Same | Versioned usage record, with a per-model breakdown where available |
 | `urn:a2a-wrapper:delivery:v1` | Message metadata, from the client | `queue`, `steer` or `interrupt` for a message to a running task |
 | `urn:a2a-wrapper:delivery-result:v1` | Metadata of the reply to such a message | What happened to it |
+| `urn:a2a-wrapper:run-options:v1` | Message metadata, from the client | `{ model?, effort? }` for the turn this message starts. Only wrappers that advertise it on the agent card honour it (a2a-claude with `features.runOptions`). See [a2a-claude](../../a2a-claude/README.md#per-turn-model-and-effort) |
 | `code`, `retryable` | Metadata of a failed status | Machine-readable failure reason |
 | `urn:x-a2a:trace:v1` | Extension URI on `trace.*` artifacts | Marks sideband artifacts |

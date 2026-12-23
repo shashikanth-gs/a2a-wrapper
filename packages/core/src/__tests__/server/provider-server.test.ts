@@ -76,6 +76,24 @@ describe("createProviderServer", () => {
     expect(card.status).toBe(200);
   });
 
+  it("serves provider-declared agent card extensions on both card versions", async () => {
+    const config = makeConfig();
+    config.agentCard.extensions = [{ uri: "urn:x", description: "d" }];
+    handle = await createProviderServer(config, provider());
+    const v1 = await request(handle.server).get("/.well-known/agent-card.json").set("A2A-Version", "1.0");
+    const legacy = await request(handle.server).get("/.well-known/agent-card.json");
+    for (const res of [v1, legacy]) {
+      expect(res.status).toBe(200);
+      expect(res.body.capabilities.extensions.map((e: { uri: string }) => e.uri)).toEqual([
+        "urn:x-a2a:trace:v1",
+        "urn:x",
+      ]);
+      // The v1.0 wire form is proto JSON, which omits `required: false`.
+      expect(res.body.capabilities.extensions[1]).toMatchObject({ uri: "urn:x", description: "d" });
+      expect(res.body.capabilities.extensions[1].required ?? false).toBe(false);
+    }
+  });
+
   it("shutdown stops the provider", async () => {
     const log: string[] = [];
     handle = await createProviderServer(makeConfig(), provider(log));

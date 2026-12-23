@@ -30,6 +30,13 @@
           "description": "Agent description shown to orchestrators and callers. Should concisely explain the agent's purpose and domain expertise.",
           "type": "string"
         },
+        "extensions": {
+          "description": "Extensions the provider declares in `capabilities.extensions`, appended after the built-in trace extension.",
+          "items": {
+            "$ref": "#/definitions/AgentCardExtensionConfig"
+          },
+          "type": "array"
+        },
         "name": {
           "description": "Human-readable agent name. Displayed in orchestrator UIs and agent discovery listings.",
           "type": "string"
@@ -116,6 +123,30 @@
       },
       "required": [
         "name",
+        "description"
+      ],
+      "type": "object"
+    },
+    "AgentCardExtensionConfig": {
+      "additionalProperties": false,
+      "description": "An A2A extension a provider declares on the agent card.\n\nRendered into `capabilities.extensions` after the built-in trace extension, on both the v1.0 and the legacy v0.3 card.",
+      "properties": {
+        "description": {
+          "description": "Human-readable description of what the extension does.",
+          "type": "string"
+        },
+        "required": {
+          "default": false,
+          "description": "Whether callers must support the extension to use this agent.",
+          "type": "boolean"
+        },
+        "uri": {
+          "description": "Extension URI, e.g. `urn:a2a-wrapper:run-options:v1`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "uri",
         "description"
       ],
       "type": "object"
@@ -496,6 +527,17 @@
         "holdTaskForBackgroundWork": {
           "description": "Hold the A2A Task open in `working` while Claude has background work in flight, completing it only once a turn ends with nothing left running. Default: true. Set false to complete the Task at the first SDK result, as before.\n\nThis governs the completion decision only. Queries are issued in streaming-input mode either way — that is what keeps the CLI subprocess alive past the first result, and it is not switchable.",
           "type": "boolean"
+        },
+        "runOptions": {
+          "description": "Let a caller choose the model and effort of a turn with the `urn:a2a-wrapper:run-options:v1` metadata key (`{ model?, effort? }`) on the message that starts it. Default: false (the key is ignored and not on the agent card).\n\nWhen on, the key is advertised in the agent card's `capabilities.extensions`. A field the message leaves out comes from `claude.model` / `claude.effort`, and nothing carries over to the next turn. `claude.thinking` is never changed. An effort other than low, medium, high, xhigh or max fails the turn with `invalid_request`.",
+          "type": "boolean"
+        },
+        "runOptionsAllowedModels": {
+          "description": "The models a caller may choose with run options (`features.runOptions`). Default: [] (any model). When non-empty, a model not in the list fails the turn with `invalid_request`; `claude.model` itself is not checked.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "streamArtifactChunks": {
           "description": "Stream artifact chunks (A2A spec-correct) vs single buffered artifact. Default: false.",

@@ -61,6 +61,26 @@ export interface SkillConfig {
 // ─── Agent Card Config ──────────────────────────────────────────────────────
 
 /**
+ * An A2A extension a provider declares on the agent card.
+ *
+ * Rendered into `capabilities.extensions` after the built-in trace extension,
+ * on both the v1.0 and the legacy v0.3 card.
+ */
+export interface AgentCardExtensionConfig {
+  /** Extension URI, e.g. `urn:a2a-wrapper:run-options:v1`. */
+  uri: string;
+
+  /** Human-readable description of what the extension does. */
+  description: string;
+
+  /**
+   * Whether callers must support the extension to use this agent.
+   * @default false
+   */
+  required?: boolean;
+}
+
+/**
  * Agent identity and capabilities advertised via the A2A Agent Card.
  *
  * This interface captures all fields that appear in the public-facing agent
@@ -147,6 +167,12 @@ export interface AgentCardConfig {
     /** Optional URL for the provider's website or documentation. */
     url?: string;
   };
+
+  /**
+   * Extensions the provider declares in `capabilities.extensions`, appended
+   * after the built-in trace extension.
+   */
+  extensions?: AgentCardExtensionConfig[];
 
   /**
    * Optional Signed Agent Card support (A2A v1.0, JWS per RFC 7515).

@@ -1704,6 +1704,7 @@ it into optional (`required: false`) agent card `extensions` entries (not yet wi
 | `urn:a2a-wrapper:interaction:v1` | extension, status message | structured permission/question/form/auth data parts |
 | `urn:a2a-wrapper:delivery:v1` | message metadata | `queue` / `steer` / `interrupt` |
 | `urn:a2a-wrapper:delivery-result:v1` | message metadata | the `DeliveryResult` core answers with (3.12) |
+| `urn:a2a-wrapper:run-options:v1` | message metadata | `{ model?, effort? }` for the turn the message starts; core parses it into `CoreRequest.runOptions` (non-object value, non-string or empty fields and unknown fields are dropped), the provider decides whether to honour it |
 | `urn:a2a-wrapper:usage:v1` | event metadata | usage, including `series` and `byModel` |
 | `urn:a2a-wrapper:core-state:v1` | status metadata | original state when it has no v1 equivalent |
 | `urn:a2a-wrapper:file-uri:v1` | part metadata | source uri of a file part that also carries bytes |

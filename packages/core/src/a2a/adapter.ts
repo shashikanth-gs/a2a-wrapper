@@ -56,6 +56,7 @@ import type {
   CoreMessage,
   CorePart,
   CoreRequest,
+  CoreRunOptions,
   CoreTaskState,
   CoreUsage,
   DeliveryResult,
@@ -88,6 +89,11 @@ export const DELIVERY_META_KEY = "urn:a2a-wrapper:delivery:v1";
  * request that resumes or re-asserts the task (design doc 3.12).
  */
 export const DELIVERY_RESULT_META_KEY = "urn:a2a-wrapper:delivery-result:v1";
+/**
+ * Message metadata key carrying per-turn {@link CoreRunOptions} (`{ model?, effort? }`) for the turn the message starts.
+ * Read by core into {@link CoreRequest.runOptions}; honoured only by providers that advertise it.
+ */
+export const RUN_OPTIONS_META_KEY = "urn:a2a-wrapper:run-options:v1";
 /** Metadata key under which usage is rendered. */
 export const USAGE_META_KEY = "urn:a2a-wrapper:usage:v1";
 
@@ -144,6 +150,12 @@ export const WIRE_EXTENSIONS: readonly WireExtension[] = Object.freeze([
     kind: "metadata-key",
     description:
       "Message metadata: what core did with a message sent to a running task (inserted, queued, interrupted, rejected).",
+  },
+  {
+    uri: RUN_OPTIONS_META_KEY,
+    kind: "metadata-key",
+    description:
+      "Message metadata: per-turn run options (model, effort) for the turn this message starts. Honoured only by providers that advertise it.",
   },
   { uri: USAGE_META_KEY, kind: "metadata-key", description: "Event metadata: token and cost usage." },
   {
@@ -550,6 +562,20 @@ export function toDeliveryAckMessage(result: DeliveryResult, ids: { taskId: stri
 
 // ─── Request ────────────────────────────────────────────────────────────────
 
+/**
+ * The per-turn run options in message metadata ({@link RUN_OPTIONS_META_KEY}). A value that is not an object is
+ * ignored, and so are fields that are not non-empty strings (after trimming) and fields core does not know. `model` and
+ * `effort` are trimmed. `undefined` when no valid field is left, so an empty or malformed value reads the same as no value.
+ */
+export function parseRunOptions(metadata: Record<string, unknown> | undefined): CoreRunOptions | undefined {
+  const raw = metadata?.[RUN_OPTIONS_META_KEY];
+  if (!isObject(raw)) return undefined;
+  const model = typeof raw.model === "string" && raw.model.trim() ? raw.model.trim() : undefined;
+  const effort = typeof raw.effort === "string" && raw.effort.trim() ? raw.effort.trim() : undefined;
+  if (model === undefined && effort === undefined) return undefined;
+  return { ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}) };
+}
+
 /** Options for {@link coreRequestFromContext}. */
 export interface CoreRequestOptions {
   /** Core-assigned id of this run (one per task). */
@@ -611,6 +637,8 @@ export function coreRequestFromContext(ctx: RequestContext, options: CoreRequest
   for (const uri of message?.extensions ?? []) extensions.set(uri, true);
   for (const uri of ctx.context?.requestedExtensions ?? []) extensions.set(uri, true);
 
+  const runOptions = parseRunOptions(message?.metadata);
+
   const trace = extractA2ATraceContext(ctx);
   const carrier = collectInboundCarrier(ctx, ["header", "metadata"]);
   const traceparent = carrier
@@ -631,6 +659,7 @@ export function coreRequestFromContext(ctx: RequestContext, options: CoreRequest
     history,
     caller,
     ...(options.session ? { session: options.session } : {}),
+    ...(runOptions ? { runOptions } : {}),
     correlation: {
       eventId: options.eventId ?? uuidv4(),
       ...(trace.parentAgentId ? { parentAgentId: trace.parentAgentId } : {}),

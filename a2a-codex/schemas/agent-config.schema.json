@@ -30,6 +30,13 @@
           "description": "Agent description shown to orchestrators and callers. Should concisely explain the agent's purpose and domain expertise.",
           "type": "string"
         },
+        "extensions": {
+          "description": "Extensions the provider declares in `capabilities.extensions`, appended after the built-in trace extension.",
+          "items": {
+            "$ref": "#/definitions/AgentCardExtensionConfig"
+          },
+          "type": "array"
+        },
         "name": {
           "description": "Human-readable agent name. Displayed in orchestrator UIs and agent discovery listings.",
           "type": "string"
@@ -116,6 +123,30 @@
       },
       "required": [
         "name",
+        "description"
+      ],
+      "type": "object"
+    },
+    "AgentCardExtensionConfig": {
+      "additionalProperties": false,
+      "description": "An A2A extension a provider declares on the agent card.\n\nRendered into `capabilities.extensions` after the built-in trace extension, on both the v1.0 and the legacy v0.3 card.",
+      "properties": {
+        "description": {
+          "description": "Human-readable description of what the extension does.",
+          "type": "string"
+        },
+        "required": {
+          "default": false,
+          "description": "Whether callers must support the extension to use this agent.",
+          "type": "boolean"
+        },
+        "uri": {
+          "description": "Extension URI, e.g. `urn:a2a-wrapper:run-options:v1`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "uri",
         "description"
       ],
       "type": "object"

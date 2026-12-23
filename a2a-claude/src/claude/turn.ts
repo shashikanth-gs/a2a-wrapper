@@ -36,6 +36,7 @@ import {
   usageDelta,
   usageToMetadata,
   SESSION_NOT_FOUND,
+  normalizeModel,
   promptTimeoutFailure,
   type AbortOutcome,
   type AbortReason,
@@ -49,7 +50,7 @@ import {
   type SteerOutcome,
 } from "@a2a-wrapper/core";
 
-import type { AgentConfig } from "../config/types.js";
+import type { AgentConfig, ClaudeEffortLevel } from "../config/types.js";
 import { logger } from "../utils/logger.js";
 import { BackgroundTaskTracker } from "./background-tasks.js";
 import type {
@@ -58,7 +59,7 @@ import type {
   QueryLike,
   SDKMessageLike,
 } from "./client-factory.js";
-import { buildQueryOptions } from "./client-factory.js";
+import { buildQueryOptions, VALID_EFFORT_LEVELS } from "./client-factory.js";
 import { EventMapper, apiError, sanitizeMessage } from "./event-mapper.js";
 import { InputQueue } from "./input-queue.js";
 import {
@@ -167,6 +168,8 @@ export class ClaudeTurn {
   private readonly readSeries = new Set<string>();
   /** Without a binding core keeps no baseline (`session.reuseByContext: false`): the turn diffs its own readings. */
   private lastReading: CoreUsage | undefined;
+  /** The model this turn runs on (run options over `claude.model`): what its usage is reported under. */
+  private model: string | undefined;
 
   constructor(private readonly opts: TurnOptions) {
     this.cfg = opts.config;
@@ -176,6 +179,7 @@ export class ClaudeTurn {
     this.steerAckMs = opts.steerAckMs ?? DEFAULT_STEER_ACK_MS;
     this.promptTimeout = this.cfg.timeouts.prompt ?? 600_000;
     this.boundRef = opts.request.session?.ref;
+    this.model = this.cfg.claude.model;
     this.seg = this.newSegment(opts.run);
     // A cancel or an interrupt aborts the signal of whichever segment is live.
     const onAbort = (): void => {
@@ -238,6 +242,15 @@ export class ClaudeTurn {
       // Canceled while the session was being opened: nothing was sent, so there is nothing to abort.
       if (run.signal.aborted) return;
 
+      const runOptions = this.effectiveRunOptions();
+      if ("error" in runOptions) {
+        log.info("Run options refused", { taskId: this.request.taskId, error: runOptions.error });
+        this.end();
+        run.fail({ message: runOptions.error, code: "invalid_request", retryable: false });
+        return;
+      }
+      this.model = runOptions.model;
+
       const prompt = corePartsText(this.request.input);
       log.info("Executing task", { taskId: this.request.taskId, contextId: this.request.contextId, promptLen: prompt.length });
       this.input.push({ type: "user", parent_tool_use_id: null, message: { role: "user", content: prompt } });
@@ -246,6 +259,8 @@ export class ClaudeTurn {
       const options = buildQueryOptions(this.cfg, {
         resume: resumeRef,
         abortController: this.abortController,
+        model: runOptions.model,
+        effort: runOptions.effort,
         ...(this.opts.interactive ? { canUseTool: this.canUseTool } : {}),
       });
       // Streaming input, not a string: a string prompt makes the SDK close the CLI's stdin on the first result, ending the
@@ -440,6 +455,29 @@ export class ClaudeTurn {
     }
   }
 
+  /**
+   * This turn's model and effort: the run options of the message that started it (`features.runOptions`) over `claude.model` /
+   * `claude.effort`, resolved once per turn so nothing carries over to the next. A model outside
+   * `features.runOptionsAllowedModels` (the configured `claude.model` is always allowed) or an unknown effort is refused with the message the turn fails with.
+   */
+  private effectiveRunOptions(): { model?: string; effort?: ClaudeEffortLevel } | { error: string } {
+    const { claude, features } = this.cfg;
+    const ro = features.runOptions === true ? this.request.runOptions : undefined;
+    const allowed = features.runOptionsAllowedModels ?? [];
+    // "auto" / "default" mean the configured model, as they do for `claude.model`.
+    const model = normalizeModel(ro?.model);
+    if (model !== undefined && model !== claude.model && allowed.length > 0 && !allowed.includes(model)) {
+      return { error: `Model "${model}" is not allowed by features.runOptionsAllowedModels.` };
+    }
+    if (ro?.effort !== undefined && !VALID_EFFORT_LEVELS.has(ro.effort)) {
+      return { error: `Effort "${ro.effort}" is invalid. Use one of: ${[...VALID_EFFORT_LEVELS].join(", ")}.` };
+    }
+    return {
+      model: model ?? claude.model,
+      effort: (ro?.effort as ClaudeEffortLevel | undefined) ?? claude.effort,
+    };
+  }
+
   // ─── Messages ─────────────────────────────────────────────────────────────
 
   /** `system/init`: the session id is known. Bind it before anything is published, so a restart mid-turn can resume it. */
@@ -465,7 +503,7 @@ export class ClaudeTurn {
     const sid = typeof msg.session_id === "string" ? msg.session_id : this.sessionId;
     const series = sid ?? "session";
     const fresh = this.request.session === undefined && !this.readSeries.has(series);
-    const ru = resultUsage(msg, this.cfg.claude.model, series, fresh);
+    const ru = resultUsage(msg, this.model, series, fresh);
     if ((msg.subtype !== "success" || msg.is_error === true) && !(typeof msg.total_cost_usd === "number" && msg.total_cost_usd > 0)) {
       // A crash or startup-error result "may carry zeroed values" (the SDK says so): its totals are no reading of the session. Its
       // own tokens still count, but the cost stays out of core's baseline (a zero would make the next task report the whole total).

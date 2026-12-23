@@ -50,6 +50,8 @@ export const DEFAULTS: Required<AgentConfig> = {
     emitRateLimitEvents: true,
     holdTaskForBackgroundWork: true,
     emitBackgroundTaskEvents: true,
+    runOptions: false,
+    runOptionsAllowedModels: [],
   },
   timeouts: {
     prompt: 600_000,

@@ -39,7 +39,7 @@ import type {
 } from "@a2a-wrapper/core";
 
 import type { AgentConfig, McpStdioServerConfig } from "../config/types.js";
-import { createClaudeClient, buildQueryOptions } from "./client-factory.js";
+import { createClaudeClient, buildQueryOptions, VALID_EFFORT_LEVELS } from "./client-factory.js";
 import type { ClaudeClientLike, SDKMessageLike } from "./client-factory.js";
 import { validateMcpServers, toClaudeMcpEntry } from "./mcp-adapter.js";
 import { CLAUDE_BACKEND_PATHS } from "./backend-paths.js";
@@ -55,7 +55,6 @@ export const SESSION_FORMAT = "1";
 
 /** Modes a headless deployment can run in: nothing ever asks. */
 const HEADLESS_PERMISSION_MODES = new Set(["acceptEdits", "dontAsk", "plan", "bypassPermissions"]);
-const VALID_EFFORT_LEVELS = new Set(["low", "medium", "high", "xhigh", "max"]);
 const VALID_THINKING_TYPES = new Set(["adaptive", "enabled", "disabled"]);
 const VALID_OUTPUT_FORMAT_TYPES = new Set(["json_schema"]);
 
@@ -495,6 +494,24 @@ export class ClaudeProvider implements ProviderExecutor {
           "claude.outputFormat.schema must be a JSON Schema object.",
         );
       }
+    }
+
+    // Config can arrive from an untyped JSON file, so the run-options flags are
+    // checked structurally: a string allow-list would match by substring.
+    const features = this.config.features as { runOptions?: unknown; runOptionsAllowedModels?: unknown };
+    if (features.runOptions !== undefined && typeof features.runOptions !== "boolean") {
+      throw new Error(
+        `features.runOptions must be a boolean (got ${JSON.stringify(features.runOptions)}).`,
+      );
+    }
+    const allowedModels = features.runOptionsAllowedModels;
+    if (
+      allowedModels !== undefined &&
+      (!Array.isArray(allowedModels) || !allowedModels.every((m) => typeof m === "string"))
+    ) {
+      throw new Error(
+        `features.runOptionsAllowedModels must be an array of model names (got ${JSON.stringify(allowedModels)}).`,
+      );
     }
 
     if (claude.settingSources && claude.settingSources.length > 0) {

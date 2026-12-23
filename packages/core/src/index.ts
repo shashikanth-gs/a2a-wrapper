@@ -28,6 +28,7 @@ export { deepMerge, substituteEnvTokens, substituteEnvTokensInString, substitute
 export type {
   SkillConfig,
   AgentCardConfig,
+  AgentCardExtensionConfig,
   ServerConfig,
   SessionConfig,
   BaseFeatureFlags,
@@ -310,6 +311,8 @@ export {
   CORE_STATE_META_KEY,
   DELIVERY_META_KEY,
   DELIVERY_RESULT_META_KEY,
+  RUN_OPTIONS_META_KEY,
+  parseRunOptions,
   deliveryResultToMetadata,
   deliveryResultFromMetadata,
   deliveryResultText,
