@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.1.3
+
+### Patch Changes
+
+- 128285e: The config schema accepts the new core `agentCard.extensions` list (extra entries for the card's `capabilities.extensions`).
+- Updated dependencies [128285e]
+- Updated dependencies [564c86a]
+  - @a2a-wrapper/core@3.4.0
+
 ## 3.1.2
 
 ### Patch Changes
