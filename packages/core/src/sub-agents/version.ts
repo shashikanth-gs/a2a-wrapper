@@ -26,4 +26,4 @@
  * Bumping this is a deliberate change reviewed in PRs — see the module
  * docstring for the review checklist.
  */
-export const SKILLMAP_PACKAGE_VERSION = "1.0.0";
+export const SKILLMAP_PACKAGE_VERSION = "1.0.1";
