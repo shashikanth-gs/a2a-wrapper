@@ -1,5 +1,17 @@
 # a2a-claude
 
+## 1.3.0
+
+### Minor Changes
+
+- 128285e: New `features.runOptions` (default `false`): a caller can choose the model and the reasoning effort of a turn with the `urn:a2a-wrapper:run-options:v1` message metadata key (`{ model?, effort? }`), for example to switch model mid-conversation after a model-specific rate limit. The key is advertised on the agent card only when the flag is on. `features.runOptionsAllowedModels` (default `[]`, any model) restricts the models; a model outside it, or an effort other than `low`, `medium`, `high`, `xhigh` or `max`, fails the turn with `invalid_request`. Only the message that starts a turn counts, nothing carries over to the next turn, `claude.thinking` is unchanged, and usage is reported under the model the turn ran on.
+
+### Patch Changes
+
+- Updated dependencies [128285e]
+- Updated dependencies [564c86a]
+  - @a2a-wrapper/core@3.4.0
+
 ## 1.2.2
 
 ### Patch Changes

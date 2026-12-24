@@ -1,5 +1,14 @@
 # a2a-acp
 
+## 0.2.1
+
+### Patch Changes
+
+- a78dd3e: README: install from npm, a quick start, and npm keywords.
+- Updated dependencies [128285e]
+- Updated dependencies [564c86a]
+  - @a2a-wrapper/core@3.4.0
+
 ## 0.2.0
 
 ### Minor Changes
