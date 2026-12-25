@@ -6,7 +6,7 @@
  * machine it runs on gets in. Needs a built workspace (`npx turbo run build`).
  */
 import { execFileSync, spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { createServer } from "node:net";
@@ -174,11 +174,27 @@ export function isolatedEnv(home, more = {}) {
   };
 }
 
-export const freePort = () => new Promise((resolve, reject) => {
+const canListen = (port) => new Promise((resolve) => {
   const server = createServer();
-  server.on("error", reject);
-  server.listen(0, "127.0.0.1", () => { const { port } = server.address(); server.close(() => resolve(port)); });
+  server.once("error", () => resolve(false));
+  server.listen(port, "127.0.0.1", () => server.close(() => resolve(true)));
 });
+
+/**
+ * A port for a program that takes it only seconds later. The system would give the same one to another test in the meantime,
+ * and then one agent answers for both. So it comes from below the ports the system gives out, and it stays reserved, also for
+ * the test files that run at the same time, until {@link cleanup}.
+ */
+export async function freePort() {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const port = randomInt(20_000, 32_000);
+    const reservation = path.join(tmpdir(), `a2a-workspace-port-${port}`);
+    try { mkdirSync(reservation); } catch (error) { if (error.code === "EEXIST") continue; throw error; }
+    folders.push(reservation);
+    if (await canListen(port)) return port;
+  }
+  throw new Error("found no free port");
+}
 
 function launch(wrapper, args, env, cwd) {
   const cli = path.join(ROOT, wrapper, "dist", "cli.js");
