@@ -23,7 +23,7 @@ The `workspace` block says which folder an agent works in, which base instructio
 
 Relative paths start from the folder of the config file. `${VAR}` is replaced from the environment in paths, repository URLs and `ref`. An unknown setting in the block is an error.
 
-**The block adds to the project.** The project's own `CLAUDE.md`, `AGENTS.md` and skills stay active, and yours come on top. Nothing of the project is overwritten.
+**The block adds to the project.** The project's own `CLAUDE.md`, `AGENTS.md` and skills stay active, and yours come on top. Nothing of the project is overwritten. The project is the Git repository the folder is in: when the folder is only a part of it, the files in the folders above it count too.
 
 ## Skills
 
@@ -71,7 +71,8 @@ The wrapper runs `git` as the user of the server, so the access that user has is
 A skill is text the agent follows, so treat it like code you run.
 
 - The wrapper never runs anything from a skill when it installs it.
-- `allowed-tools` and `hooks` in a `SKILL.md` can approve tools or run commands. They count for skill folders you name in the config. They are left out of skills from a Git repository and from the project, with a line in the log.
+- `allowed-tools` and `hooks` in a `SKILL.md` can approve tools or run commands. They count for skill folders you name in the config. They are left out of skills from a Git repository, with a line in the log. a2a-claude, a2a-copilot and a2a-antigravity also leave them out of the project's own skills. With a2a-codex, a2a-opencode and a2a-acp the agent reads the project's skills itself, and its own rules apply.
+- One path gives one skill. Further `SKILL.md` files inside a skill from a Git repository are left out.
 - Links that lead outside the skill's folder are refused, and so is a skill with more than 1,000 files or 32 MiB.
 - Whether an agent may run the scripts of a skill is decided by the wrapper's permission settings, as for any other command. The wrapper logs a warning when a skill has scripts that those settings refuse.
 
@@ -79,7 +80,7 @@ A skill is text the agent follows, so treat it like code you run.
 
 A server does not start without something you configured. These are errors: a missing file or folder, a `SKILL.md` without a description, two different skills with the same name, a Git `ref` that does not exist, and a skill that the agent did not load although it was handed over.
 
-A project can have a skill with the same name as one of yours. If it is the same skill, it is used once. If it is a different one, the start stops and names both.
+A project can have a skill with the same name as one of yours. If it is the same skill, with the same files, it is used once. If it is a different one, the start stops and names both.
 
 ## Several agents in one folder
 
@@ -87,11 +88,12 @@ Agents can share a workspace folder, also agents of different wrappers.
 
 - Instructions go to each agent directly, not into the folder. Each agent has its own.
 - Some agents find skills only in the workspace (see the table below). Their skills go to `.agents/skills`, each with a note that names the agents that need it. A skill stays until no agent needs it any more, also when you remove the whole block from a config.
-- An agent is recognised by its wrapper, name, port and config folder. If you change one of these, delete the copies of the old agent in `.agents/skills` yourself.
+- An agent is recognised by its wrapper, name, port and config folder. If you change one of these or remove an agent, delete its copies in `.agents/skills` yourself. When you give an agent another workspace folder, its skills move along.
 - These copies do not show up in `git status`. A `.gitignore` inside each copy covers only that copy.
 - An agent that reads `.agents/skills` also sees what other agents in that folder have there.
 - Two agents that use different skills with the same name cannot share a folder. The second one does not start and says why.
-- When two agents name the same Git skill and it was updated in between, both get the newer version.
+- When two agents name the same Git skill with the same `ref` and it was updated in between, both get the newer version. An agent with a commit in `ref` keeps its version, and another one cannot bring a different version into the folder.
+- A skill is not updated while a program runs in its folder. On Windows the start then stops and says so.
 
 To give several agents the same block, put it into a file of its own and name that file:
 
@@ -138,8 +140,9 @@ Copies are kept in `.a2a-wrapper` in the home folder of the user running the ser
 }
 ```
 
-Three things are different from earlier versions:
+These things are different from earlier versions:
 
 - Files such as `CLAUDE.md`, `AGENTS.md`, `.github/copilot-instructions.md` and `.opencode/instructions.md` are no longer written into the workspace. Copies from an earlier version are still there, and the agent may read them as part of the project. Delete them if you did not write them yourself.
+- The same goes for skills an earlier version copied into `.claude/skills`, `.github/skills`, `.agents/skills`, `.opencode/skills` or `.antigravity/skills`. With `workspace` they count as skills of the project, so an old copy that differs from the configured skill stops the start. Delete the folders that have no `.a2a-wrapper.json` and are not the project's own.
 - With `workspace`, a missing file or a broken skill stops the start. With `memory`, it is skipped with a warning, as before.
 - With `workspace`, the project's own instruction files and skills are active for every agent. `memory` does not add them.

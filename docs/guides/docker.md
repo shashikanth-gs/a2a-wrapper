@@ -94,11 +94,13 @@ An image can carry the skills of a [`workspace` block](workspace-and-skills.md),
 ```dockerfile
 FROM a2a-claude
 COPY --chown=node:node agent/ /agent/
-RUN a2a-claude --config /agent/config.json --fetch-skills
+RUN /app/entrypoint.sh --config /agent/config.json --fetch-skills
 CMD ["--config", "/agent/config.json"]
 ```
 
-A skill without a `ref`, or with a branch or tag, is still looked up at every start, and the copy in the image is used when that fails. With a commit in `ref` there is no lookup. For a private repository, give the build its access in a way that leaves nothing in the image, such as a build secret.
+A skill without a `ref`, or with a branch or tag, is still looked up at every start, and the copy in the image is used when that fails. With a commit in `ref` there is no lookup, and the folder with the copies may be read-only. For a private repository, give the build its access in a way that leaves nothing in the image, such as a build secret.
+
+The images set `WORKSPACE_DIR=/workspace`, which overrides `workspace.directory`. The OpenCode image reads `DIRECTORY` instead: set that, or `workspace.directory`, to the folder you mount.
 
 ## The container is the sandbox
 
