@@ -57,14 +57,14 @@ const PLACED = ["codex", "opencode", "acp"].filter((name) => name in AGENTS);
 const FOLDER_SETTING = { claude: "workingDirectory", copilot: "workspaceDirectory", codex: "workingDirectory", opencode: "projectDirectory", acp: "workingDirectory" };
 
 /** With `folder` instead of a block, the agent only works there. */
-async function start(name, workspace, { dir, port, folder }) {
+async function start(name, workspace, { dir, port, folder, memory }) {
   const model = await modelStub();
   const home = scratch("home");
   const { env, config, has = model.has } = await AGENTS[name](model, home);
   if (folder) config[name] = { ...config[name], [FOLDER_SETTING[name]]: folder };
   const wrapper = await startWrapper(`a2a-${name}`, {
     dir, env: isolatedEnv(home, env),
-    config: { agentCard: { name: `Agent ${name}`, description: "x", version: "1.0.0" }, ...config, workspace, ...(port ? { server: { port } } : {}) },
+    config: { agentCard: { name: `Agent ${name}`, description: "x", version: "1.0.0" }, ...config, workspace, ...(memory ? { memory } : {}), ...(port ? { server: { port } } : {}) },
   });
   assert.equal(wrapper.failed, false, `${name}: ${wrapper.output}`);
   const ask = async (contextId) => {
@@ -98,6 +98,33 @@ test(`one block for ${Object.keys(AGENTS).join(", ")}: the same file, the same f
   assert.equal(changes(folder), "");
   await Promise.all(agents.map((agent) => agent.stop()));
   assert.equal(changes(folder), "");
+});
+
+test("the old memory block: two agents of one wrapper, with different instructions and a skill of the same name (#180)", async (t) => {
+  await Promise.all(Object.keys(AGENTS).filter((name) => name !== "acp").map((name) => t.test(name, async () => {
+    const folder = project();
+    const agents = [];
+    for (const who of ["one", "two"]) {
+      const dir = write(scratch(name), { "base.md": `INSTRUCTIONS_OF_${who}_END`, "skills/review/SKILL.md": skillMd("review", `SKILL_OF_${who}_END`) });
+      agents.push(await start(name, undefined, { dir, folder, memory: { instructions: "./base.md", skills: ["./skills/review"] } }));
+    }
+    const [one, two] = agents;
+    await Promise.all(agents.map((agent) => agent.ask()));
+    for (const [agent, who, other] of [[one, "one", "two"], [two, "two", "one"]]) {
+      assert.ok(agent.has(`INSTRUCTIONS_OF_${who}_END`), `${who} did not get its instructions`);
+      assert.ok(!agent.has(`INSTRUCTIONS_OF_${other}_END`), `${who} got the instructions of ${other}`);
+    }
+    assert.ok(one.has("SKILL_OF_one_END") && !one.has("SKILL_OF_two_END"), "the first agent lost its skill to the second");
+    if (PLACED.includes(name)) {
+      // There is one place for both, so the second one is told that it goes without.
+      assert.match(two.output(), /another agent in this shared workspace uses a different skill called .{0,2}review/);
+      assert.ok(!two.has("SKILL_OF_two_END"));
+    } else {
+      assert.ok(two.has("SKILL_OF_two_END") && !two.has("SKILL_OF_one_END"), "the second agent did not get its own skill");
+    }
+    assert.equal(changes(folder), "", "the project's files were changed");
+    await Promise.all(agents.map((agent) => agent.stop()));
+  })));
 });
 
 test("each agent with instructions and a skill of its own", async () => {

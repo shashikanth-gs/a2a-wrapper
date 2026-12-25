@@ -78,7 +78,9 @@ export async function placeWorkspaceSkills(prepared: PreparedWorkspace, config: 
   const before = await skillFolders(directory);
   const placed = await placeSkills({ ...prepared, skills }, placeOptions(config));
   const after = await skillFolders(directory);
-  return { skills: skills.map((skill) => ({ skill, dir: placed.get(skill.name)! })), removed: before.filter((name) => !after.includes(name)), strict };
+  // Without those that `memory` had to leave to another agent, which core has logged.
+  const mine = skills.filter((skill) => placed.has(skill.name));
+  return { skills: mine.map((skill) => ({ skill, dir: placed.get(skill.name)! })), removed: before.filter((name) => !after.includes(name)), strict };
 }
 
 /** The config has no block, or not any more: then what an earlier start put into the project goes. A project without it is only read. */

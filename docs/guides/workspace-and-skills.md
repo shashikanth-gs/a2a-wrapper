@@ -91,7 +91,8 @@ Agents can share a workspace folder, also agents of different wrappers.
 - An agent is recognised by its wrapper, name, port and config folder. If you change one of these or remove an agent, delete its copies in `.agents/skills` yourself. When you give an agent another workspace folder, its skills move along.
 - These copies do not show up in `git status`. A `.gitignore` inside each copy covers only that copy.
 - An agent that reads `.agents/skills` also sees what other agents in that folder have there.
-- Two agents that use different skills with the same name cannot share a folder. The second one does not start and says why.
+- Agents of a2a-claude, a2a-copilot and a2a-antigravity get their skills outside the folder. Two of them can use different skills with the same name.
+- Agents of a2a-codex, a2a-opencode and a2a-acp share `.agents/skills`, which has room for one skill of each name. If two of them use different skills with the same name, the second one does not start and says why.
 - When two agents name the same Git skill with the same `ref` and it was updated in between, both get the newer version. An agent with a commit in `ref` keeps its version, and another one cannot bring a different version into the folder.
 - A skill is not updated while a program runs in its folder. On Windows the start then stops and says so.
 
@@ -146,5 +147,5 @@ These things are different from earlier versions:
 
 - Files such as `CLAUDE.md`, `AGENTS.md`, `.github/copilot-instructions.md` and `.opencode/instructions.md` are no longer written into the workspace (except by a2a-codex, for `memory` instructions that are too long for its command line). Copies from an earlier version are still there, and the agent may read them as part of the project. Delete them if you did not write them yourself.
 - The same goes for skills an earlier version copied into `.claude/skills`, `.github/skills`, `.agents/skills`, `.opencode/skills` or `.antigravity/skills`. With `workspace` they count as skills of the project, so an old copy that differs from the configured skill stops the start. Delete the folders that have no `.a2a-wrapper.json` and are not the project's own.
-- With `workspace`, a missing file or a broken skill stops the start. With `memory`, it is skipped with a warning, as before.
+- With `workspace`, a missing file or a broken skill stops the start. With `memory`, it is skipped with a warning, as before. The same goes for a skill whose name another agent in `.agents/skills` already uses for a different one: earlier versions replaced it there.
 - With `workspace`, the project's own instruction files and skills are active for every agent. `memory` does not add them.

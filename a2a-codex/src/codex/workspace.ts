@@ -163,12 +163,14 @@ export async function confirmWorkspaceSkills(
   placed: Map<string, string>,
   timeoutMs = ANSWER_TIMEOUT_MS,
 ): Promise<void> {
-  if (prepared.skills.length === 0) return;
-  const withScripts = prepared.skills.filter((skill) => skill.hasScripts).map((skill) => skill.name);
+  // Without those that `memory` had to leave to another agent, which core has logged.
+  const skills = prepared.skills.filter((skill) => placed.has(skill.name));
+  if (skills.length === 0) return;
+  const withScripts = skills.filter((skill) => skill.hasScripts).map((skill) => skill.name);
   // On Windows Codex refuses to run them ("blocked by policy") until its sandbox is set up, except with full access.
   const askSandbox = process.platform === "win32" && withScripts.length > 0 && config.codex.sandboxMode !== "danger-full-access";
   // Compared as real paths: the workspace, or a folder in it, may be a link.
-  const expected = await Promise.all(prepared.skills.map(async (skill) => ({ skill, dir: await real(placed.get(skill.name)!) })));
+  const expected = await Promise.all(skills.map(async (skill) => ({ skill, dir: await real(placed.get(skill.name)!) })));
 
   let loaded: LoadedSkill[];
   try {

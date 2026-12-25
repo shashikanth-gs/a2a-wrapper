@@ -331,7 +331,7 @@ a2a-codex --config config.json --fetch-skills
 
 ### The old `memory` block
 
-`memory` is the old name for the instructions and skills of this block. It still works. A missing file, or a skill that Codex did not load, is only a warning with it. Its skills overwrite a folder of the same name in `.agents/skills` of the workspace. Instructions that are too long for the command line replace the text of `AGENTS.md` in the workspace. Codex reads the first 32 KiB of that file, unless `project_doc_max_bytes` in `codex.configOverrides` is higher.
+`memory` is the old name for the instructions and skills of this block. It still works. A missing file, or a skill that Codex did not load, is only a warning with it. Its skills overwrite a folder of the same name in `.agents/skills` of the workspace, with a warning. A skill that another agent has put there stays: this agent then goes without its own, and a warning says so. Instructions that are too long for the command line replace the text of `AGENTS.md` in the workspace. Codex reads the first 32 KiB of that file, unless `project_doc_max_bytes` in `codex.configOverrides` is higher.
 
 Earlier versions copied the instructions and skills into the workspace. Delete what is left of that:
 

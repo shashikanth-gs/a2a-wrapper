@@ -314,12 +314,35 @@ describe("placeSkills when things go wrong", () => {
     await placeSkills(await memory(other, "edited"), { folder, agent: "A", reads: [".old/skills", ".other/skills"], formerly: ".old/skills" });
     expect(read(other, ".old/skills/a/SKILL.md")).toBe(skillMd("a", "edited"));
     expect(read(other, ".other/skills/a/SKILL.md")).toBe(skillMd("a", "the project's"));
+  });
 
-    // Two agents with the old block: the last one wins, as before.
-    const shared = tempDir();
-    await placeSkills(await memory(shared, "one"), { folder, agent: "A" });
-    await placeSkills(await memory(shared, "two"), { folder, agent: "B" });
-    expect(read(shared, folder, "a/SKILL.md")).toBe(skillMd("a", "two"));
+  it("the old memory block does not take the skill of another agent away (#180)", async () => {
+    const memory = async (text: string, more: Record<string, string> = {}) => {
+      const configDir = write(tempDir("config"), { "a/SKILL.md": skillMd("a", text), ...Object.fromEntries(Object.entries(more).map(([name, t]) => [`${name}/SKILL.md`, skillMd(name, t)])) });
+      return (await prepareWorkspace({ configDir, stateDir: tempDir("state"), directory: ws, memory: { skills: ["a", ...Object.keys(more)] } }))!;
+    };
+    const ws = tempDir();
+    const warnings: string[] = [];
+    const spies = (["log", "warn", "error"] as const).map((method) => vi.spyOn(console, method).mockImplementation((...args) => void warnings.push(args.join(" "))));
+    const one = await memory("one");
+    await placeSkills(one, { folder, agent: "A" });
+    expect(warnings.filter((line) => line.includes("different skill"))).toEqual([]);
+
+    const placed = await placeSkills(await memory("two", { b: "of B" }), { folder, agent: "B" });
+    spies.forEach((spy) => spy.mockRestore());
+    expect(read(ws, folder, "a/SKILL.md")).toBe(skillMd("a", "one"));
+    expect(agentsOf(ws, "a")).toEqual(["A"]);
+    // Its other skills are there, and it is told about the one that is not.
+    expect([...placed.keys()]).toEqual(["b"]);
+    expect(warnings.filter((line) => line.includes("[WARN]") && line.includes('a different skill called "a"') && line.includes("goes without its own"))).toHaveLength(1);
+
+    // The first agent can go on changing its own, and leaves nothing behind for the second when it goes.
+    write(path.dirname(one.skills[0]!.source.path as string), { "a/SKILL.md": skillMd("a", "one, edited") });
+    await placeSkills(await memory("one, edited"), { folder, agent: "A" });
+    expect(read(ws, folder, "a/SKILL.md")).toBe(skillMd("a", "one, edited"));
+    await placeSkills({ directory: ws, skills: [] }, { folder, agent: "A" });
+    expect((await placeSkills(await memory("two"), { folder, agent: "B" })).has("a")).toBe(true);
+    expect(read(ws, folder, "a/SKILL.md")).toBe(skillMd("a", "two"));
   });
 });
 

@@ -153,6 +153,21 @@ test("the old memory block hands over its own instructions and skills only", { s
   await server.stop();
 });
 
+test("the old memory block: two agents in one folder, with a skill of the same name (#180)", { skip }, async () => {
+  const workspace = project();
+  for (const who of ["one", "two", "one"]) {
+    const dir = write(scratch(who), { "base.md": `INSTRUCTIONS_OF_${who}`, "skills/review/SKILL.md": skillMd("review", `SKILL_OF_${who}`) });
+    const { env, given } = machine();
+    const server = await start({ memory: { instructions: "./base.md", skills: ["./skills/review"] }, antigravity: { workingDirectory: workspace } }, dir, env);
+    await server.send("hello");
+    const { config } = given()[0];
+    assert.equal(config.system_instructions, `INSTRUCTIONS_OF_${who}`);
+    assert.match(skillsOf(config).review, new RegExp(`SKILL_OF_${who}`));
+    untouched(workspace);
+    await server.stop();
+  }
+});
+
 test("a config without the block gives the SDK nothing of this", { skip }, async () => {
   const workspace = project();
   const { env, given } = machine();

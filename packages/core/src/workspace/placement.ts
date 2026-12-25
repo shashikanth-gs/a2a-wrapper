@@ -122,7 +122,8 @@ type Placeable = Pick<PreparedWorkspace, "directory" | "skills"> & Partial<Pick<
  * skills and without a block: it removes what is no longer needed, and only reads a project that has nothing of this agent.
  *
  * Throws, and changes nothing, when the agent would find a different skill under the name of a configured one: of the project,
- * in this folder or one above it, or of another agent.
+ * in this folder or one above it, or of another agent. The old `memory` block never stopped a start, so with it a skill whose
+ * name another agent uses is left out, with a warning: it is then not in the result.
  */
 export async function placeSkills(prepared: Placeable, given: PlaceOptions): Promise<Map<string, string>> {
   const { directory, skills } = prepared;
@@ -221,13 +222,20 @@ async function makePlan(prepared: Placeable, options: PlaceOptions, target: stri
   const plan: Step[] = [];
   for (const skill of prepared.skills) {
     const entries = (await readFolder(skill.dir)).filter((entry) => !added(entry.path));
-    let step: Step = { skill, dir: path.join(target, skill.name), action: "write", entries };
+    let step: Step | undefined = { skill, dir: path.join(target, skill.name), action: "write", entries };
     for (const found of all.filter((f) => f.names.includes(skill.name.toLowerCase()))) {
       const here = path.dirname(found.dir) === target && path.basename(found.dir).toLowerCase() === skill.name.toLowerCase();
       if (found.note) {
         const others = Object.entries(found.note.agents).filter(([agent]) => agent !== options.agent);
         const replaces = here && others.every(([, source]) => sameOrigin(source, skill.source));
-        if (found.note.skill !== skill.hash && others.length > 0 && !replaces && strict) throw agentClash(skill.name, found.dir, others.map(([agent]) => agent));
+        if (found.note.skill !== skill.hash && others.length > 0 && !replaces) {
+          const clash = agentClash(skill.name, found.dir, others.map(([agent]) => agent));
+          if (strict) throw clash;
+          // Taking it over would change what the other agent does, while it runs and without a word in its log.
+          log.warn(`${clash.message} Until then this agent goes without its own "${skill.name}" and finds that one.`);
+          step = undefined;
+          break;
+        }
         if (here) step = { ...step, dir: found.dir, note: found.note };
         continue;
       }
@@ -239,6 +247,7 @@ async function makePlan(prepared: Placeable, options: PlaceOptions, target: stri
         else log.warn(`the project has a different skill called "${skill.name}" (${found.dir}), and the agent may use that one`);
       } else if (here || (options.reads ?? []).includes(found.folder) || found.folder === options.folder) step = { ...step, dir: found.dir, action: "keep" };
     }
+    if (!step) continue;
     // Something of that name without a SKILL.md.
     if (step.action === "write" && !step.note && (await fs.lstat(step.dir).then(() => true, () => false))) {
       if (strict) throw nameClash(skill.name, step.dir);
@@ -257,6 +266,8 @@ async function carryOut({ skill, dir, action, entries, note }: Step, agent: stri
     return;
   }
   if (action === "overlay") {
+    // There is no note, so nobody knows whose it was: the project's, an earlier version's, or that of another agent here.
+    log.warn(`the workspace had a different skill called "${skill.name}"; the old "memory" block replaces its files with those of the config`, { dir });
     for (const entry of entries) {
       const file = path.join(dir, ...entry.path.split("/"));
       await fs.mkdir(path.dirname(file), { recursive: true });

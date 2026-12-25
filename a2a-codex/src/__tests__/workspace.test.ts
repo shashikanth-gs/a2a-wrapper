@@ -306,12 +306,14 @@ describe("start", () => {
     expect(readFileSync(join(ctx.ws, placed, "SKILL.md"), "utf8")).toBe(skillMd("a", "changed"));
   });
 
-  it("two agents with the old memory block and a skill of one name both start, and the last one's is there", async () => {
+  it("two agents with the old memory block and a skill of one name both start, and the first one keeps its own (#180)", async () => {
     write(dir, { "one/SKILL.md": skillMd("a", "ONE"), "two/SKILL.md": skillMd("a", "TWO") });
     const agent = (name: string): Config => ({ ...ctx.config, agentCard: { ...ctx.config.agentCard, name }, memory: { skills: [`./${name}`] } });
     await startWith(agent("one"));
+    const warnings = logged("warn");
     await startWith(agent("two"));
-    expect(readFileSync(join(ctx.ws, ".agents/skills/a/SKILL.md"), "utf8")).toBe(skillMd("a", "TWO"));
+    expect(readFileSync(join(ctx.ws, ".agents/skills/a/SKILL.md"), "utf8")).toBe(skillMd("a", "ONE"));
+    expect(warnings()).toMatch(/another agent in this shared workspace uses a different skill called "a"/);
   });
 
   it("with the workspace block, an incomplete copy of an earlier version stops the start, and the message says to delete it", async () => {

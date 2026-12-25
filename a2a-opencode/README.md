@@ -829,7 +829,7 @@ a2a-opencode --config config.json --fetch-skills
 
 `memory` is the old name for the instructions and skills of this block. It still works. A problem with a skill is then a warning and does not stop the start, and a missing project folder is created.
 
-Earlier versions wrote the files of `memory` into the project: `.opencode/instructions.md`, `CLAUDE.md` or `AGENTS.md`, and copies of the skills in `.opencode/skills`, `.claude/skills` or `.agents/skills`. With `memory`, the wrapper keeps such a copy of a skill up to date. When you change to `workspace`, delete the files you did not write yourself: OpenCode reads `CLAUDE.md` and `AGENTS.md` as the project's own, and an old copy that differs from the configured skill stops the start.
+Earlier versions wrote the files of `memory` into the project: `.opencode/instructions.md`, `CLAUDE.md` or `AGENTS.md`, and copies of the skills in `.opencode/skills`, `.claude/skills` or `.agents/skills`. With `memory`, the wrapper keeps such a copy of a skill up to date. A skill that another agent has put into `.agents/skills` stays: this agent then goes without its own of that name, and a warning says so. When you change to `workspace`, delete the files you did not write yourself: OpenCode reads `CLAUDE.md` and `AGENTS.md` as the project's own, and an old copy that differs from the configured skill stops the start.
 
 ## Calling Other A2A Agents
 
