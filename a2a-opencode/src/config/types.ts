@@ -12,6 +12,7 @@ import type {
   MemoryConfig,
   OtelOpenCodeConfig,
   SubAgentsConfig,
+  WorkspaceConfig,
 } from "@a2a-wrapper/core";
 
 // ─── Agent Card Config ──────────────────────────────────────────────────────
@@ -272,9 +273,14 @@ export interface AgentConfig {
    */
   interactions?: InteractionsConfig;
   /**
-   * Optional memory configuration for persisting instructions and skills.
-   * When present, the materializer writes these to backend-specific paths
-   * in the workspace directory during provider initialization.
+   * What the agent works in and what it is given: the folder, base instructions and skills. The same shape for every
+   * wrapper, and added to what the project in the folder has. A string is the path of a JSON file with the block, so that
+   * several agents can share one.
+   */
+  workspace?: string | WorkspaceConfig;
+  /**
+   * The old name for the instructions and skills of {@link workspace}.
+   * @deprecated Use `workspace`.
    */
   memory?: MemoryConfig;
   /**
@@ -296,7 +302,7 @@ export interface AgentConfig {
   /**
    * Directory containing the agent's config.json file.
    * Populated automatically by the CLI scaffold when a config file path is provided.
-   * Used by the materializer for resolving relative paths in memory config.
+   * Relative paths in `workspace` and `memory` start from it.
    */
   configDir?: string;
 }

@@ -17,6 +17,7 @@
 import "../utils/polyfills.js"; // Promise.withResolvers for Node 20 (needed by @opencode/client)
 import { posix, resolve as resolvePath, win32 } from "node:path";
 import { OpenCode } from "@opencode/client";
+import type { LoadedSkill } from "@a2a-wrapper/core";
 
 import type {
   Session,
@@ -28,6 +29,7 @@ import type {
 import {
   OpenCodeApiError,
   OpenCodeAuthError,
+  SKILL_CALL_TIMEOUT_MS,
 } from "./backend.js";
 import type {
   InboxEntry,
@@ -53,6 +55,12 @@ export interface ClientV2Config {
   password?: string;
   healthCheckInterval?: number;
 }
+
+/** The largest text a 2.x server keeps with a session, in bytes of its JSON form. */
+export const MAX_SESSION_INSTRUCTIONS_BYTES = 256 * 1024;
+
+/** The model sees it as the name of the text. */
+const INSTRUCTIONS_KEY = "a2a-workspace";
 
 /** Loose view of the pieces of an SDK response we read. */
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -179,6 +187,18 @@ function toQuestionRequest(form: FormLike): QuestionRequest {
   } as unknown as QuestionRequest;
 }
 
+/** Does this error say the server has no such folder? */
+export function isLocationNotFound(error: unknown): boolean {
+  return ((error as OpenCodeApiError | undefined)?.errorData as Json | undefined)?._tag === "LocationNotFoundError";
+}
+
+/** An endpoint's own errors are tagged JSON. A server that does not have the endpoint answers something else. */
+function isNoSuchEndpoint(error: unknown): boolean {
+  const e = error as Json | undefined;
+  if (e?.name !== "ClientError") return false;
+  return e.reason === "UnsupportedContentType" || (e.reason === "UnexpectedStatus" && [200, 405, 501].includes(e.cause?.status));
+}
+
 // ─── Client ─────────────────────────────────────────────────────────────────
 
 export class OpenCodeClientV2 implements OpenCodeBackend {
@@ -278,6 +298,23 @@ export class OpenCodeClientV2 implements OpenCodeBackend {
     return r.data ?? r;
   }
 
+  // ── Skills ──────────────────────────────────────────────────────────────
+
+  async skillList(directory?: string): Promise<{ skills: LoadedSkill[]; complete: boolean }> {
+    const options = { signal: AbortSignal.timeout(SKILL_CALL_TIMEOUT_MS) };
+    const none = (e: Json) => {
+      // An answer too: the server has no such folder, so none of its skills.
+      if (e?._tag === "LocationNotFoundError") return { data: [] };
+      throw e;
+    };
+    // Plugins of the server read the skills, one of them `.agents/skills` and another the user's own, which win over it. None is
+    // listed until all are done, so this is asked first: a list of skills from before could have ours and not yet the one that wins.
+    const plugins = await this.call("plugin.list", () => this.sdk.plugin.list(this.loc(directory), options).catch(none));
+    const skills = await this.call("skill.list", () => this.sdk.skill.list(this.loc(directory), options).catch(none));
+    // The id is what the model loads a skill by: the name of its folder. `name` is only a label.
+    return { skills: skills.data.map((s) => ({ name: s.id, path: s.path })), complete: plugins.data.length > 0 };
+  }
+
   // ── Sessions ────────────────────────────────────────────────────────────
 
   async sessionCreate(directory?: string, opts?: SessionCreateOptions): Promise<Session> {
@@ -312,6 +349,18 @@ export class OpenCodeClientV2 implements OpenCodeBackend {
     const active = (await this.call("session.active", () => this.sdk.session.active())) as Json;
     const map = (active?.data ?? active) as Json;
     return !(map && Object.prototype.hasOwnProperty.call(map, sessionID));
+  }
+
+  async sessionInstructions(sessionID: string, text: string): Promise<boolean> {
+    return this.call("session.instructions", async () => {
+      try {
+        await this.sdk.experimental.session.instructions.entry.put({ sessionID, key: INSTRUCTIONS_KEY, value: text });
+        return true;
+      } catch (e) {
+        if (isNoSuchEndpoint(e)) return false;
+        throw e;
+      }
+    });
   }
 
   // ── Messaging ───────────────────────────────────────────────────────────

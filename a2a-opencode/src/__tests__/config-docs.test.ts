@@ -24,4 +24,15 @@ describe("config schema and CLI help say what the wrapper does", () => {
     expect(line).not.toMatch(/manual/i);
     expect(line).toMatch(/reject/i);
   });
+
+  it("--fetch-skills is in the help and is read", () => {
+    expect(cli).toMatch(/^  --fetch-skills  +\S/m);
+    expect(cli).toContain('values["fetch-skills"]');
+  });
+
+  it("the block has the same settings as in every wrapper, and memory is marked as the old name", () => {
+    expect(Object.keys(schema.definitions["WorkspaceConfig"]?.properties ?? {})).toEqual(["directory", "instructions", "skills"]);
+    expect(prop("AgentConfig", "workspace").description).toBeTruthy();
+    expect((prop("AgentConfig", "memory") as { deprecated?: unknown }).deprecated).toBeTruthy();
+  });
 });

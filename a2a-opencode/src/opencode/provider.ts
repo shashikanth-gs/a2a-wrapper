@@ -23,14 +23,12 @@ import {
   ABORT_FAILED_OUTCOME,
   RunObservability,
   SESSION_NOT_FOUND,
-  WELL_KNOWN_PATHS,
   bootstrapSubAgents,
   corePartsText,
   logAllowAll,
-  materializeMemory,
+  prepareWorkspace,
   type AbortOutcome,
   type AbortReason,
-  type BackendPaths,
   type CoreMessage,
   type CoreRequest,
   type CoreTaskRun,
@@ -38,6 +36,7 @@ import {
   type EventTransportFn,
   type InteractionMode,
   type OrphanInfo,
+  type PreparedWorkspace,
   type ProviderExecutor,
   type ProviderInfo,
   type SessionProbe,
@@ -54,12 +53,14 @@ import { OpenCodeAuthError, isSessionNotFound, type OpenCodeBackend, type Prompt
 import { applyAllowAll, describeAllowAll, isAllowAll } from "./allow-all.js";
 import { createBackend, type BackendOptions } from "./backend-factory.js";
 import { OpenCodeVersionError } from "./client.js";
+import { MAX_SESSION_INSTRUCTIONS_BYTES, isLocationNotFound } from "./client-v2.js";
 import { attachAutoReplies, autoReplyPending } from "./auto-replies.js";
 import { EventStreamManager, type ReconnectConfig } from "./event-stream.js";
 import { registerMcpServers } from "./mcp-manager.js";
 import { ASK_RULES_VERSION, sessionPermissions } from "./sessions.js";
 import { ABORT_IDLE_WAIT_MS, OpenCodeTurn, describeFailure, extractResponseText } from "./turn.js";
 import type { OpenCodeEvent, Part as OpenCodePart } from "./types.js";
+import { confirmWorkspaceSkills, placeWorkspaceSkills, removePlacedSkills, type PlacedSkill } from "./workspace.js";
 import { createDeferred } from "../utils/deferred.js";
 
 const log = logger.child("provider");
@@ -90,6 +91,19 @@ export interface OpenCodeProviderOptions {
   streamReconnect?: ReconnectConfig;
 }
 
+/** The server session a turn runs in. */
+interface OpenedSession {
+  sessionId: string;
+  reused: boolean;
+  /** The server cannot keep the workspace instructions with the session: they go in front of its first message. */
+  instructionsInMessage: boolean;
+}
+
+/** Texts for the agent in front of the first message of a session. */
+function inFrontOf(text: string, before: string[]): string {
+  return before.length === 0 ? text : `${before.join("\n\n")}\n\n---\nUser request:\n${text}`;
+}
+
 /** The MCP entry OpenCode's MCP manager takes for the sub-agent bridge. */
 export function toOpencodeMcpEntry(descriptor: SynthesizedMcpDescriptor): McpLocalServerConfig {
   return {
@@ -105,6 +119,8 @@ export class OpenCodeProvider implements ProviderExecutor {
   private readonly config: Required<AgentConfig>;
   private readonly backendFactory: (options: BackendOptions) => Promise<OpenCodeBackend>;
   private client: OpenCodeBackend | null = null;
+  /** The `workspace` block (or the old `memory`). `undefined` without one, and then nothing of it happens. */
+  private workspace: PreparedWorkspace | undefined;
   /** taskId to the turn running for it (cancel, steering). */
   private readonly turns = new Map<string, OpenCodeTurn>();
   private initialized = false;
@@ -203,18 +219,8 @@ export class OpenCodeProvider implements ProviderExecutor {
   }
 
   private async doInitialize(): Promise<void> {
-    // Memory materialization (before backend client setup)
-    if (this.config.memory) {
-      const workspaceDir = this.config.opencode.projectDirectory;
-      if (workspaceDir) {
-        await materializeMemory({
-          memoryConfig: this.config.memory,
-          configDir: this.config.configDir ?? process.cwd(),
-          workspaceDir,
-          paths: this.resolveBackendPaths(),
-        });
-      }
-    }
+    // Before anything connects: a 1.x server reads a folder's skills once.
+    const skills = await this.prepareWorkspace();
 
     // Sub-agents bootstrap — synthesize the a2a-mcp-skillmap MCP entry from the operator's `subAgents` config and merge it into
     // `this.config.mcp` before `registerMcpServers` reads it.
@@ -262,8 +268,22 @@ export class OpenCodeProvider implements ProviderExecutor {
         const p = await client.projectCurrent(oc.projectDirectory);
         log.info("Project validated", { id: (p as Record<string, unknown>).id });
       } catch (e) {
+        // The folder is the server's, so only the server can say that it does not exist.
+        if (this.workspace?.includeProject && isLocationNotFound(e)) {
+          this.client = null;
+          throw new Error(`the workspace folder "${oc.projectDirectory}" does not exist where the OpenCode server runs (${oc.baseUrl})`);
+        }
         log.warn("Project validation failed", { error: (e as Error).message });
       }
+    }
+
+    // Before the MCP servers are registered: a 1.x server may have to start over with the folder, and forgets them then.
+    try {
+      this.checkInstructionsSize(client);
+      await confirmWorkspaceSkills(client, skills, this.directory);
+    } catch (e) {
+      this.client = null;
+      throw e;
     }
 
     // Register MCP servers
@@ -314,6 +334,56 @@ export class OpenCodeProvider implements ProviderExecutor {
     }
   }
 
+  // ─── Workspace ────────────────────────────────────────────────────────────
+
+  /** Prepare the `workspace` block (or the old `memory`) and put its skills into the project. */
+  private async prepareWorkspace(): Promise<PlacedSkill[]> {
+    const { workspace, memory, configDir, opencode, features } = this.config;
+    this.workspace = await prepareWorkspace({
+      workspace,
+      memory,
+      configDir,
+      directory: opencode.projectDirectory,
+      // The folder may exist only on the OpenCode server's machine. That is enough for instructions; skills check it.
+      allowMissingDirectory: true,
+    });
+    if (!this.workspace) {
+      await removePlacedSkills(this.config);
+      return [];
+    }
+    if (!opencode.projectDirectory && this.workspace.directory) opencode.projectDirectory = this.workspace.directory;
+
+    const placed = await placeWorkspaceSkills(this.workspace, this.config);
+    const withScripts = placed.filter(({ skill }) => skill.hasScripts).map(({ skill }) => skill.name);
+    if (withScripts.length > 0 && !this.askMode && features.autoApprovePermissions === false) {
+      log.warn(
+        "These skills have scripts. Every permission request of OpenCode is rejected (features.autoApprovePermissions is false), so they run only where OpenCode does not ask. " +
+          'Set features.autoApprovePermissions to true to allow them, or interactions.mode to "ask" to decide each time.',
+        { skills: withScripts },
+      );
+    }
+    return placed;
+  }
+
+  private checkInstructionsSize(client: OpenCodeBackend): void {
+    const bytes = Buffer.byteLength(JSON.stringify(this.workspace?.instructions ?? ""));
+    if (client.kind === "v2" && bytes > MAX_SESSION_INSTRUCTIONS_BYTES) {
+      throw new Error(`the workspace instructions are too long for an OpenCode session: ${bytes} bytes, the limit is ${MAX_SESSION_INSTRUCTIONS_BYTES}`);
+    }
+  }
+
+  /**
+   * Give a session the workspace instructions. A 2.x server keeps them with the session: they are sent on every turn, so a resumed
+   * session gets a changed text, and the same text changes nothing. A 1.x server gets them with every prompt ({@link buildPromptBody}).
+   * Returns true when the server can do neither: they then go in front of the session's first message.
+   */
+  private async instructionsGoInMessage(sessionId: string): Promise<boolean> {
+    const client = this.client!;
+    const instructions = this.workspace?.instructions;
+    if (instructions === undefined || client.kind === "v1") return false;
+    return !(await client.sessionInstructions?.(sessionId, instructions));
+  }
+
   async shutdown(): Promise<void> {
     // Stop what is running: a session this wrapper is driving must not keep working with nobody listening.
     await Promise.all([...this.turns.values()].map((t) => t.abort("shutdown").catch(() => undefined)));
@@ -355,7 +425,7 @@ export class OpenCodeProvider implements ProviderExecutor {
    * does not know is reported `session-not-found` (before anything is published): core forgets the binding and runs the turn
    * once more without it.
    */
-  private async openSession(req: CoreRequest, interactionMode: InteractionMode): Promise<{ sessionId: string; reused: boolean }> {
+  private async openSession(req: CoreRequest, interactionMode: InteractionMode): Promise<OpenedSession> {
     const client = this.client;
     if (!client) throw new Error("OpenCode client is not initialized");
     const ref = this.reuseSessions ? req.session?.ref : undefined;
@@ -367,7 +437,7 @@ export class OpenCodeProvider implements ProviderExecutor {
     if (ref && !stale) {
       await client.sessionGet(ref, this.directory); // throws a not-found error for a session the server does not have
       log.debug("Reusing session", { contextId: req.contextId, sessionId: ref });
-      return { sessionId: ref, reused: true };
+      return { sessionId: ref, reused: true, instructionsInMessage: await this.instructionsGoInMessage(ref) };
     }
     if (askRuleset) await this.refreshMcpServers();
     const session = await client.sessionCreate(this.directory, {
@@ -379,7 +449,7 @@ export class OpenCodeProvider implements ProviderExecutor {
       ...this.sessionDefaults(),
     });
     log.info("Session ready", { sessionId: session.id, contextId: req.contextId });
-    return { sessionId: session.id, reused: false };
+    return { sessionId: session.id, reused: false, instructionsInMessage: await this.instructionsGoInMessage(session.id) };
   }
 
   // ─── ProviderExecutor: a turn ─────────────────────────────────────────────
@@ -392,7 +462,7 @@ export class OpenCodeProvider implements ProviderExecutor {
     // provider's own configuration: an embedder can build the runtime with another policy.
     const interactionMode: InteractionMode = req.interactionMode ?? (this.askMode ? "ask" : "auto");
 
-    let opened: { sessionId: string; reused: boolean };
+    let opened: OpenedSession;
     try {
       opened = await this.openSession(req, interactionMode);
     } catch (error) {
@@ -412,9 +482,12 @@ export class OpenCodeProvider implements ProviderExecutor {
     // The system prompt goes into the first message of a session (a resumed one that already got it keeps its flag in the binding).
     const sent = reused && req.session?.meta?.["systemPromptSent"] === true;
     const injectSystemPrompt = !!this.config.opencode.systemPrompt && !(reused && sent);
+    // The same for the workspace instructions, on a server that takes them in no other way.
+    const instructionsSent = reused && req.session?.meta?.["instructionsSent"] === true;
+    const injectInstructions = opened.instructionsInMessage && !instructionsSent;
 
     // Persist contextId -> session before the first output, so a restart mid-turn can resume it.
-    if (this.reuseSessions && (!reused || req.session?.ref !== sessionId || (injectSystemPrompt && !sent))) {
+    if (this.reuseSessions && (!reused || req.session?.ref !== sessionId || (injectSystemPrompt && !sent) || injectInstructions)) {
       try {
         void run.bind({
           ref: sessionId,
@@ -422,6 +495,7 @@ export class OpenCodeProvider implements ProviderExecutor {
             api: this.client!.kind,
             ...(this.config.opencode.model ? { model: this.config.opencode.model } : {}),
             ...(injectSystemPrompt || sent ? { systemPromptSent: true } : {}),
+            ...(injectInstructions || instructionsSent ? { instructionsSent: true } : {}),
             ...(askRuleset ? { permissions: ASK_RULES_VERSION } : {}),
           },
         });
@@ -430,7 +504,7 @@ export class OpenCodeProvider implements ProviderExecutor {
       }
     }
 
-    const prompt = this.buildPromptBody(this.promptText(req, injectSystemPrompt));
+    const prompt = this.buildPromptBody(this.promptText(req, injectSystemPrompt, injectInstructions));
     log.info("Sending prompt", { taskId: req.taskId, sessionId, len: prompt.parts.map((p) => ("text" in p ? p.text.length : 0)).reduce((a, b) => a + b, 0) });
 
     const turn = new OpenCodeTurn({
@@ -456,10 +530,15 @@ export class OpenCodeProvider implements ProviderExecutor {
     }
   }
 
-  /** The prompt text of a turn, with the configured system prompt in front of the first message of a session. */
-  private promptText(req: CoreRequest, injectSystemPrompt: boolean): string {
-    const text = corePartsText(req.input);
-    if (!injectSystemPrompt) return text;
+  /** The prompt text of a turn, with what goes in front of the first message of a session: the system prompt, then the instructions. */
+  private promptText(req: CoreRequest, injectSystemPrompt: boolean, injectInstructions: boolean): string {
+    return inFrontOf(corePartsText(req.input), [
+      ...(injectSystemPrompt ? [this.systemPromptText()] : []),
+      ...(injectInstructions ? [this.workspace!.instructions!] : []),
+    ]);
+  }
+
+  private systemPromptText(): string {
     const mode = this.config.opencode.systemPromptMode ?? "append";
     let injected = this.config.opencode.systemPrompt!;
     if (mode === "replace") {
@@ -480,7 +559,7 @@ export class OpenCodeProvider implements ProviderExecutor {
         this.config.opencode.systemPrompt!,
       ].join("\n");
     }
-    return `${injected}\n\n---\nUser request:\n${text}`;
+    return injected;
   }
 
   private buildPromptBody(text: string): PromptBody {
@@ -488,6 +567,7 @@ export class OpenCodeProvider implements ProviderExecutor {
     const model = this.parseModel();
     if (model) body.model = model;
     if (this.config.opencode.agent) body.agent = this.config.opencode.agent;
+    if (this.client?.kind === "v1" && this.workspace?.instructions !== undefined) body.system = this.workspace.instructions;
     return body;
   }
 
@@ -647,7 +727,9 @@ export class OpenCodeProvider implements ProviderExecutor {
 
     log.info("Building context", { sessionId: session.id, contextFile });
 
-    const promptBody = this.buildPromptBody(contextPrompt);
+    const promptBody = this.buildPromptBody(
+      inFrontOf(contextPrompt, (await this.instructionsGoInMessage(session.id)) ? [this.workspace!.instructions!] : []),
+    );
 
     // Set up SSE to track completion
     const stream = new EventStreamManager(client, {
@@ -731,13 +813,5 @@ export class OpenCodeProvider implements ProviderExecutor {
     } catch {
       return null;
     }
-  }
-
-  private resolveBackendPaths(): BackendPaths {
-    const model = this.config.opencode.model ?? "";
-    // Use word-boundary-aware matching to avoid false positives (e.g., "claudette" should not match "claude")
-    if (/\bclaude\b/i.test(model)) return WELL_KNOWN_PATHS.claude;
-    if (/\bcodex\b/i.test(model)) return WELL_KNOWN_PATHS.codex;
-    return WELL_KNOWN_PATHS.opencode;
   }
 }

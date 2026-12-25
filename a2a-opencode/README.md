@@ -62,12 +62,7 @@
   - [Remote server (HTTP / SSE)](#remote-server-http--sse)
   - [Authenticated remote servers (custom headers)](#authenticated-remote-servers-custom-headers)
   - [Remote server with OAuth](#remote-server-with-oauth)
-- [Memory Persistence](#memory-persistence)
-  - [Config](#config)
-  - [Instructions](#instructions)
-  - [Skills](#skills)
-  - [Where files are written](#where-files-are-written)
-  - [`agentCard.skills` vs `memory.skills`](#agentcardskills-vs-memoryskills)
+- [Workspace, instructions and skills](#workspace-instructions-and-skills)
 - [Calling Other A2A Agents](#calling-other-a2a-agents)
 - [Event Transport (Observability)](#event-transport-observability)
   - [Default (A2A sideband)](#default-a2a-sideband)
@@ -295,6 +290,7 @@ a2a-opencode [options]
   --stream-artifacts              Stream chunks in real time (A2A spec mode)
   --no-stream-artifacts           Buffer artifacts — Inspector-compatible (default)
   --log-level <level>             debug | info | warn | error      (default: info)
+  --fetch-skills                  Fetch and check what "workspace" names, print it and exit (no server)
   -h, --help                      Show this help
   -v, --version                   Show version
 ```
@@ -320,7 +316,7 @@ await handle.shutdown();
 ```
 
 - `resolveConfig(configFilePath?, overrides?)` applies the same layers as the CLI (defaults, file, environment, overrides) and returns the resolved config. `createA2AServer(config, options?)` starts listening on `config.server.port` and resolves once the server is up; `options` is `{ runStore?, taskStore?, eventTransport? }`, all optional.
-- The CLI also sets `config.configDir` (the directory of the config file, used to resolve relative `memory` paths) and boots the OpenTelemetry SDK from `otel`. When you embed the wrapper, set `configDir` yourself if you use `memory` (it falls back to the working directory), and register your own OpenTelemetry tracer provider if you want spans.
+- The CLI also sets `config.configDir` (the directory of the config file, where relative paths of `workspace` start) and boots the OpenTelemetry SDK from `otel`. When you embed the wrapper, set `configDir` yourself if you add a `workspace` block in code (it falls back to the working directory), and register your own OpenTelemetry tracer provider if you want spans.
 - Other exports of `a2a-opencode`: `OpenCodeProvider`, `OpenCodeClientWrapper`, `OpenCodeApiError`, `EventStreamManager`, `registerMcpServers`, `getMcpStatus`, `buildAgentCard`, `interactionPolicyOf`, `registryOptionsOf`, `loadConfigFile`, `loadEnvOverrides`, `DEFAULTS`, `logger`, and the config types. The package's entry point is `a2a-opencode` (`dist/index.js`); it declares no sub-path exports, so the lower-level OpenCode module (backend interface, 2.x client, `OpenCodeTurn`) is only reachable by its file path, `a2a-opencode/dist/opencode/index.js`.
 
 See [Programmatic use and migration](#programmatic-use-and-migration-breaking-release) for what changed in this release.
@@ -403,7 +399,7 @@ Every key is optional at runtime (the JSON schema requires `agentCard`). Default
 | `opencode.baseUrl` | `"http://localhost:4096"` | The OpenCode server |
 | `opencode.apiVersion` | `"auto"` | `auto`, `"1"` or `"2"` |
 | `opencode.username` / `.password` | `"opencode"` / unset | 2.x HTTP Basic auth; prefer `OPENCODE_SERVER_PASSWORD` |
-| `opencode.projectDirectory` | `""` (the server's own) | Directory OpenCode works in; also where `context.md` and `memory` files are read and written by the wrapper |
+| `opencode.projectDirectory` | `""` (the server's own) | Directory OpenCode works in; also where the wrapper reads `context.md` and puts the skills of `workspace`. `workspace.directory` can take its place |
 | `opencode.model` | `""` (OpenCode's default) | `provider/model`; `"auto"`, `"default"` and empty all mean "OpenCode chooses" |
 | `opencode.agent` | `""` (OpenCode's default) | OpenCode agent preset |
 | `opencode.systemPrompt` | `""` | Put in front of the first message of each session |
@@ -423,7 +419,7 @@ Every key is optional at runtime (the JSON schema requires `agentCard`). Default
 | `mcp` | `{}` | See [MCP Tool Servers](#mcp-tool-servers) |
 | `events.enabled` / `.transport` | `true` / `"a2a"` | See [Event Transport](#event-transport-observability) |
 | `interactions` | unset (`mode: "auto"`) | See [Permissions and questions](#permissions-and-questions-interactions) |
-| `memory`, `subAgents`, `otel` | unset | See [Memory Persistence](#memory-persistence), [Calling Other A2A Agents](#calling-other-a2a-agents), [OpenTelemetry](#opentelemetry) |
+| `workspace`, `subAgents`, `otel` | unset | See [Workspace, instructions and skills](#workspace-instructions-and-skills), [Calling Other A2A Agents](#calling-other-a2a-agents), [OpenTelemetry](#opentelemetry) |
 
 The event stream to OpenCode reconnects up to 5 times per turn (1 s, doubling); after that the polling fallback takes over. With `features.enablePollingFallback: false` the turn ends at that point and completes with the last assistant text the session has.
 
@@ -680,7 +676,7 @@ Runs on port `3000`. Registers one MCP server with OpenCode (`everything`, the M
 >
 > `start.sh` works from a **repository checkout** only, after `npm run build`: it calls `server.sh` at the package root, which is not part of the published npm package (the package ships `dist`, `agents` and `schemas`). It is a bash script (macOS, Linux, WSL or Git Bash) and uses `opencode`, `node` and `curl` from the `PATH` (without `opencode` it skips that step and expects you to start the server yourself). From an npm install, start OpenCode yourself and run `a2a-opencode --config ...` as in [Quick Start](#quick-start).
 >
-> The scripts do not set `opencode.projectDirectory`. OpenCode works in the directory it was started in; set `DIRECTORY` (or `opencode.projectDirectory`) to the same path if you use `memory`, `/context` or `subAgents`, which read and write files there.
+> The scripts do not set `opencode.projectDirectory`. OpenCode works in the directory it was started in; set `DIRECTORY` (or `opencode.projectDirectory`) to the same path if you use skills, `/context` or `subAgents`, which read and write files there.
 
 ### Creating Your Own Agent
 
@@ -768,78 +764,69 @@ Unresolved tokens (no matching env var) are left as-is so misconfigurations stay
 
 For static auth where you control the token, prefer `headers` with `${ENV_VAR}` substitution. Use `oauth` when the server requires an OAuth2 authorization flow. The wrapper only passes the `oauth` block on to OpenCode; it does not run an authorization flow itself. If OpenCode reports the server as `needs_auth` or `needs_client_registration`, the wrapper logs that it is not connected and carries on, and the authorization has to be completed in OpenCode. `clientSecret` is not substituted from the environment. Set `"oauth": false` to turn off OpenCode's OAuth auto-detection for a server.
 
-## Memory Persistence
+## Workspace, instructions and skills
 
-Give your agent persistent instructions and skills that survive across sessions. Declare them in config.json and they're materialized into the workspace at startup — the LLM reads them automatically as part of its context.
-
-### Config
+The `workspace` block names the folder OpenCode works in, base instructions for it, and skills. It has the same shape in every wrapper. The [guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/workspace-and-skills.md) describes all of its settings.
 
 ```json
 {
-  "memory": {
-    "instructions": "./memory/instructions.md",
-    "skills": ["./memory/skills/code-review"]
+  "workspace": {
+    "directory": "./my-repo",
+    "instructions": "./instructions/base.md",
+    "skills": [
+      "./skills/code-review",
+      { "git": "https://github.com/anthropics/skills", "path": "skills/pdf" }
+    ]
   }
 }
 ```
 
-Paths are relative to the directory containing config.json.
+Paths start from the folder of the config file.
 
-Memory is only materialized when `opencode.projectDirectory` (`--directory`, `DIRECTORY`) is set; without it the `memory` block is skipped silently. The files are written by the wrapper, on the wrapper's own filesystem, into that directory, so the wrapper and the OpenCode server must see the same directory (same machine or a shared volume).
+| Part of the block | How OpenCode gets it |
+|---|---|
+| `directory` | As `opencode.projectDirectory`. `DIRECTORY` and `--directory` still override it |
+| `instructions` | 2.x: kept with each session through its API. 1.x: as `system` with every message. No file is written |
+| `skills` | Copied into `<directory>/.agents/skills/<name>`, where both OpenCode generations look for them |
 
-### Instructions
+`opencode.systemPrompt` works as before: it goes in front of the first message of a session. A 2.x server that cannot keep instructions with a session gets them there too, after the system prompt.
 
-A markdown file with project-level instructions, coding conventions, safety rules, or behavioral guidelines.
-
-### Skills
-
-Each skill is a directory containing a `SKILL.md` file with YAML frontmatter and optional resource directories:
+**The project's own files stay active.** OpenCode reads them itself: `AGENTS.md`, or `CLAUDE.md` in a folder without an `AGENTS.md`, and the skills in `.opencode/skill`, `.opencode/skills`, `.claude/skills` and `.agents/skills`. The wrapper changes none of them. If the project has a different skill with the name of a configured one, the server does not start and names both.
 
 ```
-memory/skills/code-review/
-├── SKILL.md              # Required: frontmatter + instructions
-├── scripts/              # Optional: helper scripts
-├── references/           # Optional: reference docs
-└── assets/               # Optional: static files
+my-repo/
+├── AGENTS.md                          ← the project's instructions
+└── .agents/
+    └── skills/
+        ├── release-notes/             ← a skill of the project
+        │   └── SKILL.md
+        └── code-review/               ← copied from the config
+            ├── SKILL.md
+            ├── .gitignore             ← keeps the copy out of git status
+            └── .a2a-wrapper.json      ← says which agents need it
 ```
 
-**SKILL.md format:**
+What to know:
 
-```markdown
----
-name: code-review
-description: Provides code review guidelines and checklists
-license: MIT
-allowed-tools:
-  - read
-  - bash
----
+- **Skills need a server that sees the same folder.** The wrapper copies them on its own machine, and OpenCode reads them on the machine it runs on. When OpenCode runs in a container or on another machine, share the folder between both. Instructions need no shared folder.
+- **Check at start.** The wrapper asks the OpenCode server which skills it has, without calling a model. If a configured skill is missing after 10 seconds, or OpenCode took another skill with that name, the wrapper does not start. The log also lists the other skills OpenCode found, with their folders. If the OpenCode server cannot be reached, the log has a warning and the wrapper starts.
+- **Skills of the user.** OpenCode also loads skills from the home folder of the user running it, and 2.x from every folder above the project. A skill in `~/.config/opencode/skills` wins over one with the same name in `.agents/skills`.
+- **Sharing a folder.** Several agents can use one folder at the same time, also agents of other wrappers. Each has its own instructions. All of them see the skills in `.agents/skills`, also those of the others. A skill you take out of the config is removed at the next start, unless another agent needs it. The same happens when you delete the whole block.
+- **Sub-agents.** Agents that OpenCode starts itself for a part of a task get the project's files and all skills, but not `instructions`.
+- **Length of the instructions.** A 2.x session keeps up to 256 KiB. With longer instructions the wrapper does not start.
+- **Changes.** The wrapper reads the instructions and skills when it starts.
+- **Scripts.** Scripts of a skill run as any other command, with the permissions of [`interactions` and `features`](#permissions-and-questions-interactions). With `features.autoApprovePermissions: false` OpenCode's permission requests are rejected, and the wrapper logs a warning when a configured skill has scripts. In `ask` mode, loading a skill and reading its files needs no approval; running its scripts does.
+- **OpenCode 1.x reads the skills of a folder once.** When a configured skill is missing there, the wrapper makes the server start over with that folder at start-up. It does not do that while a session is running in the folder: then it stops and says so.
 
-# Code Review Skill
+`agentCard.skills` is something else: it tells callers what your agent offers. The skills of this block are for the agent and are not published.
 
-Detailed instructions for the LLM...
+`--fetch-skills` fetches and checks everything the block names, prints where each skill came from and exits. It needs neither the folder nor an OpenCode server, so it can run while an image is built:
+
+```bash
+a2a-opencode --config config.json --fetch-skills
 ```
 
-The `name` field must be kebab-case (lowercase + hyphens, max 64 chars). It determines the output directory name.
-
-### Where files are written
-
-The target path depends on the configured model:
-
-| Model contains | Instructions path | Skills base dir |
-|---|---|---|
-| `claude` (as a whole word, e.g. `anthropic/claude-sonnet-4`) | `CLAUDE.md` | `.claude/skills/` |
-| `codex` (as a whole word) | `AGENTS.md` | `.agents/skills/` |
-| _(anything else)_ | `.opencode/instructions.md` | `.opencode/skills/` |
-
-### `agentCard.skills` vs `memory.skills`
-
-These serve different purposes:
-
-- **`agentCard.skills`** — External metadata for orchestrators. Advertised in the agent card for discovery and routing.
-- **`memory.skills`** — Internal instructions for the LLM. Never exposed externally. Teaches the LLM *how* to perform tasks.
-
-Both should be maintained — the agent card tells callers what the agent can do, while memory skills tell the LLM how to do it. Descriptions may differ: agent card skills are high-level and marketing-friendly, memory skills are technical and detailed.
+`memory` is the old name for the instructions and skills of this block. It still works. Earlier versions wrote its files into the project: `.opencode/instructions.md`, `CLAUDE.md` or `AGENTS.md`, and copies of the skills in `.opencode/skills`, `.claude/skills` or `.agents/skills`. Delete those you did not write yourself: OpenCode reads the last two instruction files as the project's own, and an old copy that differs from the configured skill stops the start.
 
 ## Calling Other A2A Agents
 

@@ -19,7 +19,7 @@ import { parseArgs } from "node:util";
 import { dirname, resolve } from "node:path";
 import { resolveConfig } from "./config/loader.js";
 import type { AgentConfig } from "./config/types.js";
-import { bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride, parseInteractionMode } from "@a2a-wrapper/core";
+import { fetchSkills, bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride, parseInteractionMode } from "@a2a-wrapper/core";
 import { createA2AServer } from "./server/index.js";
 import { logger, LogLevel } from "./utils/logger.js";
 
@@ -58,6 +58,7 @@ Options:
   --stream-artifacts          Stream artifact chunks (spec-correct, streaming clients)
   --no-stream-artifacts       Buffer artifacts — Inspector-compatible (default)
   --log-level <level>         Log level: debug | info | warn | error  (default: info)
+  --fetch-skills              Fetch and check what the config's "workspace" names, print it and exit (no server)
   --help                      Show this help message
   --version                   Show version
 
@@ -76,7 +77,7 @@ Examples:
 `);
 }
 
-function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig> } {
+function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig>; fetchOnly: boolean } {
   const { values } = parseArgs({
     options: {
       "agent-json":       { type: "string" },
@@ -99,6 +100,7 @@ function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig> 
       "stream-artifacts": { type: "boolean" },
       "no-stream-artifacts": { type: "boolean" },
       "log-level":        { type: "string" },
+      "fetch-skills":     { type: "boolean" },
       help:               { type: "boolean", short: "h" },
       version:            { type: "boolean", short: "v" },
     },
@@ -177,7 +179,7 @@ function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig> 
     overrides.logging = { level: values["log-level"] as string } as AgentConfig["logging"];
   }
 
-  return { configPath, overrides };
+  return { configPath, overrides, fetchOnly: values["fetch-skills"] === true };
 }
 
 // ─── Main ─────────────────────────────────────────────────────────────────
@@ -197,15 +199,27 @@ function exitGracefully(code: number): void {
 }
 
 async function main() {
-  const { configPath, overrides } = parseCliArgs();
+  const { configPath, overrides, fetchOnly } = parseCliArgs();
+  // Where relative paths of `workspace` and `memory` start
+  const configDir = configPath
+    ? dirname(resolve(configPath))
+    : process.cwd();
+
+  if (fetchOnly) {
+    try {
+      const { workspace, memory } = resolveConfig(configPath, overrides);
+      console.log(await fetchSkills({ workspace, memory, configDir }));
+      exitGracefully(0);
+    } catch (e) {
+      console.error((e as Error).message);
+      exitGracefully(1);
+    }
+    return;
+  }
 
   // Resolve config: defaults ← file ← env ← CLI overrides
   const config = resolveConfig(configPath, overrides);
-
-  // Inject configDir for memory path resolution
-  config.configDir = configPath
-    ? dirname(resolve(configPath))
-    : process.cwd();
+  config.configDir = configDir;
 
   // Apply log level
   const levelStr = config.logging?.level ?? "info";

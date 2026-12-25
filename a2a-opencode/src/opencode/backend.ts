@@ -14,6 +14,7 @@
  * handler and MCP manager stay independent of the server generation.
  */
 
+import type { LoadedSkill } from "@a2a-wrapper/core";
 import type {
   Session,
   SessionStatus,
@@ -114,6 +115,9 @@ export interface PromptBody {
   delivery?: PromptDelivery;
 }
 
+/** How long one question about skills may take: they are asked at start-up, which must not hang on them. */
+export const SKILL_CALL_TIMEOUT_MS = 10_000;
+
 /** Name → status map returned by MCP status queries. */
 export type McpStatusMap = Record<string, { status: string; error?: string }>;
 
@@ -131,6 +135,12 @@ export interface OpenCodeBackend {
   projectCurrent(directory?: string): Promise<unknown>;
   agentList(directory?: string): Promise<unknown>;
 
+  // Skills
+  /** The skills the server has for a directory. Not `complete` while a 2.x server is still reading a folder it did not know. */
+  skillList?(directory?: string): Promise<{ skills: LoadedSkill[]; complete: boolean }>;
+  /** 1.x only: make the server read the skills of a directory again. It reads them once; a 2.x server watches the folders. */
+  skillReload?(directory?: string): Promise<void>;
+
   // Sessions
   sessionCreate(directory?: string, opts?: SessionCreateOptions): Promise<Session>;
   sessionGet(sessionID: string, directory?: string): Promise<Session>;
@@ -138,6 +148,11 @@ export interface OpenCodeBackend {
   sessionAbort(sessionID: string, directory?: string): Promise<boolean>;
   /** True when the session is not currently executing a prompt. */
   sessionIdle(sessionID: string, directory?: string): Promise<boolean>;
+  /**
+   * 2.x only: keep a text with the session, which the model gets with every request. The same text again changes nothing, another
+   * one replaces it. `false` when the server has no such endpoint. (1.x takes such a text as `system` on every prompt.)
+   */
+  sessionInstructions?(sessionID: string, text: string): Promise<boolean>;
 
   // Messaging
   sessionMessages(sessionID: string, directory?: string, limit?: number): Promise<MessageWithParts[]>;
