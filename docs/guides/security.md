@@ -109,6 +109,7 @@ See each package README for the exact options.
 - **OpenCode 2.x servers are password-protected.** Give the wrapper the password through `OPENCODE_SERVER_PASSWORD`, never `opencode.password` in a committed config. This password protects the OpenCode server from the wrapper's side only; it does not add authentication to the wrapper's own A2A endpoint. The password travels as HTTP Basic auth, so keep the wrapper and OpenCode on the same host (or a private network), or put TLS in front of OpenCode, rather than sending it over plain HTTP across an untrusted network.
 - **Assume prompt injection.** An agent reading untrusted files, web pages or issue text can be steered by that content. Combined with shell access, this is the main real-world risk. Don't point an agent with write access at untrusted input and then let it touch anything valuable.
 - **Keep your own API keys private.** Anyone who can reach an unauthenticated agent spends your model quota.
+- **Hooks in the workspace repository.** `a2a-copilot` does not run the commands in a repository's `.github/hooks/*.json`. The Copilot runtime starts such commands without a permission request, so no `interactions` setting could stop them.
 - **Prefer containers.** Each native wrapper ships a [Dockerfile](docker.md); run them with a read-only root filesystem where possible and mount only the workspace.
 
 ## 4. Multi-agent setups

@@ -118,6 +118,15 @@ function replacePreamble(systemPrompt: string): string {
 }
 
 /**
+ * The `hooks` option for every session the wrapper opens. The runtime runs the commands in the workspace's
+ * `.github/hooks/*.json` by itself, without a permission request, so `interactions` cannot stop them: only
+ * `enableRepositoryHooks: false` does. Leaving the option out leaves them on.
+ */
+export function sessionHooks(handlers?: NonNullable<SessionOptionsBase["hooks"]>["handlers"]): NonNullable<SessionOptionsBase["hooks"]> {
+  return { enableRepositoryHooks: false, ...(handlers ? { handlers } : {}) };
+}
+
+/**
  * Session options from config. The caller adds what depends on the session itself: `hooks`, `permissions` and, where the
  * operator asks to be asked, `interaction`.
  */
