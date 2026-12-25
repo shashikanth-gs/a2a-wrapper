@@ -86,15 +86,14 @@ export function agentId(wrapper: string, config: { agentCard?: { name?: string }
  * Make the workspace have exactly the skills this agent needs, next to those of the project and of other agents. Returns
  * the folder of each skill by name. Call it at every start, also without skills: it removes what is no longer needed.
  */
-export async function placeSkills(prepared: PreparedWorkspace, options: PlaceOptions): Promise<Map<string, string>> {
+export async function placeSkills(prepared: Pick<PreparedWorkspace, "directory" | "skills">, options: PlaceOptions): Promise<Map<string, string>> {
   const placed = new Map<string, string>();
   if (!prepared.directory) {
     if (prepared.skills.length > 0) throw new Error('skills need a workspace folder: set "workspace.directory"');
     return placed;
   }
-  const exists = await fs.stat(path.join(prepared.directory, options.folder)).then((s) => s.isDirectory(), () => false);
-  // Do not leave an empty folder in a project that needs nothing from us.
-  if (prepared.skills.length === 0 && !exists) return placed;
+  // A project that needs nothing from us and has nothing of us is only read, never written to.
+  if (prepared.skills.length === 0 && !(await hasSkillsOf(path.join(prepared.directory, options.folder), options.agent))) return placed;
 
   try {
     const target = await openTarget(prepared.directory, options.folder);
@@ -110,6 +109,13 @@ export async function placeSkills(prepared: PreparedWorkspace, options: PlaceOpt
     throw error;
   }
   return placed;
+}
+
+async function hasSkillsOf(target: string, agent: string): Promise<boolean> {
+  for (const name of await fs.readdir(target).catch(() => [])) {
+    if ((await readNote(path.join(target, name)))?.agents.includes(agent)) return true;
+  }
+  return false;
 }
 
 async function dropUnneeded(target: string, agent: string, needed: Set<string>): Promise<void> {
@@ -155,7 +161,7 @@ async function placeOne(target: string, skill: PreparedSkill, agent: string): Pr
     const others = note.agents.filter((other) => other !== agent).join(", ");
     throw new Error(`another agent in this shared workspace uses a different skill called "${skill.name}" (${others}). Give both agents the same skill, or rename one.`);
   }
-  const intact = note.hash === hash && (await readFolder(dir, added).then(hashEntries, () => "")) === hash;
+  const intact = note.hash === hash && (await readFolder(dir, { skip: added, unlimited: true }).then(hashEntries, () => "")) === hash;
   if (!intact) {
     if (note.hash === hash) log.warn(`the skill "${skill.name}" in the workspace was changed since the last start; restored it`);
     else log.info(`updated the skill "${skill.name}" in the workspace`, { agents });

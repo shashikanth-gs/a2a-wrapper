@@ -41,16 +41,16 @@ export async function takeSkill(entries: SkillEntry[], folder: string, source: S
   const parsed = parseSkillFile(file.content.toString("utf8"), folder);
   // What the operator wrote into the config is the operator's word. What a repository or the project says is not.
   const removedFields = source.kind === "local" ? [] : parsed.restricted;
-  const copy = removedFields.length === 0
-    ? entries
-    : entries.map((entry) => (entry === file ? { ...entry, content: Buffer.from(parsed.withoutRestricted()) } : entry));
+  const original = file.content.toString("utf8");
+  const manifest = parsed.content({ withoutRestricted: source.kind !== "local" });
+  const copy = manifest === original ? entries : entries.map((entry) => (entry === file ? { ...entry, content: Buffer.from(manifest) } : entry));
   return {
     name: parsed.name,
     description: parsed.description,
     dir: await store(stateDir, "skills", parsed.name, copy),
     source,
     hash: hashEntries(entries),
-    manifestHash: sha256(file.content.toString("utf8").replace(/\r\n/g, "\n")),
+    manifestHash: sha256(original.replace(/\r\n/g, "\n")),
     hasScripts: entries.some((entry) => entry.executable || entry.path.startsWith("scripts/")),
     removedFields,
   };
@@ -168,8 +168,10 @@ export async function prepareWorkspace(options: PrepareOptions): Promise<Prepare
 
   const configured = options.directory || block.directory;
   const directory = configured ? path.resolve(configured) : undefined;
-  if (directory !== undefined && !deprecated && !options.allowMissingDirectory && !(await isDirectory(directory))) {
-    throw new Error(`the workspace folder "${directory}" does not exist`);
+  if (directory !== undefined && !options.allowMissingDirectory && !(await isDirectory(directory))) {
+    if (!deprecated) throw new Error(`the workspace folder "${directory}" does not exist`);
+    // The old block has always created it.
+    await fs.mkdir(directory, { recursive: true });
   }
 
   const stateDir = path.resolve(options.stateDir ?? defaultStateDir());

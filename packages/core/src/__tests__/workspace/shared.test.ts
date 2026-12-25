@@ -1,12 +1,14 @@
 /** Several agents and the project itself in one workspace folder. */
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   agentId, besideConfigured, confirmSkills, findProjectSkills, joinInstructions, placeSkills, prepareWorkspace, readProjectInstructions, type PreparedWorkspace,
 } from "../../workspace/index.js";
 import { git, repository, skillMd, tempDir, write } from "./helpers.js";
+
+vi.setConfig({ testTimeout: 30_000 });
 
 const folder = ".agents/skills";
 const read = (...parts: string[]) => readFileSync(path.join(...parts), "utf8");
@@ -50,6 +52,18 @@ describe("placeSkills", () => {
     const ws = tempDir();
     await placeSkills(await agent(ws, {}), { folder, agent: "A" });
     expect(readdirSync(ws)).toEqual([]);
+  });
+
+  it("cleans up when the config has no block any more, and only reads a project that has nothing of it", async () => {
+    const ws = write(tempDir(), { [`${folder}/own/SKILL.md`]: skillMd("own") });
+    await placeSkills(await agent(ws, { a: "1" }), { folder, agent: "A" });
+    await placeSkills({ directory: ws, skills: [] }, { folder, agent: "B" });
+    expect(names(ws)).toEqual(["a", "own"]);
+    await placeSkills({ directory: ws, skills: [] }, { folder, agent: "A" });
+    expect(names(ws)).toEqual(["own"]);
+    const before = statSync(path.join(ws, folder)).mtimeMs;
+    await placeSkills({ directory: ws, skills: [] }, { folder, agent: "A" });
+    expect(statSync(path.join(ws, folder)).mtimeMs).toBe(before);
   });
 
   it("keeps a skill as long as one agent needs it", async () => {

@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { createServer } from "node:net";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -204,7 +204,8 @@ export async function runCommand(wrapper, args, { env, cwd = scratch("cwd"), tim
  * when it exits first (what a config error does).
  */
 export async function startWrapper(wrapper, { config, dir, env, args = [], cwd = scratch("cwd"), timeoutMs = 60_000 }) {
-  const port = await freePort();
+  // A fixed port in the config makes it the same agent again after a restart.
+  const port = config.server?.port ?? (await freePort());
   const file = path.join(dir, `config-${port}.json`);
   writeFileSync(file, JSON.stringify({ agentCard: { name: "Workspace check", description: "x", version: "1.0.0" }, ...config, server: { hostname: "127.0.0.1", port, ...config.server } }, null, 2));
   const { child, exited, output } = launch(wrapper, ["--agent-json", file, ...args], env, cwd);
@@ -239,6 +240,43 @@ export async function startWrapper(wrapper, { config, dir, env, args = [], cwd =
   return { failed: false, base, port, send, stop, output, child };
 }
 
+export const OPENCODE_PASSWORD = "workspace-check";
+
+/** `opencode serve` with the stand-in model as its only provider, and no way to the internet. */
+export async function openCodeServer(home, modelBase) {
+  const port = await freePort();
+  const config = {
+    model: "stub/stub", small_model: "stub/stub", enabled_providers: ["stub"], autoupdate: false, share: "disabled",
+    provider: { stub: { npm: "@ai-sdk/openai-compatible", name: "stub", options: { baseURL: `${modelBase}/v1`, apiKey: "none" }, models: { stub: { name: "stub", tool_call: true } } } },
+  };
+  const env = isolatedEnv(home, {
+    OPENCODE_CONFIG_CONTENT: JSON.stringify(config), OPENCODE_SERVER_PASSWORD: OPENCODE_PASSWORD, OPENCODE_DISABLE_MODELS_FETCH: "1",
+    HTTP_PROXY: "http://127.0.0.1:9", HTTPS_PROXY: "http://127.0.0.1:9", NO_PROXY: "127.0.0.1,localhost",
+  });
+  const windows = process.platform === "win32";
+  // In a process group of its own elsewhere: an installed `opencode` can be a script that starts the real program.
+  const child = spawn("opencode", ["serve", "--hostname", "127.0.0.1", "--port", String(port)], { cwd: home, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, detached: !windows });
+  let output = "";
+  child.stdout.on("data", (chunk) => (output += chunk));
+  child.stderr.on("data", (chunk) => (output += chunk));
+  const exited = new Promise((resolve) => child.once("exit", resolve));
+  const stop = async () => {
+    running.delete(stop);
+    if (child.exitCode !== null) return;
+    if (windows) execFileSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+    else process.kill(-child.pid, "SIGTERM");
+    await exited;
+  };
+  running.add(stop);
+  const base = `http://127.0.0.1:${port}`;
+  const deadline = Date.now() + 30_000;
+  while (!(await fetch(`${base}/api/info`).then((r) => r.status > 0, () => false))) {
+    if (child.exitCode !== null || Date.now() > deadline) { await stop(); throw new Error(`opencode serve did not start:\n${output}`); }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return { base, stop };
+}
+
 /** Whether a program is installed, and its version. Local tools only; nothing is downloaded. */
 export function installed(command) {
   try {
@@ -249,4 +287,3 @@ export function installed(command) {
 }
 
 export const readText = (...parts) => readFileSync(path.join(...parts), "utf8");
-export { homedir };

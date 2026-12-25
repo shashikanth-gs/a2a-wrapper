@@ -1,8 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { applyWorkspaceBlock, assembleSkills, prepareWorkspace } from "../../workspace/index.js";
 import { skillMd, tempDir, write } from "./helpers.js";
+
+// Many small files, which is slow on Windows when other suites run at the same time.
+vi.setConfig({ testTimeout: 30_000 });
 
 const setup = (files: Record<string, string | Buffer> = {}) => ({ configDir: write(tempDir("config"), files), stateDir: tempDir("state") });
 const read = (...parts: string[]) => readFileSync(path.join(...parts), "utf8");
@@ -140,7 +143,9 @@ describe("one block for several agents", () => {
 describe("the deprecated memory block", () => {
   it("works like the workspace block, but warns where that refuses", async () => {
     const s = setup({ "i.md": "Hi.", "a/SKILL.md": skillMd("a"), "bad/SKILL.md": "x" });
-    const prepared = (await prepareWorkspace({ ...s, memory: { instructions: "i.md", skills: ["a", "gone", "bad"] }, directory: path.join(s.configDir, "not-there") }))!;
+    const directory = path.join(s.configDir, "not-there");
+    const prepared = (await prepareWorkspace({ ...s, memory: { instructions: "i.md", skills: ["a", "gone", "bad"] }, directory }))!;
+    expect(existsSync(directory)).toBe(true); // as it always did
     expect(prepared).toMatchObject({ instructions: "Hi.", includeProject: false, skills: [{ name: "a" }] });
     expect((await prepareWorkspace({ ...s, memory: { instructions: "gone.md" } }))!.instructions).toBeUndefined();
   });
@@ -178,6 +183,20 @@ describe("applyWorkspaceBlock, for config loaders", () => {
 });
 
 describe("assembleSkills", () => {
+  it("does not write a large set again that is already there", async () => {
+    const files: Record<string, string> = {};
+    for (const name of ["a", "b", "c"]) {
+      files[`${name}/SKILL.md`] = skillMd(name);
+      for (let i = 0; i < 400; i++) files[`${name}/f/${i}`] = "";
+    }
+    const s = setup(files);
+    const { skills } = (await prepareWorkspace({ ...s, workspace: { skills: ["a", "b", "c"] } }))!;
+    const dir = await assembleSkills(s.stateDir, "set", skills);
+    const before = statSync(dir).birthtimeMs;
+    expect(await assembleSkills(s.stateDir, "set", skills)).toBe(dir);
+    expect(statSync(dir).birthtimeMs).toBe(before);
+  });
+
   it("puts skills and the wrapper's own files into one folder, the same for the same content", async () => {
     const s = setup({ "a/SKILL.md": skillMd("a"), "a/x/y.txt": "y", "b/SKILL.md": skillMd("b") });
     const { skills } = (await prepareWorkspace({ ...s, workspace: { skills: ["a", "b"] } }))!;

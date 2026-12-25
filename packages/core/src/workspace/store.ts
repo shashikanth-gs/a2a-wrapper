@@ -23,7 +23,7 @@ export async function store(stateDir: string, kind: string, name: string, entrie
   const hash = hashEntries(entries);
   const parent = path.join(stateDir, kind, sha256(`${name}\0${hash}`).slice(0, 24));
   const dir = path.join(parent, name);
-  const intact = async () => (await readFolder(dir).then(hashEntries, () => "")) === hash;
+  const intact = async () => (await readFolder(dir, { unlimited: true }).then(hashEntries, () => "")) === hash;
   if (await intact()) return dir;
   await withLock(`${parent}.lock`, async () => {
     if (await intact()) return;

@@ -45,8 +45,15 @@ export function isInside(parent: string, child: string): boolean {
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 }
 
+interface ReadOptions {
+  /** Leave these paths out. */
+  skip?: (relative: string) => boolean;
+  /** Do not apply the limits: a folder the wrapper made itself, which can hold many skills. */
+  unlimited?: boolean;
+}
+
 /** Read a skill folder completely. A link is followed only when it stays inside the folder. */
-export async function readFolder(dir: string, skip: (relative: string) => boolean = () => false): Promise<SkillEntry[]> {
+export async function readFolder(dir: string, { skip = () => false, unlimited = false }: ReadOptions = {}): Promise<SkillEntry[]> {
   const root = await fs.realpath(dir);
   const budget = new Budget();
   const out: SkillEntry[] = [];
@@ -64,7 +71,7 @@ export async function readFolder(dir: string, skip: (relative: string) => boolea
         if (ancestors.includes(real)) throw new Error(`"${rel}" is a link to a folder it is in`);
         await walk(rel, [...ancestors, real]);
       } else if (stat.isFile()) {
-        budget.add(stat.size);
+        if (!unlimited) budget.add(stat.size);
         out.push({ path: rel, content: await fs.readFile(real), executable: (stat.mode & 0o111) !== 0 && process.platform !== "win32" });
       } else {
         throw new Error(`"${rel}" is neither a file nor a folder`);
