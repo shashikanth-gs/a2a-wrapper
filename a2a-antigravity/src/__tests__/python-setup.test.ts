@@ -6,10 +6,11 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { managedPythonPath, managedVenvDir, recordSetupLocation } from "../antigravity/python-setup.js";
+import { IMPORT_CHECK, managedPythonPath, managedVenvDir, recordSetupLocation } from "../antigravity/python-setup.js";
 
 let base: string;
 const saved = { home: process.env["A2A_ANTIGRAVITY_HOME"], venv: process.env["A2A_ANTIGRAVITY_VENV"] };
@@ -72,5 +73,28 @@ describe("managed venv location", () => {
     recordSetupLocation(custom, base);
     process.env["A2A_ANTIGRAVITY_HOME"] = join(base, "home");
     expect(managedVenvDir(base)).toBe(resolve(join(base, "home"), "venv"));
+  });
+});
+
+describe("the check for the SDK", () => {
+  const python = ["python3", "python"].find((command) => spawnSync(command, ["-c", "import sys; sys.exit(sys.version_info < (3, 10))"]).status === 0);
+
+  it.skipIf(!python)("runs no Python module of the project the server is started in", () => {
+    const project = mkdtempSync(join(tmpdir(), "a2a-antigravity-project-"));
+    try {
+      for (const file of ["google/antigravity/__init__.py", "google/__init__.py", "secrets.py"]) {
+        mkdirSync(dirname(join(project, file)), { recursive: true });
+        writeFileSync(join(project, file), "open('it-ran.txt', 'w').close()\n");
+      }
+      const run = (code: string) => {
+        spawnSync(python!, ["-c", code], { cwd: project });
+        return existsSync(join(project, "it-ran.txt"));
+      };
+      expect(run(IMPORT_CHECK)).toBe(false);
+      // The project is a real trap.
+      expect(run("import google.antigravity")).toBe(true);
+    } finally {
+      rmSync(project, { recursive: true, force: true, maxRetries: 5 });
+    }
   });
 });

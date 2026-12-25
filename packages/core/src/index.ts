@@ -21,7 +21,7 @@
 
 export { LogLevel, Logger, createLogger } from "./utils/logger.js";
 export { type Deferred, createDeferred, sleep } from "./utils/deferred.js";
-export { startFromPath } from "./utils/start-from-path.js";
+export { findProgram, type FindProgramOptions } from "./utils/find-program.js";
 export { deepMerge, substituteEnvTokens, substituteEnvTokensInString, substituteEnvTokensInRecord } from "./utils/deep-merge.js";
 
 // ─── Configuration ──────────────────────────────────────────────────────────

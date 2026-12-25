@@ -857,6 +857,46 @@ describe("what belongs to the project stays the project's", () => {
     expect(status(ws)).toBe("");
   });
 
+  it("does not take anything back through a link, in a submodule or in another spelling", async () => {
+    const lib = write(tempDir("lib"), { "review/SKILL.md": skillMd("review"), "review/references/a.md": "same text", "review/scripts/run.py": "x" });
+    const start = async (ws: string, more: object = {}) => {
+      await placeSkills(await agent(ws, { lint: "x" }), { ...options, agent: "B" });
+      return placeSkills(await agent(ws, [path.join(lib, "review")]), { ...options, ...more });
+    };
+    // The very same skill, with a link to where its files are.
+    const linked = project({});
+    await start(linked);
+    rmSync(path.join(linked, folder, "review/references"), { recursive: true });
+    write(linked, { [`${folder}/review/docs/a.md`]: "same text" });
+    link(path.join(linked, folder, "review/docs"), path.join(linked, folder, "review/references"));
+    const blob = execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd: linked, input: "docs", encoding: "utf8" }).trim();
+    git(linked, "add", "-f", `${folder}/review/SKILL.md`, `${folder}/review/scripts/run.py`, `${folder}/review/docs/a.md`);
+    git(linked, "update-index", "--add", "--cacheinfo", `120000,${blob},${folder}/review/references`);
+    await expect(start(linked)).rejects.toThrow(/different skill/);
+    expect(read(linked, folder, "review/docs/a.md")).toBe("same text");
+
+    // Another skill, whose scripts are a repository of their own with the same file.
+    const submodule = project({});
+    await start(submodule);
+    rmSync(path.join(submodule, folder, "review/scripts"), { recursive: true });
+    const scripts = repository({ "run.py": "x" });
+    git(submodule, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", "--force", scripts.url, `${folder}/review/scripts`);
+    write(submodule, { [`${folder}/review/SKILL.md`]: skillMd("review", "of the project") });
+    git(submodule, "add", "-f", `${folder}/review/SKILL.md`);
+    await expect(start(submodule)).rejects.toThrow(/different skill/);
+    expect([read(submodule, folder, "review/scripts/run.py"), existsSync(path.join(submodule, folder, "review/references"))]).toEqual(["x", false]);
+
+    if (process.platform !== "win32") return;
+    const spelled = project({});
+    await start(spelled);
+    write(spelled, { [`${folder}/review/SKILL.md`]: skillMd("review", "of the project") });
+    git(spelled, "add", "-f", `${folder}/review/SKILL.md`);
+    const same = git(spelled, "hash-object", "-w", `${folder}/review/references/a.md`);
+    git(spelled, "update-index", "--add", "--cacheinfo", `100644,${same},${folder}/review/References/a.md`);
+    await expect(start(spelled)).rejects.toThrow(/different skill/);
+    expect(read(spelled, folder, "review/references/a.md")).toBe("same text");
+  });
+
   it("a note can name very many files", async () => {
     const ws = project({});
     const files = Object.fromEntries(Array.from({ length: 900 }, (_, i) => [`review/references/a-rather-long-name-for-a-file-${i}.md`, "x"]));
@@ -1000,6 +1040,18 @@ describe("an unchanged memory block after the upgrade", () => {
       expect([path.basename(dir).slice(0, 7), read(dir, "SKILL.md").includes("MINE")]).toEqual(["review-", true]);
     }
     expect(read(ws, folder, "review/SKILL.md")).toContain("of the project");
+  });
+
+  it("updates the copy of an earlier version also when its folder is a link", async () => {
+    for (const [real, linked] of [[folder, ".old/skills"], [".old/skills", folder]] as const) {
+      const ws = write(tempDir(), { [`${real}/review/SKILL.md`]: skillMd("review", "V1") });
+      link(path.join(ws, real), path.join(ws, linked));
+      for (const text of ["V2", "V3"]) {
+        const placed = await placeSkills(await memory(ws, { "review/SKILL.md": skillMd("review", text) }), { folder, agent: "A", reads: [".old/skills"], formerly: ".old/skills", apart: true });
+        expect(read(placed.get("review")!, "SKILL.md")).toContain(text);
+      }
+      expect(names(ws)).toEqual(["review"]);
+    }
   });
 
   it("goes on without its skills when their folder leads out of the workspace", async () => {

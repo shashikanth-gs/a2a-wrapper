@@ -43,7 +43,7 @@ import type { AgentConfig, McpStdioServerConfig } from "../config/types.js";
 import { logger } from "../utils/logger.js";
 import { applyAllowAll, describeAllowAll, isAllowAll } from "./allow-all.js";
 import { CODEX_BACKEND_PATHS } from "./backend-paths.js";
-import { createCodexClient } from "./client-factory.js";
+import { codexProgram, createCodexClient } from "./client-factory.js";
 import type { CodexClientLike, CodexThreadLike } from "./client-factory.js";
 import { sanitizeMessage } from "./event-mapper.js";
 import { toCodexMcpEntry, validateMcpServers } from "./mcp-adapter.js";
@@ -148,6 +148,7 @@ export class CodexProvider implements ProviderExecutor {
 
     // 2. Resolve `codex.model`: an explicit name is kept; "auto" (the default) picks the account's first listed model so a
     //     stale desktop-app default in ~/.codex/config.toml is never inherited.
+    this.config.codex.codexPathOverride = codexProgram(this.config.codex.codexPathOverride);
     this.config.codex.model = await resolveCodexModel(this.config.codex.model, {
       codexPath: this.config.codex.codexPathOverride,
     });

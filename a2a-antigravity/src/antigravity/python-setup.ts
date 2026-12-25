@@ -3,7 +3,13 @@ import { homedir, platform } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
-import { startFromPath } from "@a2a-wrapper/core";
+import { findProgram } from "@a2a-wrapper/core";
+
+/**
+ * Python code that fails when the SDK is not installed. With `-c`, Python looks for modules in the current folder first. That
+ * can be a project whose files nobody has checked, and any module in it that the SDK imports would run.
+ */
+export const IMPORT_CHECK = "import sys; sys.path[:] = [p for p in sys.path if p]; import google.antigravity; print('google-antigravity ok')";
 
 interface SetupOptions {
   python?: string;
@@ -129,7 +135,7 @@ export async function setupPythonEnvironment(options: SetupOptions = {}): Promis
   if (!existsSync(venvPython)) {
     mkdirSync(dirname(venvDir), { recursive: true });
     console.log(`Creating managed Python environment: ${venvDir}`);
-    await run(runtime.command, ["-m", "venv", venvDir], {
+    await run(runtime.executable, ["-m", "venv", venvDir], {
       step: "create managed Python virtual environment",
       remediation: [
         "Install Python's venv support for your platform, then rerun `a2a-antigravity setup --force`.",
@@ -160,7 +166,7 @@ export async function setupPythonEnvironment(options: SetupOptions = {}): Promis
     ],
   });
 
-  await run(venvPython, ["-c", "import google.antigravity; print('google-antigravity ok')"], {
+  await run(venvPython, ["-c", IMPORT_CHECK], {
     step: "verify google-antigravity import",
     remediation: [
       "Rerun `a2a-antigravity setup --force` to rebuild the managed environment.",
@@ -215,11 +221,13 @@ async function resolvePythonRuntime(preferred?: string): Promise<PythonRuntime> 
     if (seen.has(command)) continue;
     seen.add(command);
     try {
-      const probe = await capture(command, [
+      const program = findProgram(command);
+      if (program === undefined) throw new Error("not in the PATH");
+      const probe = await capture(program, [
         "-c",
         "import sys; print(sys.executable); print(f'{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}')",
       ]);
-      const [executable = command, version = "unknown"] = probe.stdout.trim().split(/\r?\n/);
+      const [executable = program, version = "unknown"] = probe.stdout.trim().split(/\r?\n/);
       const [majorRaw, minorRaw] = version.split(".");
       const major = Number(majorRaw);
       const minor = Number(minorRaw);
@@ -254,7 +262,8 @@ function run(
   context: { step: string; remediation?: string[] },
 ): Promise<void> {
   return new Promise((resolvePromise, reject) => {
-    const child = startFromPath(() => spawn(command, args, { stdio: "inherit", env: process.env }));
+    // `-m` looks for modules in the current folder first, too: so not in the one `setup` was started in.
+    const child = spawn(command, args, { stdio: "inherit", env: process.env, cwd: PACKAGE_ROOT });
     child.on("error", (err) => {
       reject(new PythonSetupError(
         `Failed to ${context.step}: could not start ${command}: ${err.message}`,
@@ -277,7 +286,7 @@ function run(
 
 function capture(command: string, args: string[]): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolvePromise, reject) => {
-    const child = startFromPath(() => spawn(command, args, { stdio: ["ignore", "pipe", "pipe"], env: process.env }));
+    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"], env: process.env });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk) => { stdout += chunk.toString("utf8"); });

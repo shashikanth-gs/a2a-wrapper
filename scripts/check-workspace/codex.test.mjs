@@ -5,7 +5,7 @@
  *   node --test scripts/check-workspace/codex.test.mjs
  */
 import assert from "node:assert/strict";
-import { existsSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { OURS, PROJECT, cleanup, git, isolatedEnv, modelStub, operator, project, readText, runCommand, scratch, skillMd, startWrapper, withPath, write } from "./lib.mjs";
@@ -165,6 +165,19 @@ describe("a2a-codex: the workspace block", { skip, concurrency: true }, () => {
     assert.ok(!agent.failed, agent.output);
     await ask(agent, stub, "x");
     assert.ok(!existsSync(path.join(workspace, "it-ran.txt")));
+  });
+
+  it("runs no `codex` of the project when the config names one without a path", { skip: process.platform !== "win32" && "only Windows would start it" }, async () => {
+    const [stub, workspace] = [await modelStub(), project()];
+    // It is not a Codex, so neither the check of the skills nor a turn would work with it.
+    copyFileSync(process.execPath, path.join(workspace, "codex.exe"));
+    const { dir, workspace: block } = operator(workspace);
+    const env = withPath(agentEnv(), path.dirname(codex.exec.executablePath), path.join(process.env.SystemRoot, "System32"), path.dirname(process.execPath), ...process.env.PATH.split(path.delimiter).filter((folder) => /\\git\\/i.test(folder)));
+    const agent = await startWrapper("a2a-codex", { config: configFor(stub, { workspace: block }, { settings: { codexPathOverride: "codex" } }), dir, env, cwd: workspace });
+    assert.ok(!agent.failed, agent.output);
+    assert.match(agent.output(), /skills loaded/);
+    await ask(agent, stub, "x");
+    assert.ok(stub.has(OURS.local));
   });
 
   it("changes nothing without a block", async () => {

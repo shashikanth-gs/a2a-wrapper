@@ -1,7 +1,7 @@
 import { execFile, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { once } from "node:events";
-import { lstatSync, statSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { closeSync, openSync, readSync } from "node:fs";
+import { join } from "node:path";
 import spawn from "cross-spawn";
 import { Readable, Writable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
@@ -9,7 +9,7 @@ import {
   client, methods, ndJsonStream, PROTOCOL_VERSION,
   type ClientApp, type ClientConnection, type InitializeResponse,
 } from "@agentclientprotocol/sdk";
-import { startFromPath } from "@a2a-wrapper/core";
+import { findProgram } from "@a2a-wrapper/core";
 import { childEnvironment, validateLaunchConfig, type AcpLaunchConfig } from "./config.js";
 
 export class AcpConnectionError extends Error {
@@ -33,31 +33,32 @@ function exitsWithin(exit: Promise<void>, timeoutMs: number): Promise<boolean> {
 export class AcpAuthError extends Error {}
 
 /**
- * The program `acp.command` names. Windows looks for one without a path in the folder it is to run in, before the `PATH`: that
- * is the workspace, and a file of the project with the name of the agent would run instead of it. So it is looked up here, in
- * the `PATH` alone, as other systems do. A command with a path (`./agent`) is what it says.
+ * The program to start, and what to put in front of its arguments. For a script, cross-spawn would start the interpreter that
+ * its first line names without a path, and Windows would take that from the workspace.
  */
-export function findProgram(command: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): string | undefined {
-  if (platform !== "win32" || /[\\/:]/.test(command)) return command;
-  const variable = (name: string) => Object.entries(env).find(([key]) => key.toUpperCase() === name)?.[1] ?? "";
-  const extensions = (variable("PATHEXT") || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean);
-  const isExtended = extensions.some((extension) => command.toLowerCase().endsWith(extension.toLowerCase()));
-  // An entry that is not absolute would be a folder of the workspace.
-  const folders = variable("PATH").split(";").map((folder) => folder.replace(/^"(.*)"$/, "$1")).filter((folder) => isAbsolute(folder));
-  const names = [...(isExtended ? [command] : []), ...extensions.map((extension) => command + extension)];
-  const found = (candidates: string[]) => folders.flatMap((folder) => candidates.map((name) => join(folder, name)))
-    .find(isProgram);
-  // Without an extension: a script whose first line names its interpreter. Only when there is nothing else.
-  return found(names) ?? found([command]);
+function resolveCommand(command: string, env: NodeJS.ProcessEnv): { program?: string; first: string[] } {
+  const program = findProgram(command, { env, scripts: true });
+  const interpreter = program !== undefined && process.platform === "win32" ? interpreterOf(program) : undefined;
+  return interpreter === undefined ? { program, first: [] } : { program: findProgram(interpreter, { env, scripts: true }), first: [program!] };
 }
 
-function isProgram(file: string): boolean {
+/** `node` for a file that begins with `#!/usr/bin/env node`. */
+function interpreterOf(program: string): string | undefined {
+  if (/\.(?:exe|com|cmd|bat)$/i.test(program)) return undefined;
+  const start = Buffer.alloc(150);
   try {
-    return statSync(file, { throwIfNoEntry: false })?.isFile() === true;
+    const file = openSync(program, "r");
+    try {
+      readSync(file, start, 0, start.length, 0);
+    } finally {
+      closeSync(file);
+    }
   } catch {
-    // A share that is not there now, or an app of the Microsoft Store: a link that only Windows itself can follow.
-    try { return lstatSync(file).isSymbolicLink(); } catch { return false; }
+    return undefined;
   }
+  const [, first, second] = /^#![ \t]*(\S+)(?:[ \t]+(\S+))?/.exec(start.toString("latin1").replace(/\0.*$/s, "")) ?? [];
+  const name = first?.split("/").pop();
+  return name === "env" ? second : name;
 }
 
 /**
@@ -112,18 +113,17 @@ export class AcpProcess {
     signal?.throwIfAborted();
     let child: ChildProcessWithoutNullStreams;
     const env = childEnvironment(config.inheritEnv);
-    const program = findProgram(config.command, env);
+    const { program, first } = resolveCommand(config.command, env);
     if (program === undefined) throw new AcpConnectionError("spawn", "ACP process could not start (executable not found).");
     try {
       // cross-spawn starts an executable directly, and on Windows can also start the .cmd shim npm installs for a CLI.
-      // For a script, cross-spawn starts the interpreter its first line names, again without a path.
-      child = startFromPath(() => spawn(program, [...(config.args ?? [])], {
+      child = spawn(program, [...first, ...(config.args ?? [])], {
         cwd: config.workingDirectory,
         env,
         detached: process.platform !== "win32",
         windowsHide: true,
         stdio: "pipe",
-      })) as ChildProcessWithoutNullStreams;
+      }) as ChildProcessWithoutNullStreams;
     } catch {
       throw new AcpConnectionError("spawn", "ACP process could not start (invalid launch options).");
     }

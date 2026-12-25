@@ -10,7 +10,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
-import { startFromPath } from "@a2a-wrapper/core";
+import { findProgram } from "@a2a-wrapper/core";
 import type { AgentConfig } from "../config/types.js";
 import { isAllowAll, needsGate } from "./allow-all.js";
 import { resolveBridgePath } from "./backend-paths.js";
@@ -26,7 +26,7 @@ import {
   type SessionSettings,
 } from "./bridge-protocol.js";
 import { logger } from "../utils/logger.js";
-import { hasManagedPython, managedPythonPath } from "./python-setup.js";
+import { hasManagedPython, IMPORT_CHECK, managedPythonPath } from "./python-setup.js";
 
 const log = logger.child("bridge-client");
 
@@ -114,15 +114,18 @@ export class BridgeClient implements BridgeLike {
   }
 
   private async doStart(): Promise<void> {
-    const pythonPath = this.resolvePythonPath();
+    const named = this.resolvePythonPath();
+    const pythonPath = findProgram(named);
+    if (pythonPath === undefined) {
+      throw new Error(`Failed to start Python runtime "${named}": there is none in the PATH. Install Python and run "a2a-antigravity setup", or set antigravity.pythonPath / ANTIGRAVITY_PYTHON.`);
+    }
     const bridgePath = resolveBridgePath(this.config.antigravity.bridgePath);
     await this.checkPythonRuntime(pythonPath);
 
-    const env = { ...process.env };
-    const proc = startFromPath(() => spawn(pythonPath, [bridgePath], {
+    const proc = spawn(pythonPath, [bridgePath], {
       stdio: ["pipe", "pipe", "pipe"],
-      env,
-    }));
+      env: process.env,
+    });
     this.proc = proc;
 
     proc.on("error", (err) => {
@@ -190,11 +193,11 @@ export class BridgeClient implements BridgeLike {
   private checkPythonRuntime(pythonPath: string): Promise<void> {
     const timeoutMs = this.config.timeouts.bridgeStartup ?? 30_000;
     return new Promise<void>((resolve, reject) => {
-      const child = startFromPath(() => spawn(
+      const child = spawn(
         pythonPath,
-        ["-c", "import google.antigravity; print('google-antigravity ok')"],
+        ["-c", IMPORT_CHECK],
         { stdio: ["ignore", "pipe", "pipe"], env: process.env },
-      ));
+      );
       let stderr = "";
       let stdout = "";
       let settled = false;

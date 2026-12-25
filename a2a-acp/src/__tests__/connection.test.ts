@@ -5,7 +5,7 @@ import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { methods } from "@agentclientprotocol/sdk";
-import { AcpProcess, findProgram } from "../connection.js";
+import { AcpProcess } from "../connection.js";
 import { loadAgentConfig, type AcpLaunchConfig } from "../config.js";
 
 const agentFixture = fileURLToPath(new URL("./fixtures/agent.mjs", import.meta.url));
@@ -115,23 +115,6 @@ describe("ACP stdio connection", () => {
     expect(existsSync(proof)).toBe(true);
     await writeFile(join(workspace, "only-here.cmd"), "@echo off\r\n");
     await expect(AcpProcess.connect({ command: "only-here", workingDirectory: workspace })).rejects.toThrow(/executable not found/);
-  });
-
-  it.runIf(process.platform === "win32")("finds a program as Windows does", async () => {
-    const [first, second] = [join(root, "first"), join(root, "second")];
-    for (const dir of [first, second]) await mkdir(dir);
-    for (const file of [join(first, "tool"), join(second, "tool.CMD"), join(second, "tool.exe"), join(second, "script")]) await writeFile(file, "x");
-    const find = (command: string, more: NodeJS.ProcessEnv = {}) => findProgram(command, { Path: `"${first}";${second}`, ...more })?.toLowerCase();
-    expect(find("tool")).toBe(join(second, "tool.exe").toLowerCase());
-    expect(find("tool", { PathExt: ".CMD;.EXE" })).toBe(join(second, "tool.cmd").toLowerCase());
-    expect(find("tool.cmd")).toBe(join(second, "tool.cmd").toLowerCase());
-    expect(find("script")).toBe(join(second, "script").toLowerCase());
-    expect(find("missing")).toBeUndefined();
-    for (const command of [".\\tool", "sub/tool", "C:tool", process.execPath]) expect(findProgram(command, {})).toBe(command);
-  });
-
-  it("leaves the search to the system where it does not look in the workspace", () => {
-    expect(findProgram("tool", {}, "linux")).toBe("tool");
   });
 
   it("reaps the processes an agent started", async () => {

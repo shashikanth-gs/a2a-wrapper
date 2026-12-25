@@ -171,7 +171,7 @@ Public symbols are exported from the package root (`@a2a-wrapper/core`). The dep
 | `Logger` | Structured logger with `debug`, `info`, `warn`, `error` methods and `child(name)` for hierarchical naming. |
 | `LogLevel` | Enum — `DEBUG`, `INFO`, `WARN`, `ERROR`. |
 | `createDeferred<T>()` | Returns a `Deferred<T>` with externally-resolvable `promise`, `resolve`, and `reject`. |
-| `startFromPath(start)` | Runs `start`, which starts a program named without a path. On Windows it is then found in the `PATH` only, and not in the current folder. |
+| `findProgram(command, { env, scripts })` | The path of a program that is named without one. On Windows it is looked up in the `PATH` only, and not in the current folder. |
 | `sleep(ms)` | Returns a Promise that resolves after `ms` milliseconds. |
 | `deepMerge(target, source)` | Recursively merges objects. Arrays are replaced, inputs are not mutated. |
 | `substituteEnvTokens(args)` | Replaces `$VAR_NAME` and `${VAR_NAME}` tokens in a string array with matching env var values; an unset variable is left as written. |

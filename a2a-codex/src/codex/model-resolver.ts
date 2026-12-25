@@ -20,7 +20,7 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-import { isAutoModel, normalizeModel, startFromPath } from "@a2a-wrapper/core";
+import { isAutoModel, normalizeModel } from "@a2a-wrapper/core";
 import { logger } from "../utils/logger.js";
 
 const log = logger.child("model");
@@ -78,13 +78,16 @@ function defaultRunCatalog(codexPath: string | undefined): Promise<string> {
   const useShell = process.platform === "win32";
   const cmd = useShell && /\s/.test(bin) ? `"${bin}"` : bin;
   return new Promise((resolve, reject) => {
-    // The server is often started in the project. Windows would take a `codex` from there before the one in the PATH.
-    startFromPath(() => execFile(
+    execFile(
       cmd,
       ["debug", "models"],
-      { timeout: CATALOG_TIMEOUT_MS, windowsHide: true, maxBuffer: 8 * 1024 * 1024, shell: useShell },
+      {
+        timeout: CATALOG_TIMEOUT_MS, windowsHide: true, maxBuffer: 8 * 1024 * 1024, shell: useShell,
+        // The server is often started in the project, and `cmd` would take a `codex` from there before the one in the PATH.
+        env: { ...process.env, NoDefaultCurrentDirectoryInExePath: "1" },
+      },
       (err, stdout) => (err ? reject(err) : resolve(String(stdout))),
-    ));
+    );
   });
 }
 

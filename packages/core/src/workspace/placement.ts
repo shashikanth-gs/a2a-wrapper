@@ -173,14 +173,29 @@ async function giveBack(folder: string): Promise<void> {
 
 /**
  * Another skill than ours is there now. What is left of ours next to it would be new files of the project for Git. Only files
- * that are still as we put them there. They are looked up from what is on the disk: the paths in a note must not lead anywhere.
+ * that are still as we put them there, and never through a link or in a submodule: what is there is the project's.
  */
 async function takeBack(dir: string, tracked: Set<string>, ours: Record<string, string>): Promise<void> {
-  const there = await readFolder(dir).catch(() => []);
-  const left = Object.entries(hashEach(there)).filter(([file, hash]) => ours[file] === hash).map(([file]) => file);
+  const theirs = new Set([...tracked].map(nameKey));
+  const onTheWay = new Set(Object.keys(ours).flatMap((file) => file.split("/").map((_, i, parts) => parts.slice(0, i + 1).join("/"))));
+  const left: string[] = [];
+  // It goes by what is on the disk, because the paths in a note must not lead anywhere.
+  const walk = async (folder: string): Promise<void> => {
+    const entries = await fs.readdir(path.join(dir, folder), { withFileTypes: true }).catch(() => []);
+    if (folder !== "" && entries.some(({ name }) => name === ".git")) return;
+    for (const entry of entries) {
+      const file = folder + entry.name;
+      if (!onTheWay.has(file)) continue;
+      if (entry.isDirectory()) await walk(`${file}/`);
+      const content = entry.isFile() ? await readPlainFile(path.join(dir, file)).catch(() => undefined) : undefined;
+      if (content && hashEach([{ path: file, content, executable: false }])[file] === ours[file]) left.push(file);
+    }
+  };
+  await walk("");
+  const still = new Set(left.map(nameKey));
   // The project has our copy, or a part of it.
-  if ([...tracked].every((file) => isAdded(file) || left.includes(file))) return;
-  for (const file of left.filter((name) => !tracked.has(name))) {
+  if ([...theirs].every((file) => isAdded(file) || still.has(file))) return;
+  for (const file of left.filter((name) => !theirs.has(nameKey(name)))) {
     await discard(path.join(dir, ...file.split("/")));
     for (let up = path.posix.dirname(file); up !== "."; up = path.posix.dirname(up)) await fs.rmdir(path.join(dir, ...up.split("/"))).catch(() => {});
   }
@@ -515,7 +530,7 @@ async function makePlan(prepared: Placeable, options: PlaceOptions, warn: (messa
     }
     // A folder of the project where no earlier version wrote: it stays as it is.
     const former = path.join(root, options.formerly ?? options.folder, skill.name);
-    if (options.apart && step.action === "write" && !step.note && (strict || nameKey(step.dir) !== nameKey(former)) && (await exists(step.dir))) taken = true;
+    if (options.apart && step.action === "write" && !step.note && (await exists(step.dir)) && (strict || nameKey(await realOf(step.dir)) !== nameKey(await realOf(former)))) taken = true;
     if (taken) {
       const dir = path.join(target, besideName);
       const own = inOneForm(entries, besideName);
