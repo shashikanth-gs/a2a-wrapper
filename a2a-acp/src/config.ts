@@ -135,5 +135,9 @@ const platformEnv = [
 export function childEnvironment(inheritEnv: readonly string[] = []): NodeJS.ProcessEnv {
   const keyFor = (name: string) => process.platform === "win32" ? name.toUpperCase() : name;
   const allowed = new Set([...platformEnv, ...inheritEnv].map(keyFor));
-  return Object.fromEntries(Object.entries(process.env).filter(([name]) => allowed.has(keyFor(name))));
+  return {
+    ...Object.fromEntries(Object.entries(process.env).filter(([name]) => allowed.has(keyFor(name)))),
+    // The .cmd file npm makes for an agent calls `node`, and `cmd` would take one from the workspace before that in the PATH.
+    ...(process.platform === "win32" ? { NoDefaultCurrentDirectoryInExePath: "1" } : {}),
+  };
 }

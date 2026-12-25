@@ -1,6 +1,7 @@
 import { execFile, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { once } from "node:events";
-import { join } from "node:path";
+import { statSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 import spawn from "cross-spawn";
 import { Readable, Writable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
@@ -29,6 +30,25 @@ function exitsWithin(exit: Promise<void>, timeoutMs: number): Promise<boolean> {
 
 /** The configured `acp.authMethod` could not be used. */
 export class AcpAuthError extends Error {}
+
+/**
+ * The program `acp.command` names. Windows looks for one without a path in the folder it is to run in, before the `PATH`: that
+ * is the workspace, and a file of the project with the name of the agent would run instead of it. So it is looked up here, in
+ * the `PATH` alone, as other systems do. A command with a path (`./agent`) is what it says.
+ */
+export function findProgram(command: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): string | undefined {
+  if (platform !== "win32" || /[\\/:]/.test(command)) return command;
+  const variable = (name: string) => Object.entries(env).find(([key]) => key.toUpperCase() === name)?.[1] ?? "";
+  const extensions = (variable("PATHEXT") || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean);
+  const isExtended = extensions.some((extension) => command.toLowerCase().endsWith(extension.toLowerCase()));
+  // An entry that is not absolute would be a folder of the workspace.
+  const folders = variable("PATH").split(";").map((folder) => folder.replace(/^"(.*)"$/, "$1")).filter((folder) => isAbsolute(folder));
+  const names = [...(isExtended ? [command] : []), ...extensions.map((extension) => command + extension)];
+  const found = (candidates: string[]) => folders.flatMap((folder) => candidates.map((name) => join(folder, name)))
+    .find((file) => statSync(file, { throwIfNoEntry: false })?.isFile());
+  // Without an extension: a script whose first line names its interpreter. Only when there is nothing else.
+  return found(names) ?? found([command]);
+}
 
 /**
  * Kill a Windows process and everything it started. Windows has no process groups and finds descendants through their
@@ -81,11 +101,14 @@ export class AcpProcess {
     await validateLaunchConfig(config);
     signal?.throwIfAborted();
     let child: ChildProcessWithoutNullStreams;
+    const env = childEnvironment(config.inheritEnv);
+    const program = findProgram(config.command, env);
+    if (program === undefined) throw new AcpConnectionError("spawn", "ACP process could not start (executable not found).");
     try {
       // cross-spawn starts an executable directly, and on Windows can also start the .cmd shim npm installs for a CLI.
-      child = spawn(config.command, [...(config.args ?? [])], {
+      child = spawn(program, [...(config.args ?? [])], {
         cwd: config.workingDirectory,
-        env: childEnvironment(config.inheritEnv),
+        env,
         detached: process.platform !== "win32",
         windowsHide: true,
         stdio: "pipe",

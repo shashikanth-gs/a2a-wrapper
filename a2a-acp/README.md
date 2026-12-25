@@ -44,7 +44,7 @@ The check verifies the handshake and exits without creating a session or sending
 
 The [Copilot CLI sample](agents/copilot/config.json) shows the configuration for an installed agent. Replace the example workspace path before running it. The samples name the folder with `acp.workingDirectory`, an absolute path. `workspace.directory` does the same and can be relative to the config file.
 
-For OpenCode, use the [OpenCode sample](agents/opencode/config.json) with a model configured in the workspace. Supply the names of any extra launch variables in `inheritEnv` and keep their values in the operator's environment. The bridge launches the configured executable directly. On Windows, a CLI installed with npm (a `.cmd` shim) works by name or by path.
+For OpenCode, use the [OpenCode sample](agents/opencode/config.json) with a model configured in the workspace. Supply the names of any extra launch variables in `inheritEnv` and keep their values in the operator's environment. The bridge launches the configured executable directly. On Windows, a CLI installed with npm (a `.cmd` shim) works by name or by path. A name is looked up in the `PATH`, never in the workspace.
 
 For Kiro, install the standalone CLI and run `kiro-cli login` before starting the bridge. The ACP handshake can succeed even when session creation still requires CLI sign-in. Use the [Kiro CLI sample](agents/kiro/config.json) for the tested V3 harness and untrusted workspace mode, which disables hooks during the smoke test. To use skills with Kiro, see [Kiro and skills](#kiro-and-skills). [Kiro ACP documentation](https://kiro.dev/docs/cli/acp/)
 

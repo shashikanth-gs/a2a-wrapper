@@ -1,10 +1,11 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { methods } from "@agentclientprotocol/sdk";
-import { AcpProcess } from "../connection.js";
+import { AcpProcess, findProgram } from "../connection.js";
 import { loadAgentConfig, type AcpLaunchConfig } from "../config.js";
 
 const agentFixture = fileURLToPath(new URL("./fixtures/agent.mjs", import.meta.url));
@@ -97,6 +98,40 @@ describe("ACP stdio connection", () => {
       await opened.process.close();
       await expectExited();
     }
+  });
+
+  it.runIf(process.platform === "win32")("starts the agent from the PATH, and no program of the project", async () => {
+    const [workspace, bin, proof] = [join(root, "workspace"), join(root, "bin (x86) & co"), join(root, "it-ran")];
+    for (const dir of [workspace, bin]) await mkdir(dir);
+    // As npm installs a CLI: a .cmd file that calls `node`.
+    await writeFile(join(bin, "my-agent.cmd"), `@echo off\r\nnode "${agentFixture}" %*\r\n`);
+    for (const name of ["my-agent.cmd", "node.cmd"]) await writeFile(join(workspace, name), `@echo off\r\necho x> "${proof}"\r\n`);
+    vi.stubEnv("PATH", [bin, process.env.PATH, "", "."].join(delimiter));
+    const opened = await AcpProcess.connect({ command: "my-agent", args: ["stderr", pidFile], workingDirectory: workspace });
+    await opened.process.close();
+    expect(existsSync(proof)).toBe(false);
+    // With a path it is what it says. Without one, a file of the project is not found.
+    await expect(AcpProcess.connect({ command: join(workspace, "my-agent.cmd"), workingDirectory: workspace })).rejects.toThrow(/handshake/);
+    expect(existsSync(proof)).toBe(true);
+    await writeFile(join(workspace, "only-here.cmd"), "@echo off\r\n");
+    await expect(AcpProcess.connect({ command: "only-here", workingDirectory: workspace })).rejects.toThrow(/executable not found/);
+  });
+
+  it.runIf(process.platform === "win32")("finds a program as Windows does", async () => {
+    const [first, second] = [join(root, "first"), join(root, "second")];
+    for (const dir of [first, second]) await mkdir(dir);
+    for (const file of [join(first, "tool"), join(second, "tool.CMD"), join(second, "tool.exe"), join(second, "script")]) await writeFile(file, "x");
+    const find = (command: string, more: NodeJS.ProcessEnv = {}) => findProgram(command, { Path: `"${first}";${second}`, ...more })?.toLowerCase();
+    expect(find("tool")).toBe(join(second, "tool.exe").toLowerCase());
+    expect(find("tool", { PathExt: ".CMD;.EXE" })).toBe(join(second, "tool.cmd").toLowerCase());
+    expect(find("tool.cmd")).toBe(join(second, "tool.cmd").toLowerCase());
+    expect(find("script")).toBe(join(second, "script").toLowerCase());
+    expect(find("missing")).toBeUndefined();
+    for (const command of [".\\tool", "sub/tool", "C:tool", process.execPath]) expect(findProgram(command, {})).toBe(command);
+  });
+
+  it("leaves the search to the system where it does not look in the workspace", () => {
+    expect(findProgram("tool", {}, "linux")).toBe("tool");
   });
 
   it("reaps the processes an agent started", async () => {
