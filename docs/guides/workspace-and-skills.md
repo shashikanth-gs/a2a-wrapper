@@ -71,7 +71,7 @@ The wrapper runs `git` as the user of the server, so the access that user has is
 A skill is text the agent follows, so treat it like code you run.
 
 - The wrapper never runs anything from a skill when it installs it.
-- `allowed-tools` and `hooks` in a `SKILL.md` can approve tools or run commands. They count for skill folders you name in the config. They are left out of skills from a Git repository, with a line in the log. a2a-claude, a2a-copilot and a2a-antigravity also leave them out of the project's own skills. With a2a-codex, a2a-opencode and a2a-acp the agent reads the project's skills itself, and its own rules apply.
+- `allowed-tools` and `hooks` in a `SKILL.md` can approve tools or run commands. They count for skill folders you name in the config. They are left out of skills from a Git repository, with a line in the log. If you start agents from configs that other people wrote, set the environment variable `A2A_UNTRUSTED_SKILLS=1`: then they are left out of every skill. a2a-claude, a2a-copilot and a2a-antigravity also leave them out of the project's own skills. With a2a-codex, a2a-opencode and a2a-acp the agent reads the project's skills itself, and its own rules apply.
 - One path gives one skill. Further `SKILL.md` files inside a skill from a Git repository are left out.
 - Links that lead outside the skill's folder are refused, and so is a skill with more than 1,000 files or 32 MiB.
 - Whether an agent may run the scripts of a skill is decided by the wrapper's permission settings, as for any other command. The wrapper logs a warning when a skill has scripts that those settings refuse.

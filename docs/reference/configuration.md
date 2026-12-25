@@ -81,6 +81,7 @@ Shared by native wrappers:
 | `STREAM_ARTIFACTS` | `features.streamArtifactChunks`. Only the exact value `true` turns it on |
 | `LOG_LEVEL` | `logging.level` |
 | `A2A_WRAPPER_HOME` | The folder for fetched skills. Default: `.a2a-wrapper` in the home folder |
+| `A2A_UNTRUSTED_SKILLS` | `1`: no skill can approve tools or run hooks, also not one from a local folder. For programs that start agents from configs of other people. See [Workspace, instructions and skills](../guides/workspace-and-skills.md) |
 | `A2A_EVENTS_TRANSPORT`, `A2A_EVENTS_HTTP_URL` | `events.transport`, `events.httpUrl` |
 | `A2A_OTEL_*` | See [Observability](../guides/observability.md) |
 

@@ -41,13 +41,13 @@ export async function takeSkill(entries: SkillEntry[], folder: string, source: S
   const file = entries.find((entry) => entry.path === "SKILL.md");
   if (!file) throw new Error("it has no SKILL.md");
   // What the operator wrote into the config is the operator's word. What a repository or the project says is not.
-  const trusted = source.kind === "local";
+  const trusted = source.kind === "local" && !untrustedConfig();
   const parsed = parseSkillFile(file.content.toString("utf8"), folder, { fillIn: source.kind === "project" });
   const copy = entries
     // Some agents look for skills inside of skills. Nobody configured those, and nobody checked them.
     .filter((entry) => trusted || entry === file || !isManifest(entry.path))
     .map((entry) => (entry === file ? { ...entry, content: Buffer.from(parsed.content({ trusted })) } : entry));
-  if (source.kind === "git" && copy.length !== entries.length) log.warn(`skill "${parsed.name}": other SKILL.md files inside it are left out. Name their folders in "path" to use them`);
+  if (source.kind !== "project" && copy.length !== entries.length) log.warn(`skill "${parsed.name}": other SKILL.md files inside it are left out. Name their folders in "path" to use them`);
   return {
     name: parsed.name,
     description: parsed.description,
@@ -141,10 +141,16 @@ async function readInstructions(value: NonNullable<WorkspaceConfig["instructions
   return text;
 }
 
+/**
+ * A program that starts agents for others, from configs somebody else wrote, says so with `A2A_UNTRUSTED_SKILLS`. It is a
+ * variable and not a setting, because the config is what is not trusted.
+ */
+const untrustedConfig = (): boolean => !["", "0", "false"].includes((process.env["A2A_UNTRUSTED_SKILLS"] ?? "").trim().toLowerCase());
+
 /** Say what was left out of a skill that is not the operator's own. */
 export function reportRemoved(skill: PreparedSkill): void {
   if (skill.removedFields.length === 0) return;
-  log.warn(`skill "${skill.name}": ${skill.removedFields.join(" and ")} in its SKILL.md left out, because the skill is not from your config folder`, { from: describeSource(skill.source) });
+  log.warn(`skill "${skill.name}": ${skill.removedFields.join(" and ")} in its SKILL.md left out, because ${skill.source.kind === "local" ? "A2A_UNTRUSTED_SKILLS is set" : "the skill is not from your config folder"}`, { from: describeSource(skill.source) });
 }
 
 /** One line for the log: where a skill came from, exact enough to get the same one again. */

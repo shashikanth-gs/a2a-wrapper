@@ -62,6 +62,31 @@ describe("the workspace block", () => {
     expect(path.basename((await prepareWorkspace({ ...s, workspace: { skills: ["folder"] } }))!.skills[0].dir)).toBe("real-name");
   });
 
+  it.each(["workspace", "memory"])("with A2A_UNTRUSTED_SKILLS, a local skill of the %s block gets no rights either", async (block) => {
+    const files = { "a/SKILL.md": skillMd("a", "d", "allowedTools: [Bash]\nhooks: {PreToolUse: []}\nlicense: MIT\n"), "a/inner/SKILL.md": skillMd("inner") };
+    const configDir = write(tempDir("config"), files);
+    const load = async () => (await prepareWorkspace({ configDir, stateDir: tempDir("state"), directory: tempDir(), [block]: { skills: ["./a"] } }))!.skills[0]!;
+    const saved = process.env["A2A_UNTRUSTED_SKILLS"];
+    try {
+      for (const value of ["1", "true"]) {
+        process.env["A2A_UNTRUSTED_SKILLS"] = value;
+        const skill = await load();
+        expect(skill.removedFields.sort()).toEqual(["allowed-tools", "hooks"]);
+        expect(skill.allowedTools).toBeUndefined();
+        expect(read(skill.dir, "SKILL.md")).toMatch(/license/);
+        expect(read(skill.dir, "SKILL.md")).not.toMatch(/allowed|hooks/i);
+        expect(existsSync(path.join(skill.dir, "inner", "SKILL.md"))).toBe(false);
+      }
+      for (const value of ["", "0", "false"]) {
+        process.env["A2A_UNTRUSTED_SKILLS"] = value;
+        expect(read((await load()).dir, "SKILL.md")).toMatch(/hooks/);
+      }
+    } finally {
+      if (saved === undefined) delete process.env["A2A_UNTRUSTED_SKILLS"];
+      else process.env["A2A_UNTRUSTED_SKILLS"] = saved;
+    }
+  });
+
   it("keeps allowed-tools and hooks of the operator's own skill", async () => {
     const s = setup({ "a/SKILL.md": skillMd("a", "d", "allowed-tools: Read\n") });
     const [skill] = (await prepareWorkspace({ ...s, workspace: { skills: ["a"] } }))!.skills;

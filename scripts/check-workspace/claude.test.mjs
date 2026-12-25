@@ -142,12 +142,16 @@ describe("a2a-claude workspace block", { concurrency: 3 }, () => {
     const workspace = { directory: project({ files: skillsOf("project", ".claude/skills") }), skills };
     const wrapper = await startWrapper("a2a-claude", { dir: config, env: claudeEnv(base), config: { workspace, claude: { permissionMode: "dontAsk" } } });
     assert.ok(!wrapper.failed, wrapper.output);
-    const ran = async (source) => {
-      await Promise.all(Object.keys(spellings).map(async (how) => completed(await wrapper.send(`START_SKILL ${source}-${how}`), wrapper)));
+    // For a program that starts agents from configs of other people.
+    const untrusting = await startWrapper("a2a-claude", { dir: config, env: { ...claudeEnv(base), A2A_UNTRUSTED_SKILLS: "1" }, config: { workspace, claude: { permissionMode: "dontAsk" } } });
+    assert.ok(!untrusting.failed, untrusting.output);
+    const ran = async (source, by = wrapper) => {
+      await Promise.all(Object.keys(spellings).map(async (how) => completed(await by.send(`START_SKILL ${source}-${how}`), by)));
       return readdirSync(marks).filter((file) => file.startsWith(source)).sort();
     };
     assert.deepEqual(await ran("git"), []);
     assert.deepEqual(await ran("project"), []);
+    assert.deepEqual(await ran("own", untrusting), []);
     // The same files as the operator's own, whose word counts: so Claude does understand them.
     assert.deepEqual(await ran("own"), Object.keys(spellings).flatMap((how) => [`own-${how}-bash`, `own-${how}-hook`]).sort());
   });
