@@ -10,6 +10,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
+import { startFromPath } from "@a2a-wrapper/core";
 import type { AgentConfig } from "../config/types.js";
 import { isAllowAll, needsGate } from "./allow-all.js";
 import { resolveBridgePath } from "./backend-paths.js";
@@ -117,10 +118,11 @@ export class BridgeClient implements BridgeLike {
     const bridgePath = resolveBridgePath(this.config.antigravity.bridgePath);
     await this.checkPythonRuntime(pythonPath);
 
-    const proc = spawn(pythonPath, [bridgePath], {
+    const env = { ...process.env };
+    const proc = startFromPath(() => spawn(pythonPath, [bridgePath], {
       stdio: ["pipe", "pipe", "pipe"],
-      env: process.env,
-    });
+      env,
+    }));
     this.proc = proc;
 
     proc.on("error", (err) => {
@@ -188,11 +190,11 @@ export class BridgeClient implements BridgeLike {
   private checkPythonRuntime(pythonPath: string): Promise<void> {
     const timeoutMs = this.config.timeouts.bridgeStartup ?? 30_000;
     return new Promise<void>((resolve, reject) => {
-      const child = spawn(
+      const child = startFromPath(() => spawn(
         pythonPath,
         ["-c", "import google.antigravity; print('google-antigravity ok')"],
         { stdio: ["ignore", "pipe", "pipe"], env: process.env },
-      );
+      ));
       let stderr = "";
       let stdout = "";
       let settled = false;

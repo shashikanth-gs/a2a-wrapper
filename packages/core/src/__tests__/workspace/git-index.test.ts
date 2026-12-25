@@ -64,6 +64,33 @@ describe("trackedBelow", () => {
     expect(await trackedBelow(other)).toEqual([]);
   });
 
+  it("follows a .git file only on this computer", async () => {
+    const dir = write(tempDir(), { ".git": "gitdir: \\\\localhost\\c$\\x\n", "x/SKILL.md": "x" });
+    expect(await trackedBelow(dir)).toEqual([]);
+  });
+
+  it("keeps only what it looks for, and stops when a small index stands for very much", () => {
+    // Version 4 says how much of the path before stays. So a few bytes can be a long path, as often as one likes.
+    const entry = (kept: number, before: number, name: string, length: number) => {
+      const head = Buffer.alloc(62);
+      head.writeUInt32BE(0o100644, 24);
+      head.writeUInt16BE(Math.min(length, 0xfff), 60);
+      let drop = before - kept;
+      const bytes = [drop & 127];
+      while ((drop >>= 7)) bytes.unshift(128 | (--drop & 127));
+      return Buffer.concat([head, Buffer.from(bytes), Buffer.from(`${name}\0`)]);
+    };
+    const long = "a/".repeat(7_900);
+    const index = (count: number) => {
+      const header = Buffer.from("DIRC\0\0\0\x04\0\0\0\0", "latin1");
+      header.writeUInt32BE(count, 8);
+      return Buffer.concat([header, entry(0, 0, `${long}00000`, long.length + 5), ...Array.from({ length: count - 1 }, (_, i) => entry(long.length, long.length + 5, String(i + 1).padStart(5, "0"), long.length + 5)), Buffer.alloc(20)]);
+    };
+    expect(parseIndex(index(50), 20)?.files.at(-1)).toBe(`${long}00049`);
+    expect(parseIndex(index(50), 20, (file) => file.endsWith("7"))?.files).toHaveLength(5);
+    expect(parseIndex(index(20_000), 20, () => false)).toBeUndefined();
+  });
+
   it("reads no further than the end of a damaged index", () => {
     const dir = write(tempDir(), FILES);
     git(dir, "init", "--quiet");

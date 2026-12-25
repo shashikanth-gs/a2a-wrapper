@@ -9,7 +9,7 @@ import path from "node:path";
 import { createLogger } from "../utils/logger.js";
 import type { MemoryConfig } from "../memory/types.js";
 import { effectiveBlock } from "./config.js";
-import { hashContent, hashEach, isInside, isManifest, readFolder, type SkillEntry } from "./files.js";
+import { hashContent, hashEach, isInside, isManifest, readFolder, readPlainFile, type SkillEntry } from "./files.js";
 import { CommitTree, fetchCommit, parseRepository } from "./git.js";
 import { isAdded, isPlacedSkill } from "./placement.js";
 import { parseSkillFile } from "./skill-file.js";
@@ -170,12 +170,12 @@ const untrustedConfig = (): boolean => !["", "0", "false"].includes((process.env
  */
 async function warnOfOldCopy(file: string, instructions: string, source: WorkspaceConfig["instructions"]): Promise<void> {
   const plain = (text: string) => text.replace(/\r\n/g, "\n").trim();
-  const text = await fs.readFile(file, "utf8").catch(() => undefined);
+  const text = await readPlainFile(file).then((data) => data.toString("utf8"), () => undefined);
   if (text === undefined || plain(text) !== plain(instructions)) return;
   const [here, configured] = await Promise.all([file, typeof source === "string" ? source : ""].map((each) => fs.realpath(each).catch(() => each)));
   if (here === configured) return;
   log.warn(`${file} has the text of your instructions. An earlier version of the wrapper made this copy, and it is no longer updated. ` +
-    "Agents read it as a file of the project, so they will have the old text next to the new one when you change your instructions. If you did not write it yourself, delete it");
+    "Agents read it as a file of the project, so they will have the old text next to the new one when you change your instructions. If the project's repository has its own text there, get that back, for example with \"git checkout\". Otherwise delete the file, if you did not write it yourself");
 }
 
 /** Say what was left out of a skill that is not the operator's own. */

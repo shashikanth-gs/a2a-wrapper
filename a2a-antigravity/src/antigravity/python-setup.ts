@@ -3,6 +3,7 @@ import { homedir, platform } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
+import { startFromPath } from "@a2a-wrapper/core";
 
 interface SetupOptions {
   python?: string;
@@ -253,7 +254,7 @@ function run(
   context: { step: string; remediation?: string[] },
 ): Promise<void> {
   return new Promise((resolvePromise, reject) => {
-    const child = spawn(command, args, { stdio: "inherit", env: process.env });
+    const child = startFromPath(() => spawn(command, args, { stdio: "inherit", env: process.env }));
     child.on("error", (err) => {
       reject(new PythonSetupError(
         `Failed to ${context.step}: could not start ${command}: ${err.message}`,
@@ -276,7 +277,7 @@ function run(
 
 function capture(command: string, args: string[]): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolvePromise, reject) => {
-    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"], env: process.env });
+    const child = startFromPath(() => spawn(command, args, { stdio: ["ignore", "pipe", "pipe"], env: process.env }));
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk) => { stdout += chunk.toString("utf8"); });

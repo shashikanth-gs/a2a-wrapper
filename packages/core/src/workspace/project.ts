@@ -11,12 +11,15 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { createLogger } from "../utils/logger.js";
-import { isInside, readFolder } from "./files.js";
+import { isInside, readFolder, readPlainFile } from "./files.js";
 import { isPlacedSkill, isSameSkill, nameClash, noteReader } from "./placement.js";
 import { findSkillFolders, reportRemoved, takeSkill } from "./prepare.js";
 import type { PreparedSkill, PreparedWorkspace } from "./types.js";
 
 const log = createLogger("a2a-core").child("workspace");
+
+/** All skills of a project together. The wrapper makes copies of them, and links can lead to the same files again and again. */
+const MAX_PROJECT_BYTES = 256 * 1024 * 1024;
 
 /** The project is read again and again. What is wrong with it is said once. */
 const said = new Set<string>();
@@ -65,7 +68,7 @@ export async function readProjectInstructions(workspaceDir: string, files: strin
         once(full, () => log.warn(`${full} is a link to a place outside the project, and is not read`));
         continue;
       }
-      const text = await fs.readFile(real, "utf8").catch(() => "");
+      const text = await readPlainFile(real).then((data) => data.toString("utf8"), () => "");
       if (text.trim()) out.push({ file: path.relative(folders.at(-1)!, full).replace(/\\/g, "/"), text: text.replace(/^\uFEFF/, "") });
     }
   }
@@ -85,6 +88,7 @@ export function joinInstructions(...parts: Array<string | undefined>): string | 
  */
 export async function findProjectSkills(prepared: Pick<PreparedWorkspace, "directory" | "stateDir">, folders: string[]): Promise<PreparedSkill[]> {
   const out: PreparedSkill[] = [];
+  let left = MAX_PROJECT_BYTES;
   const bases = prepared.directory ? await projectFolders(prepared.directory) : [];
   const notes = noteReader();
   for (const base of bases) {
@@ -93,7 +97,13 @@ export async function findProjectSkills(prepared: Pick<PreparedWorkspace, "direc
         try {
           if (!isInside(bases.at(-1)!, await fs.realpath(dir))) throw new Error("it is a link to a place outside the project");
           if (await isPlacedSkill(dir, notes)) continue;
-          const skill = await takeSkill(await readFolder(dir), path.basename(dir), { kind: "project", path: dir }, prepared.stateDir);
+          const entries = await readFolder(dir);
+          left -= entries.reduce((sum, entry) => sum + entry.content.length, 0);
+          if (left < 0) {
+            once(`${base}\0size`, () => log.warn(`the skills of the project are larger than ${MAX_PROJECT_BYTES / 1024 / 1024} MiB together: those from "${dir}" on are left out`));
+            return out;
+          }
+          const skill = await takeSkill(entries, path.basename(dir), { kind: "project", path: dir }, prepared.stateDir);
           if (out.some((other) => other.name.toLowerCase() === skill.name.toLowerCase())) continue;
           once(`${dir}\0${skill.hash}`, () => reportRemoved(skill));
           out.push(skill);

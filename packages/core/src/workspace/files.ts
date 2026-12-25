@@ -8,12 +8,14 @@
  */
 
 import { createHash, randomUUID } from "node:crypto";
-import { promises as fs } from "node:fs";
+import { constants, promises as fs } from "node:fs";
 import path from "node:path";
 
 /** Larger than any published skill we looked at (the largest: 132 files, or 5.4 MiB). */
 export const MAX_FILES = 1000;
 export const MAX_BYTES = 32 * 1024 * 1024;
+/** Links can lead to the same folders again and again. */
+const MAX_FOLDERS = 1000;
 
 export interface SkillEntry {
   /** Path inside the skill folder, with forward slashes. */
@@ -61,6 +63,7 @@ export async function readFolder(dir: string, { asReleased = false }: { asReleas
   const root = await fs.realpath(dir);
   const budget = new Budget();
   const out: SkillEntry[] = [];
+  let folders = 0;
   const walk = async (relative: string, ancestors: string[]): Promise<void> => {
     const here = path.join(root, relative);
     for (const entry of await fs.readdir(here, { withFileTypes: true })) {
@@ -75,6 +78,7 @@ export async function readFolder(dir: string, { asReleased = false }: { asReleas
       const stat = await fs.stat(real);
       if (stat.isDirectory()) {
         if (ancestors.includes(real)) throw new Error(`"${rel}" is a link to a folder it is in`);
+        if (++folders > MAX_FOLDERS) throw new Error(`it has more than ${MAX_FOLDERS} folders`);
         await walk(rel, [...ancestors, real]);
       } else if (stat.isFile()) {
         budget.add(stat.size);
@@ -142,6 +146,23 @@ export async function hasOnly(dir: string, entries: SkillEntry[]): Promise<boole
   const known = new Set(entries.map((entry) => entry.path));
   const files = await fs.readdir(dir, { recursive: true });
   return !files.some((file) => isManifest(file) && !known.has(file.replace(/\\/g, "/")));
+}
+
+/**
+ * Read a file of the project. Only a normal one of up to `max` bytes: a repository can have a link to a device there, and an
+ * agent can make a pipe. Reading one of them may never end.
+ */
+export async function readPlainFile(file: string, max = MAX_BYTES): Promise<Buffer> {
+  const check = (stat: { isFile(): boolean; size: number }): void => { if (!stat.isFile() || stat.size > max) throw new Error(`${file} is not a file of up to ${max} bytes`); };
+  // Before it is opened, which can already do something or wait. And after, because it may be another one by then.
+  check(await fs.stat(file));
+  const handle = await fs.open(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+  try {
+    check(await handle.stat());
+    return await handle.readFile();
+  } finally {
+    await handle.close();
+  }
 }
 
 /** Whether a path names a `SKILL.md`, in any case. */
@@ -266,7 +287,7 @@ async function takeOver(lock: string): Promise<boolean> {
     await fs.mkdir(guard);
   } catch {
     // Left by a process that died in here.
-    if (await isStale(guard)) await fs.rmdir(guard).catch(() => {});
+    if (await isStale(guard)) await fs.rm(guard, { recursive: true, force: true }).catch(() => {});
     return false;
   }
   try {

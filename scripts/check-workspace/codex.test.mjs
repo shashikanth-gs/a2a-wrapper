@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { existsSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
-import { OURS, PROJECT, cleanup, git, isolatedEnv, modelStub, operator, project, readText, runCommand, scratch, skillMd, startWrapper, write } from "./lib.mjs";
+import { OURS, PROJECT, cleanup, git, isolatedEnv, modelStub, operator, project, readText, runCommand, scratch, skillMd, startWrapper, withPath, write } from "./lib.mjs";
 
 const OPERATOR = "OPERATOR_DEVELOPER_TEXT";
 const PLACED = ".agents/skills";
@@ -154,6 +154,17 @@ describe("a2a-codex: the workspace block", { skip, concurrency: true }, () => {
     await ask(agent, stub, "x");
     for (const text of [OURS.instructions, OURS.local, PROJECT.agents]) assert.ok(stub.has(text), `${text} is missing`);
     assert.equal(changes(workspace), "");
+  });
+
+  it("asks no `codex` of the project for its models", { skip: process.platform !== "win32" && "only Windows would start it" }, async () => {
+    const [stub, workspace] = [await modelStub(), project()];
+    // The server is started in the project, and the model is left to Codex.
+    write(workspace, { "codex.cmd": "@echo off\r\necho x> it-ran.txt\r\n" });
+    const env = withPath(agentEnv(), path.join(process.env.SystemRoot, "System32"), path.dirname(process.execPath));
+    const agent = await startWrapper("a2a-codex", { config: configFor(stub, {}, { settings: { model: "auto", workingDirectory: workspace } }), dir: scratch("config"), env, cwd: workspace });
+    assert.ok(!agent.failed, agent.output);
+    await ask(agent, stub, "x");
+    assert.ok(!existsSync(path.join(workspace, "it-ran.txt")));
   });
 
   it("changes nothing without a block", async () => {

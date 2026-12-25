@@ -104,6 +104,14 @@ describe("SKILL.md", () => {
     expect(() => parseSkillFile(md("name: a", "\n"), "a", { fillIn: true })).toThrow(/no description/);
   });
 
+  it("is quick whatever the frontmatter is", () => {
+    const started = Date.now();
+    const file = (more: string) => `---\nname: x\ndescription: a: b\n${more}\n---\n`;
+    expect(parseSkillFile(file(`b: ${" ".repeat(16_000)}`), "x").description).toBe("a: b");
+    expect(() => parseSkillFile(file(Array.from({ length: 20_000 }, (_, i) => `k${i}: 1`).join("\n")), "x")).toThrow(/longer than 16 KiB/);
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
   it("finds a restricted field in any YAML spelling", () => {
     const parsed = parseSkillFile(md('"allowed-tools": [Bash]\nname: a\ndescription: d'), "x");
     expect(parsed.restricted).toEqual(["allowed-tools"]);

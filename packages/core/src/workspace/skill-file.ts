@@ -44,6 +44,9 @@ const RESERVED_NAME = /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\..*)?$/i;
 
 const isSafeName = (name: string): boolean => SAFE_NAME.test(name) && !RESERVED_NAME.test(name);
 
+/** Far more than a name, a description and some fields need. Both steps that read it get slow with the square of its length. */
+const MAX_FRONTMATTER = 16 * 1024;
+
 /** Split a `SKILL.md` into frontmatter and body. A byte order mark and blank lines before the frontmatter are accepted. */
 function split(content: string): { yaml: string; rest: string; clean: boolean } | undefined {
   const match = /^\uFEFF?(?:[ \t]*\r?\n)*---[ \t]*\r?\n([\s\S]*?\r?\n)?---[ \t]*(?=\r?\n|$)/.exec(content);
@@ -59,7 +62,7 @@ function parseYaml(yaml: string): { data: unknown; repaired: boolean } {
   const read = (text: string) => parseDocument(text, { merge: true });
   const doc = read(yaml);
   if (doc.errors.length === 0) return { data: doc.toJS(), repaired: false };
-  const quoted = yaml.replace(/^([A-Za-z][\w-]*):[ \t]+(?!["'|>[{&*!])(.*\S)[ \t]*$/gm, (line, key: string, value: string) =>
+  const quoted = yaml.replace(/^([A-Za-z][\w-]*):[ \t]+(?!["'|>[{&*!\s])(.*\S)[ \t]*$/gm, (line, key: string, value: string) =>
     /:(?:\s|$)|\s#/.test(value) ? `${key}: ${JSON.stringify(value)}` : line);
   const retry = read(quoted);
   if (retry.errors.length === 0) return { data: retry.toJS(), repaired: true };
@@ -86,6 +89,7 @@ function firstParagraph(body: string): string {
 export function parseSkillFile(content: string, folder: string, { fillIn = false }: { fillIn?: boolean } = {}): SkillFile {
   const parts = split(content);
   if (!parts && !fillIn) throw new Error("SKILL.md does not start with frontmatter (--- name and description ---)");
+  if (parts && parts.yaml.length > MAX_FRONTMATTER) throw new Error("the frontmatter of SKILL.md is longer than 16 KiB");
   const { data, repaired } = parts ? parseYaml(parts.yaml) : { data: {}, repaired: true };
   const rest = parts?.rest ?? `\n${content}`;
   const empty = data === null || data === undefined;

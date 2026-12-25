@@ -1,6 +1,6 @@
 import { execFile, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { once } from "node:events";
-import { statSync } from "node:fs";
+import { lstatSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import spawn from "cross-spawn";
 import { Readable, Writable } from "node:stream";
@@ -9,6 +9,7 @@ import {
   client, methods, ndJsonStream, PROTOCOL_VERSION,
   type ClientApp, type ClientConnection, type InitializeResponse,
 } from "@agentclientprotocol/sdk";
+import { startFromPath } from "@a2a-wrapper/core";
 import { childEnvironment, validateLaunchConfig, type AcpLaunchConfig } from "./config.js";
 
 export class AcpConnectionError extends Error {
@@ -45,9 +46,18 @@ export function findProgram(command: string, env: NodeJS.ProcessEnv, platform: N
   const folders = variable("PATH").split(";").map((folder) => folder.replace(/^"(.*)"$/, "$1")).filter((folder) => isAbsolute(folder));
   const names = [...(isExtended ? [command] : []), ...extensions.map((extension) => command + extension)];
   const found = (candidates: string[]) => folders.flatMap((folder) => candidates.map((name) => join(folder, name)))
-    .find((file) => statSync(file, { throwIfNoEntry: false })?.isFile());
+    .find(isProgram);
   // Without an extension: a script whose first line names its interpreter. Only when there is nothing else.
   return found(names) ?? found([command]);
+}
+
+function isProgram(file: string): boolean {
+  try {
+    return statSync(file, { throwIfNoEntry: false })?.isFile() === true;
+  } catch {
+    // A share that is not there now, or an app of the Microsoft Store: a link that only Windows itself can follow.
+    try { return lstatSync(file).isSymbolicLink(); } catch { return false; }
+  }
 }
 
 /**
@@ -106,13 +116,14 @@ export class AcpProcess {
     if (program === undefined) throw new AcpConnectionError("spawn", "ACP process could not start (executable not found).");
     try {
       // cross-spawn starts an executable directly, and on Windows can also start the .cmd shim npm installs for a CLI.
-      child = spawn(program, [...(config.args ?? [])], {
+      // For a script, cross-spawn starts the interpreter its first line names, again without a path.
+      child = startFromPath(() => spawn(program, [...(config.args ?? [])], {
         cwd: config.workingDirectory,
         env,
         detached: process.platform !== "win32",
         windowsHide: true,
         stdio: "pipe",
-      }) as ChildProcessWithoutNullStreams;
+      })) as ChildProcessWithoutNullStreams;
     } catch {
       throw new AcpConnectionError("spawn", "ACP process could not start (invalid launch options).");
     }

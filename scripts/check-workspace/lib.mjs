@@ -160,6 +160,9 @@ export async function modelStub() {
   };
 }
 
+/** The same environment with this PATH, under the one name it has there. */
+export const withPath = (env, ...folders) => ({ ...Object.fromEntries(Object.entries(env).filter(([key]) => key.toUpperCase() !== "PATH")), PATH: folders.join(path.delimiter) });
+
 /** Only what a program needs to start, and an empty home. `more` adds to it. */
 export function isolatedEnv(home, more = {}) {
   const env = {};

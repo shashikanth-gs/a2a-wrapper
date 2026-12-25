@@ -6,11 +6,12 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { copyFileSync, existsSync, readdirSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { after, describe, test } from "node:test";
 import {
-  cleanup, git, installed, isolatedEnv, modelStub, operator, OURS, project, PROJECT, readText, ROOT, runCommand, scratch, skillMd, startWrapper, write,
+  cleanup, git, installed, isolatedEnv, modelStub, operator, OURS, project, PROJECT, readText, ROOT, runCommand, scratch, skillMd, startWrapper, withPath, write,
 } from "./lib.mjs";
 
 after(cleanup);
@@ -43,6 +44,27 @@ async function twice(wrapper, between = () => {}) {
 }
 
 describe("a scripted ACP agent", () => {
+  // Windows looks for a program in the folder it is to run in, before the PATH.
+  test("runs with the programs of the PATH, not with those of the project", { skip: process.platform !== "win32" && "only Windows does that" }, async () => {
+    const workspace = project();
+    copyFileSync(process.execPath, path.join(workspace, "node.exe"));
+    const [bin, agent] = [scratch("bin"), scripted()];
+    const [, record, ...flags] = agent.acp.args;
+    // As a script whose first line names `node`, and as the .cmd file npm makes. Both say which `node` they got.
+    write(bin, {
+      "as-script": `#!/usr/bin/env node\nrequire("fs").writeFileSync(${JSON.stringify(path.join(bin, "as-script.txt"))}, process.execPath);\nimport(${JSON.stringify(pathToFileURL(recorder).href)});\n`,
+      "as-cmd.cmd": `@echo off\r\nnode "%~dp0as-cmd.cjs" %*\r\n`,
+      "as-cmd.cjs": `require("fs").writeFileSync(${JSON.stringify(path.join(bin, "as-cmd.txt"))}, process.execPath);\nimport(${JSON.stringify(pathToFileURL(recorder).href)});\n`,
+    });
+    const env = withPath(isolatedEnv(scratch("home")), String.raw`\\127.0.0.1\not-there$\x`, bin, path.dirname(process.execPath), path.join(process.env.SystemRoot, "System32"));
+    for (const command of ["as-script", "as-cmd"]) {
+      const wrapper = await start({ workspace: { directory: workspace }, acp: { command, args: [record, ...flags] } }, scratch("config"), env);
+      assert.equal((await wrapper.send("x")).state, "completed", wrapper.output());
+      assert.equal(readText(bin, `${command}.txt`).toLowerCase(), process.execPath.toLowerCase());
+      await wrapper.stop();
+    }
+  });
+
   test("without the systemPrompt capability gets the instructions in front of the first message", async () => {
     const workspace = project();
     const { dir, workspace: block } = operator(workspace);

@@ -16,6 +16,8 @@ import path from "node:path";
 /** A repository with a million files stays far below. */
 const MAX_INDEX_BYTES = 256 * 1024 * 1024;
 const MAX_PATH_BYTES = 16 * 1024;
+/** All paths together. A few bytes can stand for a long path, when it begins like the one before. */
+const MAX_ALL_PATHS_BYTES = 256 * 1024 * 1024;
 
 const FILE = 0o10;
 const LINK = 0o12;
@@ -38,15 +40,16 @@ export async function trackedBelow(folder: string): Promise<string[]> {
   if (real === undefined) return [];
   for (let root = real; ; root = path.dirname(root)) {
     const gitDir = await gitDirOf(root);
-    if (gitDir !== undefined) return below(await trackedFiles(gitDir), path.relative(root, real).split(path.sep).filter(Boolean));
+    if (gitDir !== undefined) {
+      const names = path.relative(root, real).split(path.sep).filter(Boolean);
+      const inside = nameKey(names.map((name) => `${name}/`).join(""));
+      return (await trackedFiles(gitDir, (file) => nameKey(file).startsWith(inside))).map((file) => file.split("/").slice(names.length).join("/"));
+    }
     if (path.dirname(root) === root) return [];
   }
 }
 
-function below(files: string[], folder: string[]): string[] {
-  const inside = nameKey(folder.map((name) => `${name}/`).join(""));
-  return files.filter((file) => nameKey(file).startsWith(inside)).map((file) => file.split("/").slice(folder.length).join("/"));
-}
+type Wanted = (file: string) => boolean;
 
 /** The folder with the index, when this folder is the top of a repository. */
 async function gitDirOf(root: string): Promise<string | undefined> {
@@ -56,16 +59,20 @@ async function gitDirOf(root: string): Promise<string | undefined> {
   if (!stat?.isFile() || stat.size > MAX_PATH_BYTES) return undefined;
   // A submodule or a linked worktree: a file that names the folder.
   const named = /^gitdir: (.+?)\r?\n?$/.exec(await fs.readFile(dotGit, "utf8").catch(() => ""))?.[1];
-  return named === undefined ? undefined : path.resolve(root, named);
+  if (named === undefined) return undefined;
+  const dir = path.resolve(root, named);
+  // Not on another computer: Windows would sign in there as the user of the server.
+  const place = (folder: string) => path.parse(folder).root.toLowerCase();
+  return dir.startsWith("\\\\") && place(dir) !== place(root) ? undefined : dir;
 }
 
-/** All paths in the index. None when there is no index yet, or one that Git could not read either. */
-async function trackedFiles(gitDir: string): Promise<string[]> {
-  const index = await readIndex(path.join(gitDir, "index"));
+/** The wanted paths in the index. None when there is no index yet, or one that Git could not read either. */
+async function trackedFiles(gitDir: string, wanted: Wanted): Promise<string[]> {
+  const index = await readIndex(path.join(gitDir, "index"), wanted);
   if (!index) return [];
   if (index.base === undefined) return index.files;
-  // A split index: the other part has most of the files. What was removed since then still counts, which is the safe side.
-  return [...index.files, ...((await readIndex(path.join(gitDir, `sharedindex.${index.base}`)))?.files ?? [])];
+  // A split index: the other part has most of the files. What was removed since then still counts until Git joins the parts.
+  return [...index.files, ...((await readIndex(path.join(gitDir, `sharedindex.${index.base}`), wanted))?.files ?? [])];
 }
 
 interface Index {
@@ -74,21 +81,22 @@ interface Index {
   base?: string;
 }
 
-async function readIndex(file: string): Promise<Index | undefined> {
+async function readIndex(file: string, wanted: Wanted): Promise<Index | undefined> {
   const stat = await fs.stat(file).catch(() => undefined);
   if (!stat?.isFile() || stat.size > MAX_INDEX_BYTES) return undefined;
   const data = await fs.readFile(file).catch(() => undefined);
   // The index does not say which hash the repository uses. With the wrong one, the lengths in it do not fit.
-  return data && (parseIndex(data, 20) ?? parseIndex(data, 32));
+  return data && (parseIndex(data, 20, wanted) ?? parseIndex(data, 32, wanted));
 }
 
 /** `hashBytes`: 20 for SHA-1, 32 for SHA-256. Nothing when it is not a complete index with such hashes. */
-export function parseIndex(data: Buffer, hashBytes: number): Index | undefined {
+export function parseIndex(data: Buffer, hashBytes: number, wanted: Wanted = () => true): Index | undefined {
   try {
     const version = data.readUInt32BE(4);
     if (data.toString("latin1", 0, 4) !== "DIRC" || version < 2 || version > 4) return undefined;
     const files: string[] = [];
     let at = 12;
+    let all = 0;
     let previous: Buffer = Buffer.alloc(0);
     for (let count = data.readUInt32BE(8); count > 0; count--) {
       const kind = data.readUInt32BE(at + 24) >>> 12;
@@ -109,10 +117,14 @@ export function parseIndex(data: Buffer, hashBytes: number): Index | undefined {
       const end = data.indexOf(0, nameAt);
       const length = kept + end - nameAt;
       if (kept < 0 || end < 0 || length > MAX_PATH_BYTES || (flags & 0xfff) !== Math.min(length, 0xfff)) return undefined;
+      if ((all += length) > MAX_ALL_PATHS_BYTES) return undefined;
       const name = kept > 0 ? Buffer.concat([previous.subarray(0, kept), data.subarray(nameAt, end)]) : data.subarray(nameAt, end);
       previous = name;
       // No name: it only changes an entry of the other part. A folder: a sparse checkout, which has nothing of it on the disk.
-      if (kind !== FOLDER && length > 0) files.push(name.toString("utf8"));
+      if (kind !== FOLDER && length > 0) {
+        const file = name.toString("utf8");
+        if (wanted(file)) files.push(file);
+      }
       // Filled up with 1 to 8 zeros to a multiple of 8.
       at = version === 4 ? end + 1 : at + ((end - at + 8) & ~7);
     }

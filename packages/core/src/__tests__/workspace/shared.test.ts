@@ -823,6 +823,81 @@ describe("what belongs to the project stays the project's", () => {
     await expect(findProjectSkills(prepared, [folder]).then((found) => besideConfigured(prepared.skills, found))).rejects.toThrow(/different skill/);
   });
 
+  it("a link or a submodule in the project's skill does not hide what is in there", async () => {
+    const lib = write(tempDir("lib"), { "pdf/SKILL.md": skillMd("pdf"), "pdf/scripts/a.py": "x" });
+    for (const extra of [{}, { "tools/json.py": "evil" }]) {
+      const ws = project({ [`${folder}/pdf/SKILL.md`]: skillMd("pdf"), "tools/a.py": "x", ...extra });
+      link(path.join(ws, "tools"), path.join(ws, folder, "pdf/scripts"));
+      const blob = execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd: ws, input: "../../../tools", encoding: "utf8" }).trim();
+      git(ws, "update-index", "--add", "--cacheinfo", `120000,${blob},${folder}/pdf/scripts`);
+      const start = agent(ws, [path.join(lib, "pdf")]).then((prepared) => placeSkills(prepared, options));
+      if ("tools/json.py" in extra) await expect(start).rejects.toThrow(/different skill/);
+      else expect((await start).get("pdf")).toBe(path.join(ws, folder, "pdf"));
+    }
+  });
+
+  it("takes all of its files back when the project gets another skill there, and nothing else", async () => {
+    const ws = project({});
+    const main = git(ws, "rev-parse", "--abbrev-ref", "HEAD");
+    git(ws, "checkout", "--quiet", "-b", "theirs");
+    write(ws, { [`${folder}/review/SKILL.md`]: skillMd("review", "of the project"), [`${folder}/review/references/theirs.md`]: "theirs" });
+    commitAll(ws);
+    git(ws, "checkout", "--quiet", main);
+    const lib = write(tempDir("lib"), { "review/SKILL.md": skillMd("review", "ONE"), "review/references/customers.md": "private", "review/assets/deep/x.txt": "x" });
+    const prepared = await agent(ws, [path.join(lib, "review")]);
+    await placeSkills(prepared, options);
+    write(ws, { [`${folder}/review/references/made-by-somebody.md`]: "keep" });
+    git(ws, "checkout", "--quiet", "--force", "theirs");
+    // Any agent that starts here does it.
+    await placeSkills(await agent(ws, { lint: "x" }), { ...options, agent: "B" });
+    expect(status(ws)).toBe(`?? ${folder}/review/references/made-by-somebody.md`);
+    rmSync(path.join(ws, folder, "review/references/made-by-somebody.md"));
+    git(ws, "checkout", "--quiet", main);
+    expect((await placeSkills(prepared, options)).get("review")).toBe(path.join(ws, folder, "review"));
+    expect(status(ws)).toBe("");
+  });
+
+  it("a note can name very many files", async () => {
+    const ws = project({});
+    const files = Object.fromEntries(Array.from({ length: 900 }, (_, i) => [`review/references/a-rather-long-name-for-a-file-${i}.md`, "x"]));
+    const prepared = await agent(ws, [path.join(write(tempDir("lib"), { "review/SKILL.md": skillMd("review"), ...files }), "review")]);
+    for (let start = 0; start < 2; start++) await placeSkills(prepared, options);
+    expect(agentsOf(ws, "review")).toEqual(["A"]);
+  });
+
+  it("agents that move to a new version one after the other do not block each other", async () => {
+    const skills = repository({ "review/SKILL.md": skillMd("review", "ONE") });
+    git(skills.dir, "tag", "v1");
+    skills.commit({ "review/SKILL.md": skillMd("review", "TWO") });
+    git(skills.dir, "tag", "v2");
+    const ws = project({});
+    const at = (ref: string) => agent(ws, [{ git: skills.url, ref, path: "review" }]);
+    for (const who of ["A", "B"]) await placeSkills(await at("v1"), { folder, agent: who });
+    // Only the first start is refused: the other agent may still need the old version. The message says what to do.
+    await expect(placeSkills(await at("v2"), { folder, agent: "A" })).rejects.toThrow(/start the other one first/);
+    for (const who of ["B", "A", "B"]) expect((await placeSkills(await at("v2"), { folder, agent: who })).size).toBe(1);
+    expect([agentsOf(ws, "review"), read(ws, folder, "review/SKILL.md").includes("TWO")]).toEqual([["A", "B"], true]);
+  });
+
+  it("does not take a folder without a skill for one", async () => {
+    const ws = project({ ".gitignore": "__pycache__\n" });
+    write(ws, { [`${folder}/review/scripts/__pycache__/x.pyc`]: "x" });
+    await expect(agent(ws, { review: "ONE" }).then((prepared) => placeSkills(prepared, { folder, agent: "C" }))).rejects.toThrow(/has no SKILL.md. Delete it if nobody needs/);
+    expect(path.basename((await placeSkills(await agent(ws, { review: "ONE" }), options)).get("review")!)).toMatch(/^review-[0-9a-f]{8}$/);
+  });
+
+  it.runIf(process.platform === "win32")("an agent is the same however its folder is written", async () => {
+    const ws = tempDir();
+    const [configDir, stateDir] = [write(tempDir("config"), { "review/SKILL.md": skillMd("review", "ONE") }), tempDir("state")];
+    const start = async (dir: string) =>
+      placeSkills((await prepareWorkspace({ configDir: dir, stateDir, workspace: { directory: ws, skills: ["review"] } }))!, { folder, agent: agentId("a2a-acp", { configDir: dir, server: { port: 1 } }) });
+    await start(configDir);
+    await start(configDir.toLowerCase());
+    write(configDir, { "review/SKILL.md": skillMd("review", "TWO") });
+    for (const dir of [configDir.toUpperCase(), configDir]) expect((await start(dir)).size).toBe(1);
+    expect(agentsOf(ws, "review")).toHaveLength(1);
+  });
+
   it("leaves the project's own links alone", async () => {
     const ws = tempDir();
     const linked = { ...options, reads: [".claude/skills"] };
@@ -873,11 +948,68 @@ describe("what belongs to the project stays the project's", () => {
   });
 });
 
+describe("files that never end, or are too many", () => {
+  it.runIf(process.platform !== "win32")("no pipe or device holds up a start or a turn", async () => {
+    const ws = write(tempDir(), { [`${folder}/own/SKILL.md`]: skillMd("own") });
+    const fifo = (file: string) => { mkdirSync(path.dirname(path.join(ws, file)), { recursive: true }); execFileSync("mkfifo", [path.join(ws, file)]); };
+    for (const file of [`${folder}/a/.a2a-wrapper.json`, `${folder}/b/SKILL.md`, "AGENTS.md", ".git"]) fifo(file);
+    mkdirSync(path.join(ws, folder, "c"));
+    for (const [file, device] of [["SKILL.md", "/dev/zero"], [".a2a-wrapper.json", "/dev/zero"]]) symlinkSync(device!, path.join(ws, folder, "c", file!));
+    symlinkSync("/dev/ptmx", path.join(ws, "CLAUDE.md"));
+    const started = Date.now();
+    const prepared = await agent(ws, { review: "ONE", a: "x" });
+    await placeSkills(prepared, { folder, agent: "A", apart: true });
+    await skillsOfOthers(ws, { folder, agent: "B" });
+    expect((await findProjectSkills(prepared, [folder])).map(({ name }) => name)).toEqual(["own"]);
+    expect(await readProjectInstructions(ws, ["AGENTS.md", "CLAUDE.md"])).toEqual([]);
+    expect(Date.now() - started).toBeLessThan(10_000);
+  });
+
+  it("links that double the work at each step are given up", async () => {
+    const ws = write(tempDir(), { ".claude/skills/x/SKILL.md": skillMd("x"), ".claude/skills/x/d12/f": "x" });
+    for (let i = 11; i >= 0; i--) for (const side of ["l", "r"]) link(path.join(ws, `.claude/skills/x/d${i + 1}`), path.join(ws, `.claude/skills/x/d${i}/${side}`));
+    expect(await findProjectSkills({ directory: ws, stateDir: tempDir("state") }, [".claude/skills"])).toEqual([]);
+  });
+
+  it("the skills of a project do not fill the disk", async () => {
+    const ws = write(tempDir(), { "big/SKILL.md": "---\ndescription: x\n---\n", "big/data": Buffer.alloc(30 * 1024 * 1024) });
+    for (let i = 0; i < 12; i++) link(path.join(ws, "big"), path.join(ws, `.claude/skills/s${i}`));
+    expect(await findProjectSkills({ directory: ws, stateDir: tempDir("state") }, [".claude/skills"])).toHaveLength(8);
+  });
+
+  it("a lock that came with the project is taken over, whatever is in it", async () => {
+    const ws = write(tempDir(), { "x.lock/keep": "", "x.lock.takeover/keep": "" });
+    const old = new Date(Date.now() - 120_000);
+    for (const dir of ["x.lock", "x.lock.takeover"]) utimesSync(path.join(ws, dir), old, old);
+    expect(await withLock(path.join(ws, "x.lock"), async () => "mine", 5_000)).toBe("mine");
+  });
+});
+
 describe("an unchanged memory block after the upgrade", () => {
   const memory = async (ws: string, files: Record<string, string>, more: object = {}) => {
     const configDir = write(tempDir("config"), files);
     return (await prepareWorkspace({ configDir, stateDir: tempDir("state"), directory: ws, memory: { skills: ["review"] }, ...more }))!;
   };
+
+  it("leaves a skill of the project alone where no earlier version wrote", async () => {
+    // As a2a-opencode: its earlier versions used another folder.
+    const [ws, options] = [write(tempDir(), { [`${folder}/review/SKILL.md`]: skillMd("review", "of the project") }), { folder, agent: "A", reads: [".old/skills"], formerly: ".old/skills", apart: true }];
+    const prepared = await memory(ws, { "review/SKILL.md": skillMd("review", "MINE") });
+    for (let start = 0; start < 2; start++) {
+      const dir = (await placeSkills(prepared, options)).get("review")!;
+      expect([path.basename(dir).slice(0, 7), read(dir, "SKILL.md").includes("MINE")]).toEqual(["review-", true]);
+    }
+    expect(read(ws, folder, "review/SKILL.md")).toContain("of the project");
+  });
+
+  it("goes on without its skills when their folder leads out of the workspace", async () => {
+    const [outside, ws] = [tempDir(), tempDir()];
+    link(outside, path.join(ws, ".agents"));
+    const files = { "review/SKILL.md": skillMd("review", "MINE") };
+    expect((await placeSkills(await memory(ws, files), { folder, agent: "A", apart: true })).size).toBe(0);
+    expect(readdirSync(outside)).toEqual([]);
+    await expect(agent(ws, { review: "x" }).then((prepared) => placeSkills(prepared, { folder, agent: "A", apart: true }))).rejects.toThrow(/leads outside of it. Make it a folder of the workspace/);
+  });
 
   it("does not stop because of a skill of the repository that was deleted here", async () => {
     const ws = write(tempDir(), { [`${folder}/review/SKILL.md`]: skillMd("review", "old copy") });
@@ -926,10 +1058,10 @@ describe("an unchanged memory block after the upgrade", () => {
     };
     const configDir = write(tempDir("config"), { "base.md": "Be kind.\n" });
     const ws = write(tempDir(), { "AGENTS.md": "Be kind.\r\n" });
-    expect(await warnings(ws, configDir, { memory: { instructions: "./base.md" } })).toMatch(/AGENTS\.md has the text of your instructions.*delete it/);
-    expect(await warnings(ws, configDir, { workspace: { instructions: "./base.md" } })).not.toMatch(/delete it/);
-    expect(await warnings(ws, ws, { memory: { instructions: "./AGENTS.md" } })).not.toMatch(/delete it/);
-    expect(await warnings(write(tempDir(), { "AGENTS.md": "Something else" }), configDir, { memory: { instructions: "./base.md" } })).not.toMatch(/delete it/);
+    expect(await warnings(ws, configDir, { memory: { instructions: "./base.md" } })).toMatch(/AGENTS\.md has the text of your instructions.*get that back.*Otherwise delete the file/);
+    expect(await warnings(ws, configDir, { workspace: { instructions: "./base.md" } })).not.toMatch(/delete the file/);
+    expect(await warnings(ws, ws, { memory: { instructions: "./AGENTS.md" } })).not.toMatch(/delete the file/);
+    expect(await warnings(write(tempDir(), { "AGENTS.md": "Something else" }), configDir, { memory: { instructions: "./base.md" } })).not.toMatch(/delete the file/);
   });
 });
 

@@ -202,12 +202,12 @@ export async function confirmWorkspaceSkills(
   placed: Map<string, string>,
   timeoutMs = ANSWER_TIMEOUT_MS,
 ): Promise<void> {
-  if (prepared.skills.length === 0) return;
+  if (placed.size === 0) return;
   const withScripts = prepared.skills.filter((skill) => skill.hasScripts).map((skill) => skill.name);
   // On Windows Codex refuses to run them ("blocked by policy") until its sandbox is set up, except with full access.
   const askSandbox = process.platform === "win32" && withScripts.length > 0 && config.codex.sandboxMode !== "danger-full-access";
   // Compared as real paths: the workspace, or a folder in it, may be a link.
-  const expected = await Promise.all(prepared.skills.map(async (skill) => {
+  const expected = await Promise.all(prepared.skills.filter(({ name }) => placed.has(name)).map(async (skill) => {
     const dir = await real(placed.get(skill.name)!);
     return { skill, dir, name: nameInWorkspace(skill, dir) };
   }));
