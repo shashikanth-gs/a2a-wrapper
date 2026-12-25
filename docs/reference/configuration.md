@@ -1,6 +1,6 @@
 # Configuration reference
 
-The endpoints and defaults below cover all wrappers. The config sections, environment variables and CLI flags that follow apply to the native wrappers. Backend-specific keys are in each native wrapper's README ([a2a-copilot](../../a2a-copilot/README.md), [a2a-claude](../../a2a-claude/README.md), [a2a-opencode](../../a2a-opencode/README.md), [a2a-codex](../../a2a-codex/README.md), [a2a-antigravity](../../a2a-antigravity/README.md)), and each native package ships a JSON schema in `schemas/agent-config.schema.json`. See [ACP provider](#acp-provider) for `a2a-acp` settings.
+The endpoints and defaults below cover the native wrappers and the ACP bridge. The config sections, environment variables and CLI flags that follow apply to the native wrappers. Backend-specific keys are in each native wrapper's README ([a2a-copilot](../../a2a-copilot/README.md), [a2a-claude](../../a2a-claude/README.md), [a2a-opencode](../../a2a-opencode/README.md), [a2a-codex](../../a2a-codex/README.md), [a2a-antigravity](../../a2a-antigravity/README.md)), and each native package ships a JSON schema in `schemas/agent-config.schema.json`. See [ACP bridge](#acp-bridge) for `a2a-acp` settings.
 
 ## Endpoints
 
@@ -18,7 +18,7 @@ The endpoints and defaults below cover all wrappers. The config sections, enviro
 
 ## Defaults
 
-| Wrapper | Port | Bind address | Workspace setting |
+| Package | Port | Bind address | Workspace setting |
 |---|---|---|---|
 | a2a-copilot | 3000 | `0.0.0.0` | `copilot.workspaceDirectory` |
 | a2a-claude | 3030 | `0.0.0.0` | `claude.workingDirectory` |
@@ -109,7 +109,9 @@ Shared by native wrappers:
 
 Each wrapper adds its own: `--model`, a workspace flag (`--workspace`; `--directory` in a2a-opencode), `--interactions <auto|ask|allow-all>` (all five; `auto|allow-all` in a2a-codex), and backend flags such as `--permission-mode` (a2a-claude), `--opencode-url` and `--api-version` (a2a-opencode), `--auth-mode` and the `setup` subcommand (a2a-antigravity). Run `<wrapper> --help` for the list.
 
-## ACP provider
+<a id="acp-provider"></a>
+
+## ACP bridge
 
 `a2a-acp` requires a JSON file. Use a [runnable profile](../../examples/acp/) or specify the following settings.
 
@@ -120,7 +122,7 @@ Each wrapper adds its own: `--model`, a workspace flag (`--workspace`; `--direct
 | `acp.workingDirectory` | Required | Existing absolute workspace path |
 | `acp.inheritEnv` | `[]` | Additional environment variable names to pass to the child |
 | `acp.initializeTimeoutMs` | 10000 | ACP handshake deadline in milliseconds |
-| `acp.authMethod` | Unset | Id of an authentication method the agent advertises. The wrapper calls ACP `authenticate` with it after the handshake. Unset: the CLI's own sign-in is used |
+| `acp.authMethod` | Unset | Id of an authentication method the agent advertises. The bridge calls ACP `authenticate` with it after the handshake. Unset: the CLI's own sign-in is used |
 | `session.maxContexts` | 4 | Maximum number of owned ACP context processes |
 | `session.idleTimeoutMs` | 300000 | Idle time before an ACP session is retired |
 | `timeouts.sessionTimeoutMs` | 15000 | Deadline for establishing an ACP session |
@@ -133,7 +135,7 @@ Each wrapper adds its own: `--model`, a workspace flag (`--workspace`; `--direct
 
 `agentCard` and `server` are also accepted. Use `--agent-json` (or `--config` / `-c`) to select the file. `--port` / `-p` and `--hostname` override its server values. `--check` verifies the handshake without starting an HTTP server. `--help` / `-h` and `--version` / `-v` are available. Unknown CLI flags are errors.
 
-The wrapper starts the child without a shell (on Windows, a `.cmd` shim runs through `cmd.exe`) and passes a limited set of platform variables, including `PATH`, home, temporary-directory, locale, and XDG settings. List any additional credentials required by the CLI by name in `acp.inheritEnv`, and provide their values in the operator environment. Configure model and tool policy in the CLI. The A2A card advertises streaming text. What a client receives for each kind of ACP update is listed in the [package README](../../a2a-acp/README.md#what-an-a2a-client-receives).
+The bridge starts the child without a shell (on Windows, a `.cmd` shim runs through `cmd.exe`) and passes a limited set of platform variables, including `PATH`, home, temporary-directory, locale, and XDG settings. List any additional credentials required by the CLI by name in `acp.inheritEnv`, and provide their values in the operator environment. Configure model and tool policy in the CLI. The A2A card advertises streaming text. What a client receives for each kind of ACP update is listed in the [package README](../../a2a-acp/README.md#what-an-a2a-client-receives).
 
 ## Metadata keys on the wire
 

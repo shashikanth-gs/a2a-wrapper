@@ -1,12 +1,12 @@
 # Choose a provider
 
-The native wrappers and `a2a-acp` present the same A2A surface: agent card, `message/send`, `message/stream`, tasks, cancel, multi-turn by `contextId`. What differs is the backend behind it, and so what the agent can do, how it is authenticated and how it is kept in check.
+The five native wrappers and the `a2a-acp` bridge present the same A2A surface: agent card, `message/send`, `message/stream`, tasks, cancel, multi-turn by `contextId`. What differs is the backend behind it, and so what the agent can do, how it is authenticated and how it is kept in check.
 
 Every row below was checked against the source of the current release. What changed since the previous major of each package is in [Upgrading](../guides/upgrading.md).
 
-## Local ACP agents
+## The ACP bridge
 
-Use [`a2a-acp`](../../a2a-acp/) when you have a local ACP-compatible CLI. It launches the CLI over stdio and exposes text tasks, streaming, follow-up context, cancellation, and permission forwarding on `127.0.0.1:3050` by default. The CLI manages sign-in, model selection, and its tool policy. See the [runnable profiles](../../examples/acp/) for Copilot CLI, Kiro, Antigravity CLI (`agy`), and OpenCode.
+Use the [`a2a-acp`](../../a2a-acp/) bridge when your coding CLI speaks ACP. It is not tied to one agent: it launches the CLI you name over stdio and exposes text tasks, streaming, follow-up context, cancellation, and permission forwarding on `127.0.0.1:3050` by default. The CLI manages sign-in, model selection, and its tool policy. See the [runnable profiles](../../examples/acp/) for Copilot CLI, Kiro, Antigravity CLI (`agy`), and OpenCode.
 
 | | a2a-acp |
 |---|---|
@@ -21,11 +21,11 @@ Use [`a2a-acp`](../../a2a-acp/) when you have a local ACP-compatible CLI. It lau
 | What the client sees while it works | Text, thinking, tool calls with input and output, plans, file paths (file contents are opt-in) |
 | Cost per task | If the agent reports one |
 | OpenTelemetry | Yes (`otel`) |
-| MCP servers and `subAgents` from the wrapper's config | No; configure tools in the CLI |
+| MCP servers and `subAgents` from the config | No; configure tools in the CLI |
 
-Choose it when the agent you want already has an ACP mode, or has no native wrapper here. Choose a native wrapper when you want MCP servers, sub-agents or token counts managed from the config. [ACP configuration](../reference/configuration.md#acp-provider)
+Choose the bridge to use a CLI as you have already set it up, or for an ACP agent with no native wrapper here, such as Kiro. Copilot, OpenCode and Antigravity work either way: choose their native wrapper to set MCP servers and sub-agents in the config, or to get token counts. [ACP configuration](../reference/configuration.md#acp-bridge)
 
-The comparisons below cover the five native wrappers.
+The tables below cover the five native wrappers.
 
 ## Short answers
 
@@ -33,7 +33,7 @@ The comparisons below cover the five native wrappers.
 - **You want Claude, with permission prompts and structured output**: [a2a-claude](../../a2a-claude/README.md).
 - **You want to switch between model providers freely**: [a2a-opencode](../../a2a-opencode/README.md). You run the OpenCode server yourself.
 - **You want an OS-level sandbox around the agent**: [a2a-codex](../../a2a-codex/README.md). It cannot ask for permission, the sandbox is the control.
-- **You already use a coding CLI that speaks ACP** (Kiro, OpenCode, Copilot CLI, Antigravity CLI): [a2a-acp](../../a2a-acp/README.md). No SDK or server to set up.
+- **You already use a coding CLI that speaks ACP** (Kiro, OpenCode, Copilot CLI, Antigravity CLI): the [a2a-acp](../../a2a-acp/README.md) bridge. One package for any ACP agent, with no SDK or server to set up.
 - **You want Gemini through Google Antigravity**: [a2a-antigravity](../../a2a-antigravity/README.md). It needs Python next to Node.
 
 ## Backend and setup
@@ -41,7 +41,7 @@ The comparisons below cover the five native wrappers.
 | | a2a-copilot | a2a-claude | a2a-opencode | a2a-codex | a2a-antigravity |
 |---|---|---|---|---|---|
 | Current version (npm) | `3.0.0` | `1.1.0` | `2.1.0` | `2.1.0` | `1.1.0` |
-| Backend | `@microsoft/copilot-sdk` `2.0.8` (exact) | `@anthropic-ai/claude-agent-sdk` `0.3.337` (exact) | A running OpenCode server; clients `@opencode-ai/sdk` `^1.19.6` and `@opencode/client` `2.4.5` | `@openai/codex-sdk` `^0.174.0` | `google-antigravity` `0.1.24` (Python), through a bridge process |
+| Backend | `@microsoft/copilot-sdk` `2.0.8` (exact) | `@anthropic-ai/claude-agent-sdk` `0.3.337` (exact) | A running OpenCode server; clients `@opencode-ai/sdk` `^1.19.6` and `@opencode/client` `2.4.5` | `@openai/codex-sdk` `^0.174.0` | `google-antigravity` `0.1.24` (Python) |
 | How it runs the agent | The SDK's bundled Copilot runtime, or an external one (`cliUrl`) | A Claude CLI subprocess per query | HTTP to your server | One `codex exec` process per turn | A Python subprocess the wrapper manages |
 | Node.js | 20.19+ or 22.12+ (the SDK's own requirement) | 20+ | 20+ | 20+ | 20+ |
 | Extra runtime | None | None | `opencode serve` | Codex CLI for `codex login` | Python 3.10+, `a2a-antigravity setup` |

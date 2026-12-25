@@ -1,12 +1,12 @@
-# Generic ACP provider
+# The ACP bridge
 
-This is the design of `a2a-acp`, a provider that exposes a locally installed Agent Client Protocol (ACP) agent through the existing A2A server. An operator can configure an agent executable and workspace without adding a provider implementation for each agent. Native SDK providers continue to serve integrations that need provider-specific capabilities.
+This is the design of `a2a-acp`, a bridge between A2A and the Agent Client Protocol (ACP). It is not a wrapper for one agent: an operator names an agent executable and a workspace, and any locally installed agent that speaks ACP is served through the existing A2A server, with no new package per agent. The native wrappers continue to serve integrations that need SDK-specific capabilities.
 
 [Runnable profiles](../../examples/acp/) and the [compatibility matrix](../../a2a-acp/#behavior-and-compatibility) document the implementation in this checkout.
 
 ## Initial scope
 
-The first release targets a trusted local operator, one configured agent per wrapper instance, and stable ACP v1 over stdio. It supports text prompts, streamed responses, follow-up turns, tool permission requests, cancellation, and child process cleanup. GitHub Copilot CLI is the initial interoperability target. A second implementation must pass the same checks using configuration alone before the provider is documented as interoperable.
+The first release targets a trusted local operator, one configured agent per bridge instance, and stable ACP v1 over stdio. It supports text prompts, streamed responses, follow-up turns, tool permission requests, cancellation, and child process cleanup. GitHub Copilot CLI is the initial interoperability target. A second implementation must pass the same checks using configuration alone before the provider is documented as interoperable.
 
 The first release does not implement interactive sign-in (a non-interactive `authenticate` with a configured method is supported), client filesystem or terminal callbacks, session restore after restart, file uploads (http and https links are passed on), MCP injection, ACP v2, agent installation, or multi-tenant hosting.
 
@@ -16,7 +16,7 @@ The package implements the existing [provider contract](../../packages/core/src/
 
 Use the latest stable release of the official `@agentclientprotocol/sdk` at implementation time and record the resolved version in the lockfile. The design was validated with SDK 2.15.0. Its root entry point implements stable ACP v1. Use the SDK's typed client, callbacks, and stdio framing throughout the provider. Third-party ACP clients are design references. [Official TypeScript SDK](https://agentclientprotocol.github.io/typescript-sdk/)
 
-The package is published to npm with the other wrappers, from the same workflow.
+The package is published to npm with the native wrappers, from the same workflow.
 
 ```text
 A2A client ↔ @a2a-wrapper/core ↔ a2a-acp ↔ ACP agent subprocess
@@ -26,7 +26,7 @@ A2A client ↔ @a2a-wrapper/core ↔ a2a-acp ↔ ACP agent subprocess
 
 The operator configures the executable, argument array, workspace directory, and any additional credential environment variable names. Spawn directly without shell interpretation (on Windows a `.cmd` shim runs through `cmd.exe`, with its arguments escaped by cross-spawn) and use the validated absolute workspace for both the child and `session/new`. Requests cannot choose the executable, workspace, or environment. The Agent Card describes the configured agent and advertises text support.
 
-Default to loopback and explicit approval. Launch with the environment needed for platform execution and account discovery plus explicitly opted-in variables. Keep environment values out of protocol output and diagnostics. Authentication happens outside the wrapper. The connection layer accepts a successful handshake that advertises authentication methods. The session layer handles an `auth_required` response from `session/new` and gives the operator sign-in guidance without starting a prompt.
+Default to loopback and explicit approval. Launch with the environment needed for platform execution and account discovery plus explicitly opted-in variables. Keep environment values out of protocol output and diagnostics. Authentication happens outside the bridge. The connection layer accepts a successful handshake that advertises authentication methods. The session layer handles an `auth_required` response from `session/new` and gives the operator sign-in guidance without starting a prompt.
 
 The workspace is a working directory, and the child can have its own tools. Operators should apply the repository's existing [deployment security guidance](../guides/security.md).
 

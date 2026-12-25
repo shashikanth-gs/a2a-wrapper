@@ -8,15 +8,16 @@ The design rule of this repository is one sentence: **only `@a2a-wrapper/core` k
 
 ```mermaid
 flowchart TB
-    subgraph wrappers["Wrapper packages (one CLI and one provider each)"]
+    subgraph wrappers["Native wrappers"]
         direction LR
         copilot["a2a-copilot"]
         claude["a2a-claude"]
         opencode["a2a-opencode"]
         codex["a2a-codex"]
         antigravity["a2a-antigravity"]
-        acp["a2a-acp"]
     end
+
+    acp["a2a-acp<br/>(the ACP bridge)"]
 
     core["@a2a-wrapper/core"]
     sdk["@a2a-js/sdk<br/>(the A2A JavaScript SDK)"]
@@ -33,11 +34,13 @@ flowchart TB
     claude -.-> b2["@anthropic-ai/claude-agent-sdk"]
     opencode -.-> b3["OpenCode server<br/>1.x and 2.x clients"]
     codex -.-> b4["@openai/codex-sdk"]
-    antigravity -.-> b5["Python bridge<br/>google-antigravity"]
-    acp -.-> b6["Local CLI<br/>ACP over stdio"]
+    antigravity -.-> b5["Python SDK<br/>google-antigravity"]
+    acp -.-> b6["Any ACP agent<br/>over stdio"]
 ```
 
-No wrapper depends on `@a2a-js/sdk`. If the protocol or its SDK changes, the change is made once, in core.
+The five native wrappers each drive one agent through its SDK. `a2a-acp` is a bridge: it implements the client side of the Agent Client Protocol (ACP), so any coding agent that speaks ACP over stdio can sit behind it without a package of its own. It implements the same provider contract as the wrappers.
+
+No wrapper or bridge depends on `@a2a-js/sdk`. If the protocol or its SDK changes, the change is made once, in core.
 
 ## Who owns what
 
@@ -67,11 +70,11 @@ A wrapper implements one interface, `ProviderExecutor`, using only core's own ty
 | `info()` | Yes | Id, display name, accepted input and output modes |
 | `initialize()`, `shutdown()` | Yes | Start-up checks, MCP and sub-agent setup, teardown |
 | `run(request, run)` | Yes | Do one turn. Everything the provider says goes through `run`: bind the session, report progress, publish artifacts, ask a question, complete or fail |
-| `abort(run, reason)` | No | Stop a running turn, for a cancel or an interrupt. All wrappers implement it |
+| `abort(run, reason)` | No | Stop a running turn, for a cancel or an interrupt. All wrappers and the bridge implement it |
 | `steer(run, message)` | No | Fold a message into the running turn. Implemented by a2a-copilot, a2a-claude and a2a-opencode (on OpenCode 2.x). Without it core queues the message and says so |
 | `abortOrphan(info)` | No | Stop a backend run that a previous process left behind |
 | `probeSession(session)`, `release(session)` | No | Check whether a stored session still exists; free one |
-| `reattach(pending, runs)` | No | Pick up pending questions after a restart. No wrapper implements it yet |
+| `reattach(pending, runs)` | No | Pick up pending questions after a restart. No wrapper or bridge implements it yet |
 
 A provider cannot name a task state. It reports what happened (`complete`, `fail`, `ask`, progress), and core decides the state. That is what keeps the wrappers consistent on the wire.
 
@@ -124,11 +127,11 @@ One server, both versions, chosen per request from the `A2A-Version` header. The
 
 ## State
 
-Core keeps two stores, both in memory unless you supply your own: the run store (sessions per `contextId`, queued messages, pending questions) and the task store (A2A tasks). Every wrapper accepts operator-supplied stores. ACP owns one subprocess per active context, and its live sessions end with that process. [Restarts and persistence](../guides/restarts-and-persistence.md) describes what that means in practice.
+Core keeps two stores, both in memory unless you supply your own: the run store (sessions per `contextId`, queued messages, pending questions) and the task store (A2A tasks). Every wrapper and the bridge accept operator-supplied stores. The ACP bridge owns one subprocess per active context, and its live sessions end with that process. [Restarts and persistence](../guides/restarts-and-persistence.md) describes what that means in practice.
 
 ## Two telemetry channels
 
-All wrappers support both telemetry channels. Token counts come from the native backends; ACP agents report context size and, optionally, cost.
+All wrappers and the bridge support both telemetry channels. Token counts come from the native backends; ACP agents report context size and, optionally, cost.
 
 - **A2A sideband artifacts** (`trace.lifecycle`, `trace.mcp`, `trace.usage`, ...) travel in the task itself, or to an HTTP collector, for orchestrators and A2A clients.
 - **OpenTelemetry spans** go to a collector over OTLP, for tracing platforms. Optional, and off unless configured.

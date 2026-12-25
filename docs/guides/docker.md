@@ -1,6 +1,6 @@
 # Running in Docker
 
-Each native wrapper ships a `Dockerfile`. `a2a-acp` runs on the host next to the CLI it launches: see the [ACP examples](../../examples/acp/). The ACP provider needs access to the host CLI. One command, run from the repository root, builds the image:
+Each native wrapper ships a `Dockerfile`. `a2a-acp` runs on the host next to the CLI it launches: see the [ACP examples](../../examples/acp/). The ACP bridge needs access to the host CLI. One command, run from the repository root, builds the image:
 
 ```bash
 docker build -f a2a-claude/Dockerfile -t a2a-claude .

@@ -1,6 +1,6 @@
 # Observability
 
-How to collect traces from the native wrappers with [OpenTelemetry](https://opentelemetry.io/), and how that relates to A2A sideband `trace.*` artifacts.
+How to collect traces from the native wrappers and the `a2a-acp` bridge with [OpenTelemetry](https://opentelemetry.io/), and how that relates to A2A sideband `trace.*` artifacts.
 
 Everything on this page needs `@a2a-wrapper/core` 3.0.0 or later and the wrapper releases built on it. Core 2.x has no OpenTelemetry support, no `otel` config section and no `events.transport: "both"`.
 
@@ -44,7 +44,7 @@ setOtelTracer(trace.getTracer("a2a-wrapper"));
 
 ### CLI bootstrap (Phase 4)
 
-Every wrapper CLI calls `bootstrapOtelSdkFromConfig` at startup. It does something only when
+Every `a2a-*` CLI calls `bootstrapOtelSdkFromConfig` at startup. It does something only when
 `otel.enabled` is `true` and `otel.exporter.endpoint` is set: it then **dynamically imports**
 `@opentelemetry/api`, `@opentelemetry/sdk-node` (and `@opentelemetry/sdk-trace-base`, which
 `sdk-node` installs) and one exporter: `@opentelemetry/exporter-trace-otlp-proto` by default

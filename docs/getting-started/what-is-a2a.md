@@ -30,13 +30,13 @@ stateDiagram-v2
     rejected --> [*]
 ```
 
-An `input-required` task is waiting for a reply, for example to a tool permission request. Native wrappers can opt into permission prompts. The ACP wrapper forwards requests that its agent sends. [Working with a running task](../guides/running-tasks.md)
+An `input-required` task is waiting for a reply, for example to a tool permission request. Native wrappers can opt into permission prompts. The ACP bridge forwards requests that its agent sends. [Working with a running task](../guides/running-tasks.md)
 
 ## MCP, ACP and A2A
 
 They solve different problems and are used together. MCP connects an agent to tools: a file system, a database, an API. A2A connects an agent to other agents, which have their own tools, their own model and their own judgement. Native wrappers can also present other A2A agents to their model as MCP tools. [Sub-agents](../guides/sub-agents.md)
 
-Agent Client Protocol (ACP) connects a local client, such as an editor, to a coding agent. `a2a-acp` acts as the ACP client over stdio and serves the agent to remote clients over A2A. [ACP examples](../../examples/acp/)
+Agent Client Protocol (ACP) connects a local client, such as an editor, to a coding agent. `a2a-acp` is the bridge from A2A to ACP: it acts as the ACP client over stdio and serves the agent to remote clients over A2A. [ACP examples](../../examples/acp/)
 
 ## One exchange
 
@@ -59,7 +59,7 @@ sequenceDiagram
 
 ## The requests
 
-A wrapper serves these routes. None of them is authenticated.
+The native wrappers and the ACP bridge serve these routes. None of them is authenticated.
 
 | Route | Purpose |
 |---|---|
@@ -99,7 +99,7 @@ Put the `contextId` from the first result into the next message. The wrapper kee
 | `status-update` | The state changed, or the agent reports progress. The last one has `final: true` and carries the usage metadata |
 | `artifact-update` | An artifact, or a chunk of one |
 
-By default the answer arrives as one `response` artifact when the turn ends. Start the wrapper with `--stream-artifacts` to get it in chunks as the model writes.
+By default a native wrapper sends the answer as one `response` artifact when the turn ends. Start it with `--stream-artifacts` to get it in chunks as the model writes. The ACP bridge always sends it in chunks.
 
 ### Cancel, poll
 
