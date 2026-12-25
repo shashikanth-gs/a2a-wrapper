@@ -35,7 +35,7 @@ const WRAPPERS = [
   { dir: "a2a-opencode", drives: "OpenCode", sdk: "@opencode-ai/sdk" },
   { dir: "a2a-codex", drives: "OpenAI Codex", sdk: "@openai/codex-sdk" },
   { dir: "a2a-antigravity", drives: "Google Antigravity (Gemini)", sdk: "google-antigravity", python: true },
-  { dir: "a2a-acp", drives: "Local ACP agents", sdk: "@agentclientprotocol/sdk" },
+  { dir: "a2a-acp", drives: "Any local ACP agent (bridge)", sdk: "@agentclientprotocol/sdk" },
 ];
 
 /**
@@ -45,26 +45,26 @@ const WRAPPERS = [
 const FACTS = [
   {
     label: "What it is",
-    text: "Small servers that expose coding agents over the open [A2A](https://a2a-protocol.org) (Agent2Agent) protocol. Choose a native wrapper or configure a local Agent Client Protocol (ACP) agent.",
+    text: "Small servers that expose coding agents over the open [A2A](https://a2a-protocol.org) (Agent2Agent) protocol. Pick a native wrapper for one of five agents, or use the `a2a-acp` bridge to serve any local agent that speaks the Agent Client Protocol (ACP).",
   },
   { label: "Protocol", text: "A2A v1.0 and v0.3 on the same port, over JSON-RPC and REST, with streaming over SSE." },
   {
     label: "Interoperable",
-    text: "CI runs the official A2A SDK clients for JavaScript (`@a2a-js/sdk`) and Python (`a2a-sdk`) against `a2a-copilot` and `a2a-claude`: JSON-RPC and REST, A2A v1.0 and v0.3, with and without streaming. The A2A layer is the shared `@a2a-wrapper/core`, shared by all wrappers.",
+    text: "CI runs the official A2A SDK clients for JavaScript (`@a2a-js/sdk`) and Python (`a2a-sdk`) against `a2a-copilot` and `a2a-claude`: JSON-RPC and REST, A2A v1.0 and v0.3, with and without streaming. The A2A layer is `@a2a-wrapper/core`, shared by all wrappers and the `a2a-acp` bridge.",
   },
   {
     label: "Proven in CI",
-    text: "`a2a-copilot` and `a2a-claude` run real tasks on Linux, macOS and Windows, on Node.js 20, 22 and 24, and inside their Docker containers. All wrappers build and pass unit tests on Linux. The five native wrappers also have Docker smoke tests.",
+    text: "`a2a-copilot` and `a2a-claude` run real tasks on Linux, macOS and Windows, on Node.js 20, 22 and 24, and inside their Docker containers. All wrappers and the `a2a-acp` bridge build and pass unit tests on Linux. The five native wrappers also have Docker smoke tests.",
   },
   {
     label: "Releases",
-    text: "All wrappers, including `a2a-acp`, have releases on npm. Merges to `main` with pending changes are published under the `canary` tag.",
+    text: "All packages, including the `a2a-acp` bridge, have releases on npm. Merges to `main` with pending changes are published under the `canary` tag.",
   },
   {
     label: "Approvals",
     text: "`interactions.mode`: `auto` (the backend's own policy decides), `ask` (permission requests and questions go to the A2A client) or `allow-all` (for containers and VMs). `a2a-acp` defaults to `ask`; `a2a-codex` cannot ask.",
   },
-  { label: "Observability", text: "All wrappers support OpenTelemetry traces. The native wrappers report token usage from their backends; `a2a-acp` reports what the ACP agent sends." },
+  { label: "Observability", text: "All wrappers and the `a2a-acp` bridge support OpenTelemetry traces. The native wrappers report token usage from their backends; the bridge reports context usage, and cost when the ACP agent reports it in USD." },
 ];
 
 export function facts() {

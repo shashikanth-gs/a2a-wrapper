@@ -1,6 +1,6 @@
 # a2a-wrapper documentation
 
-These pages describe the packages in this checkout. For the ACP provider, start with its [quick start](../a2a-acp/README.md#quick-start) or the [examples](../examples/acp/). Coming from an earlier major? See [Upgrading](guides/upgrading.md).
+These pages describe the packages in this checkout. For the ACP bridge, start with its [quick start](../a2a-acp/README.md#quick-start) or the [examples](../examples/acp/). Coming from an earlier major? See [Upgrading](guides/upgrading.md).
 
 ## Getting started
 
@@ -10,7 +10,7 @@ For someone who has not run a wrapper yet.
 |---|---|
 | [Quickstart](getting-started/quickstart.md) | A first agent answering, for each provider, and a path that needs no account |
 | [What is A2A](getting-started/what-is-a2a.md) | The protocol in a few minutes: agent card, message, task, streaming, with the exact requests |
-| [Choose a provider](getting-started/choose-a-provider.md) | How to choose a native wrapper or the ACP provider |
+| [Choose a provider](getting-started/choose-a-provider.md) | How to choose a native wrapper or the ACP bridge |
 
 ## Guides
 
@@ -35,7 +35,7 @@ For looking something up.
 | [Configuration](reference/configuration.md) | Endpoints, ports, config, environment variables and CLI flags by wrapper |
 | [OTel attribute ownership](reference/otel-attribute-ownership.md) | Which span attribute is set by whom |
 | [Compatibility](reference/compatibility.md) | Operating systems, Node versions, Docker and backends: what CI runs, what was run against a real service, and how to report an environment that fails |
-| Wrapper READMEs: [a2a-copilot](../a2a-copilot/README.md), [a2a-claude](../a2a-claude/README.md), [a2a-opencode](../a2a-opencode/README.md), [a2a-codex](../a2a-codex/README.md), [a2a-antigravity](../a2a-antigravity/README.md), [a2a-acp](../a2a-acp/README.md) | Every backend-specific key, flag and behaviour |
+| Wrapper and bridge READMEs: [a2a-copilot](../a2a-copilot/README.md), [a2a-claude](../a2a-claude/README.md), [a2a-opencode](../a2a-opencode/README.md), [a2a-codex](../a2a-codex/README.md), [a2a-antigravity](../a2a-antigravity/README.md), [a2a-acp](../a2a-acp/README.md) | Every backend-specific key, flag and behaviour |
 | [`@a2a-wrapper/core` README](../packages/core/README.md) | The library API: provider contract, server factory, stores, telemetry |
 
 ## Concepts
@@ -56,7 +56,7 @@ For someone changing the code.
 | [Adding a wrapper](../CONTRIBUTING.md#adding-a-new-wrapper) | The steps for a new `a2a-<name>` package |
 | [Core-owned A2A boundary](design/core-owned-a2a-boundary.md) | Why only core knows the protocol |
 | [Core data model](design/core-data-model.md) | The full design of the run runtime and the provider contract |
-| [Generic ACP provider](design/a2a-acp.md) | ACP provider design and initial scope |
+| [The ACP bridge](design/a2a-acp.md) | `a2a-acp` design and initial scope |
 | [Research notes](design/research/) | What each backend and the protocol can do, as collected for the design |
 
 ## Examples

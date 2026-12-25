@@ -3,7 +3,7 @@
   "facts": [
     {
       "label": "What it is",
-      "text": "Small servers that expose coding agents over the open [A2A](https://a2a-protocol.org) (Agent2Agent) protocol. Choose a native wrapper or configure a local Agent Client Protocol (ACP) agent."
+      "text": "Small servers that expose coding agents over the open [A2A](https://a2a-protocol.org) (Agent2Agent) protocol. Pick a native wrapper for one of five agents, or use the `a2a-acp` bridge to serve any local agent that speaks the Agent Client Protocol (ACP)."
     },
     {
       "label": "Protocol",
@@ -11,15 +11,15 @@
     },
     {
       "label": "Interoperable",
-      "text": "CI runs the official A2A SDK clients for JavaScript (`@a2a-js/sdk`) and Python (`a2a-sdk`) against `a2a-copilot` and `a2a-claude`: JSON-RPC and REST, A2A v1.0 and v0.3, with and without streaming. The A2A layer is the shared `@a2a-wrapper/core`, shared by all wrappers."
+      "text": "CI runs the official A2A SDK clients for JavaScript (`@a2a-js/sdk`) and Python (`a2a-sdk`) against `a2a-copilot` and `a2a-claude`: JSON-RPC and REST, A2A v1.0 and v0.3, with and without streaming. The A2A layer is `@a2a-wrapper/core`, shared by all wrappers and the `a2a-acp` bridge."
     },
     {
       "label": "Proven in CI",
-      "text": "`a2a-copilot` and `a2a-claude` run real tasks on Linux, macOS and Windows, on Node.js 20, 22 and 24, and inside their Docker containers. All wrappers build and pass unit tests on Linux. The five native wrappers also have Docker smoke tests."
+      "text": "`a2a-copilot` and `a2a-claude` run real tasks on Linux, macOS and Windows, on Node.js 20, 22 and 24, and inside their Docker containers. All wrappers and the `a2a-acp` bridge build and pass unit tests on Linux. The five native wrappers also have Docker smoke tests."
     },
     {
       "label": "Releases",
-      "text": "All wrappers, including `a2a-acp`, have releases on npm. Merges to `main` with pending changes are published under the `canary` tag."
+      "text": "All packages, including the `a2a-acp` bridge, have releases on npm. Merges to `main` with pending changes are published under the `canary` tag."
     },
     {
       "label": "Approvals",
@@ -27,7 +27,7 @@
     },
     {
       "label": "Observability",
-      "text": "All wrappers support OpenTelemetry traces. The native wrappers report token usage from their backends; `a2a-acp` reports what the ACP agent sends."
+      "text": "All wrappers and the `a2a-acp` bridge support OpenTelemetry traces. The native wrappers report token usage from their backends; the bridge reports context usage, and cost when the ACP agent reports it in USD."
     }
   ],
   "core": {
@@ -75,7 +75,7 @@
     {
       "name": "a2a-acp",
       "version": "0.2.1",
-      "drives": "Local ACP agents",
+      "drives": "Any local ACP agent (bridge)",
       "sdk": "@agentclientprotocol/sdk",
       "sdkVersion": "2.15.0"
     }

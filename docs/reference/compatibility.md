@@ -6,7 +6,7 @@ Where the wrappers run, what is checked automatically, what has been run against
 
 | | Supported | Checked in CI |
 |---|---|---|
-| Operating system | Linux, macOS, Windows | `a2a-copilot` and `a2a-claude`: real tasks on Linux (x64), macOS (Apple silicon) and Windows (x64), on every pull request, every push to `main` and once a week. All wrappers: build and unit tests on Linux |
+| Operating system | Linux, macOS, Windows | `a2a-copilot` and `a2a-claude`: real tasks on Linux (x64), macOS (Apple silicon) and Windows (x64), on every pull request, every push to `main` and once a week. All wrappers and the ACP bridge: build and unit tests on Linux |
 | Node.js | 20 and later. `a2a-copilot` needs 20.19+ or 22.12+ (the Copilot SDK's own requirement) | 20, 22 and 24 on all three operating systems (`a2a-copilot`, `a2a-claude`); 20 and 22 for the unit tests |
 | Docker | One `Dockerfile` per native wrapper, based on `node:22-bookworm-slim` | All five images, on Linux (amd64) |
 | Python (only `a2a-antigravity`) | 3.10+ | 3.12 |
@@ -18,7 +18,7 @@ Every job runs without an account, key or secret. Workflows: [`ci.yml`](../../.g
 
 | Job | Runs on | What it proves |
 |---|---|---|
-| `build-and-test` (CI) | Linux, Node 20 and 22 | Core and all wrappers build, type-check and run unit tests. Native wrappers have recorded-session tests. ACP uses a credential-free subprocess fixture and has an npm package contents check. Example configs and docs snippets are checked against the built packages |
+| `build-and-test` (CI) | Linux, Node 20 and 22 | Core, all wrappers and the ACP bridge build, type-check and run unit tests. Native wrappers have recorded-session tests. ACP uses a credential-free subprocess fixture and has an npm package contents check. Example configs and docs snippets are checked against the built packages |
 | `e2e-os` (Compatibility) | Linux, macOS and Windows, each with Node 20, 22 and 24 | `a2a-copilot` and `a2a-claude` start, serve the agent card and `/health`, and complete a blocking task (`message/send`) and a streamed task (`message/stream`) with the expected answer text |
 | `interop` (Compatibility) | Linux, Node 22, Python 3.12 | The official A2A SDK clients, `@a2a-js/sdk` (JavaScript) and `a2a-sdk` (Python), each complete a message without streaming and with streaming against `a2a-copilot` and `a2a-claude`, over JSON-RPC and over REST, on A2A v1.0 and on v0.3 |
 | `antigravity-python-smoke` (CI) | Linux, Node 22, Python 3.12 | `a2a-antigravity setup` creates the managed Python environment, and the npm package has the expected contents |
@@ -40,7 +40,7 @@ node examples/mock-ollama/smoke.mjs
 | [`a2a-sdk`](https://pypi.org/project/a2a-sdk/) `ClientFactory` (official Python SDK) | JSON-RPC, REST | 1.0, 0.3 | CI job `interop` |
 | Plain HTTP (`curl`, `fetch`) | JSON-RPC | 0.3 | CI jobs `e2e-os` and `image` |
 
-The scripts are in [`scripts/interop`](../../scripts/interop/). They run against `a2a-copilot` and `a2a-claude`; the A2A layer is the shared `@a2a-wrapper/core`, shared by all wrappers.
+The scripts are in [`scripts/interop`](../../scripts/interop/). They run against `a2a-copilot` and `a2a-claude`; the A2A layer is `@a2a-wrapper/core`, shared by all wrappers and the ACP bridge.
 
 Frameworks whose A2A client is built on the official SDKs (for example Google ADK, which uses `a2a-sdk`) use the same client code that CI runs against the wrappers. No framework project itself runs in CI; an example project for LangGraph, CrewAI, Google ADK or Microsoft Agent Framework is a welcome contribution. gRPC is not served.
 

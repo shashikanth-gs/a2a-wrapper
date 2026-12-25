@@ -46,7 +46,7 @@ Say no and the file is never created. `--allow` and `--reject` answer for you.
 | --- | --- | --- |
 | [Copilot CLI](../../a2a-acp/agents/copilot/config.json) | `copilot --acp --stdio` | Start Copilot CLI and sign in with an account that has Copilot access. [GitHub's ACP guide](https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server) |
 | [Kiro CLI](../../a2a-acp/agents/kiro/config.json) | `kiro-cli acp --agent-engine=v3 --workspace-trust=untrusted` | Run `kiro-cli login`. A desktop IDE sign-in may not carry over to the standalone CLI. [Kiro's ACP guide](https://kiro.dev/docs/cli/acp/) |
-| [Antigravity CLI](../../a2a-acp/agents/antigravity/config.json) | `agy acp --stdio` | Sign in with the Antigravity CLI before launching the wrapper. This profile uses Google's ACP subprocess. [Google's ACP guide](https://antigravity.google/docs/cli/acp/) |
+| [Antigravity CLI](../../a2a-acp/agents/antigravity/config.json) | `agy acp --stdio` | Sign in with the Antigravity CLI before launching the bridge. This profile uses Google's ACP subprocess. [Google's ACP guide](https://antigravity.google/docs/cli/acp/) |
 | [OpenCode](../../a2a-acp/agents/opencode/config.json) | `opencode acp` | Install OpenCode CLI and configure its model or provider for the workspace. ACP mode starts its own process. [OpenCode's ACP guide](https://opencode.ai/docs/cli/acp/) |
 
 ## Start one agent
@@ -64,7 +64,7 @@ node a2a-acp/dist/cli.js --agent-json "$scratch/agent.json" --check
 node a2a-acp/dist/cli.js --agent-json "$scratch/agent.json"
 ```
 
-The check verifies the ACP handshake. Sending a task additionally verifies that the CLI is signed in and can use its model. If the CLI is installed outside `PATH`, pass its absolute executable path with `--command` when preparing the config. For OpenCode, configure the model in the workspace before starting the wrapper. For credentials supplied as environment variables, list their names in `acp.inheritEnv` in the generated file.
+The check verifies the ACP handshake. Sending a task additionally verifies that the CLI is signed in and can use its model. If the CLI is installed outside `PATH`, pass its absolute executable path with `--command` when preparing the config. For OpenCode, configure the model in the workspace before starting the bridge. For credentials supplied as environment variables, list their names in `acp.inheritEnv` in the generated file.
 
 ## Send a task
 
@@ -216,4 +216,4 @@ Use the default shell probe for Copilot CLI and Kiro. Use the file probe for Ant
 node a2a-acp/scripts/smoke.mjs "$scratch/agent.json" --permission-probe file
 ```
 
-Use an agent policy that asks for the action under test. A completed task without `input-required` does not verify A2A permission forwarding. The samples and wrapper keep the server on loopback, but the CLI still runs with the operator's local privileges. See [ACP configuration](../../docs/reference/configuration.md#acp-provider) and the [Security Guide](../../docs/guides/security.md).
+Use an agent policy that asks for the action under test. A completed task without `input-required` does not verify A2A permission forwarding. The samples and the bridge keep the server on loopback, but the CLI still runs with the operator's local privileges. See [ACP configuration](../../docs/reference/configuration.md#acp-bridge) and the [Security Guide](../../docs/guides/security.md).
