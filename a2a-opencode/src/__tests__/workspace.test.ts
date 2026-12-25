@@ -11,6 +11,7 @@ import { InMemoryRunStore, placeSkills, prepareWorkspace } from "@a2a-wrapper/co
 import { resolveConfig } from "../config/loader.js";
 import type { AgentConfig } from "../config/types.js";
 import { OpenCodeApiError, type ServerSkill } from "../opencode/backend.js";
+import { OpenCodeClientWrapper } from "../opencode/client.js";
 import { OpenCodeProvider } from "../opencode/provider.js";
 import { confirmWorkspaceSkills, placeWorkspaceSkills } from "../opencode/workspace.js";
 import { FakeBackend, reply, type FakeBackendOptions } from "./helpers/fake-backend.js";
@@ -649,11 +650,10 @@ describe("the skills of other agents in the project (#180)", () => {
     readonly updates: string[][] = [];
     fail = false;
     constructor(options: FakeBackendOptions = {}) { super({ ...options, kind: "v2" }); }
-    async sessionPermissions(sessionID: string, permission: unknown): Promise<void> {
-      this.calls.push(`sessionPermissions:${sessionID}`);
+    async sessionSkills(_sessionID: string, { all }: { all: unknown[] }): Promise<void> {
       if (this.fail) throw new Error("no");
-      expect((permission as unknown[]).length).toBeGreaterThan(denied(permission).length); // the other rules are still there
-      this.updates.push(denied(permission));
+      expect(all.length).toBeGreaterThan(denied(all).length); // the other rules are still there
+      this.updates.push(denied(all));
     }
   }
 
@@ -691,6 +691,36 @@ describe("the skills of other agents in the project (#180)", () => {
     await streamText(second.server, "five", "ctx-a");
     expect(backend.updates).toEqual([["deny theirs"], []]);
     expect(backend.calls.filter((call) => call === "sessionCreate")).toHaveLength(1);
+  });
+
+  it("on 1.x a session gets the difference, because the server adds to its rules", async () => {
+    const sent: unknown[] = [];
+    const sdk = { session: { update: async (args: unknown) => (sent.push(args), { data: {} }) } };
+    const client = Object.assign(Object.create(OpenCodeClientWrapper.prototype) as OpenCodeClientWrapper, { sdk });
+    await client.sessionSkills("ses_1", { hide: ["theirs"], show: ["mine"] }, ws);
+    expect(sent).toEqual([{ sessionID: "ses_1", directory: ws, permission: [{ permission: "skill", pattern: "mine", action: "allow" }, { permission: "skill", pattern: "theirs", action: "deny" }] }]);
+
+    const changes: Array<{ hide: string[]; show: string[] }> = [];
+    const backend = Object.assign(new Server({ kind: "v1", scripts: [reply("ok")] }), { sessionSkills: async (_id: string, { hide, show }: { hide: string[]; show: string[] }) => void changes.push({ hide, show }) });
+    const { server } = serve(ctx.config, backend);
+    await other({ first: "x" });
+    await streamText(server, "one", "ctx-a");
+    await other({ second: "x" });
+    await streamText(server, "two", "ctx-a");
+    expect(changes).toEqual([{ hide: ["second"], show: ["first"] }]);
+  });
+
+  it("never hides the agent's own skill, also when another agent has it in a second folder", async () => {
+    ctx.config.workspace = { skills: ["./skills/a"] };
+    const backend = new Server2x({ scripts: [reply("ok")] });
+    const { server, provider } = serve(ctx.config, backend);
+    await streamText(server, "one", "ctx-a");
+    const acp = await prepareWorkspace({ workspace: { directory: ws, skills: ["./skills/a", "./skills/b"] }, configDir: conf });
+    await placeSkills(acp!, { folder: ".claude/skills", agent: "acp" });
+    await streamText(server, "two", "ctx-b");
+    expect(createdWith(backend, "ses_2")).toEqual(["deny b"]);
+    await provider.shutdown();
+    await serve(ctx.config, new Server2x({ scripts: [reply("ok")] })).provider.initialize();
   });
 
   it("a server that refuses the change does not stop the turn, and is asked again", async () => {

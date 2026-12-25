@@ -481,9 +481,11 @@ export class OpenCodeProvider implements ProviderExecutor {
       log.debug("Reusing session", { contextId: req.contextId, sessionId: ref });
       const known = (req.session?.meta?.["hiddenSkills"] ?? []) as string[];
       let hides = known;
-      if (client.sessionPermissions && known.join() !== hiddenSkills.join()) {
+      if (client.sessionSkills && known.join() !== hiddenSkills.join()) {
         try {
-          await client.sessionPermissions(ref, permissions() ?? []);
+          const hide = hiddenSkills.filter((name) => !known.includes(name));
+          const show = known.filter((name) => !hiddenSkills.includes(name));
+          await client.sessionSkills(ref, { hide, show, all: permissions() ?? [] }, this.directory);
           hides = hiddenSkills;
         } catch (e) {
           log.warn("Could not hide the skills of other agents from this session", { sessionId: ref, error: (e as Error).message });

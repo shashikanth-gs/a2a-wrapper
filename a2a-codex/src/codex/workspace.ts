@@ -10,7 +10,7 @@
  */
 
 import { spawn } from "node:child_process";
-import { realpath } from "node:fs/promises";
+import { readdir, realpath } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import {
@@ -147,12 +147,21 @@ const placeOptions = (config: Required<AgentConfig>): PlaceOptions => ({
   agent: agentId("a2a-codex", config),
   // Codex also loads the project's `.codex/skills`, and would list two different skills under one name.
   reads: [".codex/skills"],
+  // Where OpenCode finds the project's skills. It would lose one there to a different one of ours with its name.
+  mayRead: [".claude/skills", ".opencode/skill", ".opencode/skills"],
   apart: true,
 });
 
 /** The folders of the skills that are in the workspace only for other agents, at this moment. */
-export const othersSkills = (config: Required<AgentConfig>, prepared: PreparedWorkspace | undefined): Promise<string[]> =>
-  skillsOfOthers(prepared?.directory ?? (config.codex.workingDirectory || undefined), placeOptions(config));
+export async function othersSkills(config: Required<AgentConfig>, prepared: PreparedWorkspace | undefined): Promise<string[]> {
+  const dirs = await skillsOfOthers(prepared?.directory ?? (config.codex.workingDirectory || undefined), placeOptions(config));
+  // Codex takes a `SKILL.md` further down in a skill for one more skill.
+  const inside = await Promise.all(dirs.map(async (dir) => {
+    const files = await readdir(dir, { recursive: true }).catch(() => []);
+    return files.filter((file) => /[\\/]SKILL\.md$/.test(file)).map((file) => join(dir, dirname(file))).sort();
+  }));
+  return dirs.flatMap((dir, i) => [dir, ...inside[i]!]);
+}
 
 /** The config with these skills switched off. They are told on the command line, so with very many of them some stay visible. */
 export function hideSkills(config: Required<AgentConfig>, dirs: string[], platform: NodeJS.Platform = process.platform): Required<AgentConfig> {

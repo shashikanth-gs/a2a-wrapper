@@ -93,6 +93,8 @@ Agents can share a workspace folder, also agents of different wrappers.
 - An agent is recognised by its wrapper, name, port and config folder. If you change one of these or remove an agent, its copies in `.agents/skills` stay. They are in nobody's way, and you can delete them. When you give an agent another workspace folder, its skills move along.
 - These copies do not show up in `git status`. A `.gitignore` inside each copy covers only that copy.
 - a2a-acp does not know its agent, so it cannot hide anything from it. Such an agent also sees the skills of other agents in `.agents/skills`, and it does not start when one of them has a different skill with the name of its own. The message says which.
+- a2a-codex and a2a-opencode look for the skills of other agents when a turn starts. A skill that another agent adds at that very moment can still be listed in that turn. When you start several agents together, send the first message when all of them are up.
+- OpenCode can only leave out a name. If another agent in the folder has a skill with the name of one in the home folder of the user running the OpenCode server, that one is left out too.
 - An OpenCode 1.x server still lists the skills of other agents to the model, but does not let it use them.
 - When two agents name the same Git skill with the same `ref` and it was updated in between, both get the newer version. An agent with a commit in `ref` keeps its version.
 - A skill is not updated while a program runs in its folder. On Windows the start then stops and says so.

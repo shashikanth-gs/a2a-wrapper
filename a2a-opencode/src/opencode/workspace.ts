@@ -64,9 +64,13 @@ const placeOptions = (config: AgentConfig): PlaceOptions => ({
   apart: true,
 });
 
-/** The names of the skills that are in the project only for other agents, at this moment. A session is told to leave them out. */
+/**
+ * The names of the skills that are in the project only for other agents, at this moment. A session is told to leave them out. It
+ * can only leave out a name, so one that this agent or the project uses as well is not among them. A 2.x server also reads the
+ * folders above the project.
+ */
 export const othersSkills = async (directory: string | undefined, config: AgentConfig): Promise<string[]> =>
-  [...new Set((await skillsOfOthers(directory, placeOptions(config))).map((dir) => basename(dir)))];
+  [...new Set((await skillsOfOthers(directory, { ...placeOptions(config), byName: true, above: true })).map((dir) => basename(dir)))];
 
 /** Put the configured skills into the project, and take out what an earlier start put there for this agent. */
 export async function placeWorkspaceSkills(prepared: PreparedWorkspace, config: AgentConfig): Promise<Placement> {

@@ -150,8 +150,11 @@ export interface OpenCodeBackend {
 
   // Sessions
   sessionCreate(directory?: string, opts?: SessionCreateOptions): Promise<Session>;
-  /** Give an existing session another ruleset. Not on 1.x, where a session keeps the one it was created with. */
-  sessionPermissions?(sessionID: string, permission: PermissionRuleset): Promise<void>;
+  /**
+   * Change which skills an existing session leaves out: `hide` and `show` are the changes, `all` is the ruleset it would have
+   * been created with now. A 2.x server replaces the rules of a session, a 1.x server adds to them.
+   */
+  sessionSkills?(sessionID: string, rules: { hide: string[]; show: string[]; all: PermissionRuleset }, directory?: string): Promise<void>;
   sessionGet(sessionID: string, directory?: string): Promise<Session>;
   /** Stop the session's running work. 1.x: `POST /session/:id/abort`. 2.x: `POST /api/session/:id/interrupt?resume=false` (parked inbox items stay parked). */
   sessionAbort(sessionID: string, directory?: string): Promise<boolean>;

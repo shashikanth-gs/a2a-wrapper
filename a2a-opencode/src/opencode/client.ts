@@ -164,6 +164,13 @@ export class OpenCodeClientWrapper implements OpenCodeBackend {
     return s;
   }
 
+  /** The last rule that matches counts, so what is added here wins over what the session has. */
+  async sessionSkills(sessionID: string, { hide, show }: { hide: string[]; show: string[] }, directory?: string): Promise<void> {
+    const rule = (action: "allow" | "deny") => (pattern: string) => ({ permission: "skill", pattern, action });
+    const permission = [...show.map(rule("allow")), ...hide.map(rule("deny"))];
+    this.unwrap(await this.sdk.session.update({ sessionID, directory: this.dir(directory), permission }), "session.update");
+  }
+
   async sessionGet(sessionID: string, directory?: string): Promise<Session> {
     return this.unwrap(await this.sdk.session.get({ sessionID, directory: this.dir(directory) }), "session.get");
   }

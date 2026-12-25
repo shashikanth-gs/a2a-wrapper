@@ -421,6 +421,149 @@ describe("agents that are kept from seeing each other's skills (#180)", () => {
     expect(await skillsOfOthers(path.join(root, "missing"), { folder, agent: "B" })).toEqual([]);
   });
 
+  it("an agent that hides by name never hides its own skill or one of the project", async () => {
+    const byName = async (ws: string, agent: string) => (await skillsOfOthers(ws, { folder, reads: [".claude/skills"], agent, byName: true })).map((dir) => path.basename(dir));
+    const root = tempDir();
+    git(root, "init", "--quiet");
+    const ws = path.join(root, "packages", "one");
+    write(ws, { ".claude/skills/projects/SKILL.md": skillMd("projects"), ".claude/skills/folder-name/SKILL.md": skillMd("other-name") });
+    // The same skill, there for another agent in a folder above and in another folder.
+    await placeSkills(await agent(ws, { review: "ONE" }), { ...as("A"), reads: [".claude/skills"] });
+    await placeSkills(await agent(root, { review: "ONE", above: "x" }), as("root"));
+    await placeSkills(await agent(ws, { review: "ONE", theirs: "x" }), { folder: ".claude/skills", agent: "acp" });
+    expect((await byName(ws, "A")).sort()).toEqual(["above", "theirs"]);
+    // The same skill as the project's, put into a folder where the project does not have it.
+    await placeSkills(await agent(ws, { projects: "projects does things", "other-name": "x" }), { folder: ".codex/skills", agent: "B" });
+    expect(await skillsOfOthers(ws, { folder: ".codex/skills", reads: [".claude/skills"], agent: "A", byName: true }).then((dirs) => dirs.map((dir) => path.basename(dir)))).not.toContain("projects");
+    expect(await skillsOfOthers(ws, { folder: ".codex/skills", reads: [".claude/skills"], agent: "A", byName: true }).then((dirs) => dirs.map((dir) => path.basename(dir)))).not.toContain("other-name");
+  });
+
+  it("leaves a name free that the project uses in a folder other agents read", async () => {
+    const ws = write(tempDir(), { ".claude/skills/review/SKILL.md": skillMd("review", "the project's"), ".claude/skills/same/SKILL.md": skillMd("same", "S") });
+    const placed = await placeSkills(await agent(ws, { review: "ours", same: "S" }), { ...as("A"), mayRead: [".claude/skills"] });
+    expect(path.basename(placed.get("review")!)).toMatch(apart);
+    expect(path.basename(placed.get("same")!)).toBe("same");
+  });
+
+  it("finds the skills above the repository only when asked to", async () => {
+    const run = tempDir();
+    await placeSkills(await agent(run, { above: "x" }), as("A"));
+    const repo = path.join(run, "repo");
+    mkdirSync(repo);
+    git(repo, "init", "--quiet");
+    expect(await hiddenFrom(repo, "B")).toEqual([]);
+    expect((await skillsOfOthers(repo, { folder, agent: "B", above: true })).map((dir) => path.basename(dir))).toContain("above");
+  });
+
+  it.each([[".claude/skills", folder], [folder, ".claude/skills"]])("%s may be a link to %s", async (from, to) => {
+    const ws = tempDir();
+    mkdirSync(path.join(ws, to), { recursive: true });
+    link(path.join(ws, to), path.join(ws, from));
+    const options = (who: string) => ({ ...as(who), reads: [".claude/skills"] });
+    const [a, b] = [await agent(ws, { review: "ONE" }), await agent(ws, { review: "ONE" })];
+    await placeSkills(a, options("A"));
+    const first = statSync(path.join(ws, folder, "review")).ino;
+    await placeSkills(b, options("B"));
+    await placeSkills(a, options("A"));
+    expect(agentsOf(ws, "review")).toEqual(["A", "B"]);
+    expect(statSync(path.join(ws, folder, "review")).ino).toBe(first); // never taken away and written again
+    await placeSkills({ directory: ws, skills: [] }, options("B"));
+    expect([names(ws), agentsOf(ws, "review")]).toEqual([["review"], ["A"]]);
+  });
+
+  it("the same path is not the same skill: another container has it too", async () => {
+    const ws = tempDir();
+    const configDir = write(tempDir("config"), { "review/SKILL.md": skillMd("review", "of container 1") });
+    const inContainer = async () => (await prepareWorkspace({ configDir, stateDir: tempDir("state"), workspace: { directory: ws, skills: ["review"] } }))!;
+    const one = await inContainer();
+    await placeSkills(one, as("1"));
+    write(configDir, { "review/SKILL.md": skillMd("review", "of container 2") });
+    const mine = (await placeSkills(await inContainer(), as("2"))).get("review")!;
+    expect(path.basename(mine)).toMatch(apart);
+    expect(read(ws, folder, "review/SKILL.md")).toContain("of container 1");
+    await placeSkills(one, as("1"));
+    expect(read(mine, "SKILL.md")).toContain("of container 2");
+  });
+
+  it("a skill inside a skill belongs to it", async () => {
+    const ws = tempDir();
+    const lib = write(tempDir("lib"), { "suite/SKILL.md": skillMd("suite"), "suite/review/SKILL.md": skillMd("review", "the inner one"), "review/SKILL.md": skillMd("review", "MINE") });
+    const lone = await agent(ws, [path.join(lib, "suite"), path.join(lib, "review")]);
+    await placeSkills(lone, as("A"));
+    await placeSkills(lone, as("A"));
+    expect(names(ws)).toEqual(["review", "suite"]);
+    // Another agent with a skill of that name, and one with the very same skill: each gets a copy that stays when A leaves.
+    const other = (await placeSkills(await agent(ws, { review: "OTHER" }), as("B"))).get("review")!;
+    const same = (await placeSkills(await agent(ws, { review: "the inner one" }), as("C"))).get("review")!;
+    await placeSkills({ directory: ws, skills: [] }, as("A"));
+    expect([read(other, "SKILL.md"), read(same, "SKILL.md")].map((text) => /OTHER|the inner one/.exec(text)?.[0])).toEqual(["OTHER", "the inner one"]);
+    // Without `apart` the name counts as taken by an agent, not by the project.
+    await placeSkills(await agent(ws, [path.join(lib, "suite")]), as("A"));
+    await expect(agent(ws, { review: "x", more: "y" }).then((prepared) => placeSkills(prepared, { folder, agent: "D" }))).rejects.toThrow(/another agent in this shared workspace/);
+  });
+
+  it("does not rewrite the very same skill for an agent that has it from somewhere else, but takes out what must not be there", async () => {
+    const ws = tempDir();
+    const files = { "review/SKILL.md": "---\nname: review\ndescription: x\nallowed-tools: Bash\n---\n\nBody\n", "review/run.sh": "echo\n" };
+    const fromGit = await agent(ws, [{ git: repository(files).url, path: "review" }]);
+    const local = await agent(ws, [path.join(write(tempDir("lib"), files), "review")]);
+    await placeSkills(local, as("local"));
+    expect(read(ws, folder, "review/SKILL.md")).toContain("allowed-tools");
+    await placeSkills(fromGit, as("git"));
+    expect(read(ws, folder, "review/SKILL.md")).not.toContain("allowed-tools");
+    const made = statSync(path.join(ws, folder, "review")).ino;
+    for (const [prepared, who] of [[local, "local"], [fromGit, "git"], [local, "local"]] as const) await placeSkills(prepared, as(who));
+    expect(statSync(path.join(ws, folder, "review")).ino).toBe(made);
+    expect(read(ws, folder, "review/SKILL.md")).not.toContain("allowed-tools");
+    expect(agentsOf(ws, "review")).toEqual(["git", "local"]);
+  });
+
+  it("repairs a copy whose SKILL.md is gone, also one with a name of its own", async () => {
+    const ws = tempDir();
+    const [a, b] = [await agent(ws, { review: "ONE" }), await agent(ws, { review: "TWO" })];
+    await placeSkills(a, as("A"));
+    const mine = (await placeSkills(b, as("B"))).get("review")!;
+    rmSync(path.join(mine, "SKILL.md"));
+    rmSync(path.join(ws, folder, "review", "SKILL.md"));
+    await placeSkills(b, as("B"));
+    await placeSkills(a, as("A"));
+    expect([read(ws, folder, "review/SKILL.md"), read(mine, "SKILL.md")].map((text) => /ONE|TWO/.exec(text)?.[0])).toEqual(["ONE", "TWO"]);
+  });
+
+  it("starts while other agents read the notes all the time", async () => {
+    const ws = tempDir();
+    // As every agent does before each turn, in processes of their own: on Windows a file that is being read cannot be replaced.
+    const notes = ["a", "b", "c"].map((name) => path.join(ws, folder, name, ".a2a-wrapper.json"));
+    const reader = `const { readFile } = require("node:fs/promises"); process.send("on"); (async () => { for (;;) for (const note of ${JSON.stringify(notes)}) await readFile(note).catch(() => {}); })();`;
+    await placeSkills(await agent(ws, { a: "1", b: "1", c: "1" }), as("first"));
+    const readers = Array.from({ length: 3 }, () => spawn(process.execPath, ["-e", reader], { stdio: ["ignore", "ignore", "ignore", "ipc"] }));
+    try {
+      await Promise.all(readers.map((child) => new Promise((resolve) => child.once("message", resolve))));
+      for (let i = 0; i < 12; i++) {
+        await placeSkills(await agent(ws, { a: "1", b: "1", c: "1" }), as(`agent ${i}`));
+        if (i % 3 === 0) await placeSkills({ directory: ws, skills: [] }, as(`agent ${i}`));
+      }
+      expect(agentsOf(ws, "a")).toHaveLength(9);
+      expect(readdirSync(path.join(ws, folder, "a")).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+    } finally {
+      readers.forEach((child) => child.kill());
+    }
+  });
+
+  it("a start that fails does not hold up another one that waits for the same new folder", async () => {
+    for (let round = 0; round < 5; round++) {
+      const ws = write(tempDir(), { ".claude/skills/review/SKILL.md": skillMd("review", "the project's") });
+      const [bad, good] = [await agent(ws, { review: "ours" }), await agent(ws, { fine: "x" })];
+      const options = { folder, reads: [".claude/skills"] };
+      const failing = expect(placeSkills(bad, { ...options, agent: "bad" })).rejects.toThrow(/project already has/);
+      await new Promise((resolve) => setTimeout(resolve, round));
+      const started = Date.now();
+      expect((await placeSkills(good, { ...options, agent: "good" })).has("fine")).toBe(true);
+      expect(Date.now() - started).toBeLessThan(5_000);
+      await failing;
+    }
+  });
+
   it("still refuses a different skill of the project", async () => {
     const ws = write(tempDir(), { [`${folder}/review/SKILL.md`]: skillMd("review", "the project's") });
     await expect(agent(ws, { review: "ours" }).then((prepared) => placeSkills(prepared, as("A")))).rejects.toThrow(/project already has a different skill/);

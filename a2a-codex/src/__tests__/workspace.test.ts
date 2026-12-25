@@ -462,6 +462,24 @@ describe("the skills of other agents in the workspace (#180)", () => {
     await provider.shutdown();
   });
 
+  it("are switched off with the skills inside them, and again when the client could not be made", async () => {
+    write(dir, { "other/x/examples/deep/SKILL.md": skillMd("deep") });
+    let broken = false;
+    const given: Config[] = [];
+    const client = new FakeCodex([turn(T1, "one"), turn(T1, "three")]);
+    const provider = new CodexProvider(ctx.config, { clientFactory: (c) => { if (broken) throw new Error("no program"); given.push(c); return client; } });
+    const server = createProviderTestServer(provider);
+    await streamText(server, "one", "ctx-a");
+    await other(["x"]);
+    broken = true;
+    await streamText(server, "two", "ctx-a");
+    broken = false;
+    await streamText(server, "three", "ctx-a");
+    expect(given.map(rulesOf)).toEqual([undefined, [off("x"), { path: join(ctx.ws, ".agents/skills/x/examples/deep/SKILL.md"), enabled: false }]]);
+    expect(client.calls).toHaveLength(2);
+    await provider.shutdown();
+  });
+
   it("are there at the start already: Codex is asked for the skills without them", async () => {
     write(dir, { "skills/x/SKILL.md": skillMd("x", "MINE") });
     await other(["x"]);

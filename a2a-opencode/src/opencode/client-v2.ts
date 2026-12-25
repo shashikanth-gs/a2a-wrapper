@@ -334,8 +334,8 @@ export class OpenCodeClientV2 implements OpenCodeBackend {
     return { id: s.id, title: s.title } as unknown as Session;
   }
 
-  async sessionPermissions(sessionID: string, permission: PermissionRuleset): Promise<void> {
-    const permissions = toV2Permissions(permission as never) ?? [];
+  async sessionSkills(sessionID: string, { all }: { all: PermissionRuleset }): Promise<void> {
+    const permissions = toV2Permissions(all as never) ?? [];
     await this.call("session.update", () => this.sdk.session.update({ sessionID, permissions } as never));
   }
 

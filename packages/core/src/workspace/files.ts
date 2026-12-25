@@ -179,8 +179,8 @@ export async function discard(dir: string): Promise<void> {
   await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
 }
 
-/** `fs.rename`, again for a moment when Windows still holds the folder (a virus scanner, an indexer). */
-async function rename(from: string, to: string): Promise<void> {
+/** `fs.rename`, again for a moment when Windows still holds the file or folder (another agent reads it, a virus scanner). */
+export async function rename(from: string, to: string): Promise<void> {
   for (let attempt = 0; ; attempt++) {
     try {
       return await fs.rename(from, to);
@@ -206,12 +206,13 @@ const STALE_MS = 60_000;
  * for a minute was left behind by a process that died, and is taken over.
  */
 export async function withLock<T>(lock: string, work: () => Promise<T>, timeoutMs = 120_000): Promise<T> {
-  await fs.mkdir(path.dirname(lock), { recursive: true });
   // Says whose lock it is. A process that was asleep for longer than a minute may have lost it to another one.
   const owner = path.join(lock, randomUUID());
   const deadline = Date.now() + timeoutMs;
   for (let refused = 0; ;) {
     try {
+      // Each time: a start that failed takes away the folder it had made, also while others wait here.
+      await fs.mkdir(path.dirname(lock), { recursive: true });
       await fs.mkdir(lock);
       await fs.writeFile(owner, "");
       break;

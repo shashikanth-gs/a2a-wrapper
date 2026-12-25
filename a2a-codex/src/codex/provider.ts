@@ -271,8 +271,14 @@ export class CodexProvider implements ProviderExecutor {
   private async hideOthersSkills(): Promise<void> {
     const dirs = await othersSkills(this.config, this.prepared);
     if (!this.client || dirs.join("\n") === this.hidden.join("\n")) return;
+    const before = this.hidden;
     this.hidden = dirs;
-    this.client = this.createClient(this.config);
+    try {
+      this.client = this.createClient(this.config);
+    } catch (error) {
+      this.hidden = before; // so that the next turn tries again
+      throw error;
+    }
     this.resetClient = null;
   }
 
