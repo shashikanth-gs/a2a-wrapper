@@ -75,7 +75,8 @@ For a coding agent that speaks the Agent Client Protocol (Copilot CLI, Kiro CLI,
 
 ```json
 {
-  "acp": { "command": "opencode", "args": ["acp"], "workingDirectory": "/absolute/path/to/your/project" }
+  "acp": { "command": "opencode", "args": ["acp"] },
+  "workspace": { "directory": "/absolute/path/to/your/project" }
 }
 ```
 

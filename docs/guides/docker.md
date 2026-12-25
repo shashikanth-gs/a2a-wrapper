@@ -87,6 +87,19 @@ docker run -p 127.0.0.1:3001:3000 --add-host host.docker.internal:host-gateway \
 
 The OpenCode server must listen on an address the container can reach.
 
+## Skills in an image
+
+An image can carry the skills of a [`workspace` block](workspace-and-skills.md), so that a container starts without a network. Fetch them as the user the server runs as:
+
+```dockerfile
+FROM a2a-claude
+COPY --chown=node:node agent/ /agent/
+RUN a2a-claude --config /agent/config.json --fetch-skills
+CMD ["--config", "/agent/config.json"]
+```
+
+A skill without a `ref`, or with a branch or tag, is still looked up at every start, and the copy in the image is used when that fails. With a commit in `ref` there is no lookup. For a private repository, give the build its access in a way that leaves nothing in the image, such as a build secret.
+
 ## The container is the sandbox
 
 Codex's own sandbox cannot start inside Docker, so the Codex image runs [`agents/docker/config.json`](../../a2a-codex/agents/docker/config.json) with `interactions.mode: "allow-all"`, which sets `sandboxMode: "danger-full-access"`, `approvalPolicy: "never"` and network access on. The agent can run any command **inside the container**. That includes reading everything mounted there: your repository, its own API key or saved login, and any other volume.

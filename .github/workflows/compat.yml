@@ -61,6 +61,43 @@ jobs:
       - name: Send real tasks to a2a-copilot and a2a-claude
         run: node examples/mock-ollama/smoke.mjs
 
+  # What the `workspace` config block names (instructions, local and Git skills) and what the project itself has must
+  # really reach the model. Starts every wrapper with its real backend against a recording stand-in for the model.
+  # OpenCode and the Copilot CLI (for a2a-acp) are not npm dependencies, so their cases are skipped unless installed.
+  workspace:
+    name: Workspace block (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build
+        run: npx turbo run build
+
+      - name: Check the workspace block in every wrapper
+        run: npm run check:workspace
+
   # The official A2A SDK clients (JavaScript and Python) against real a2a-copilot and a2a-claude servers:
   # JSON-RPC and REST, A2A 1.0 and 0.3, without and with streaming. See scripts/interop/README.md.
   interop:

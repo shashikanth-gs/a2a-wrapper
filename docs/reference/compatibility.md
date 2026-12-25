@@ -70,7 +70,7 @@ What has not been confirmed yet. Nothing here is known to be broken.
 | A task answered by `a2a-codex`, `a2a-opencode` or `a2a-antigravity` in CI | These need a real account or a running OpenCode server, so CI stops at the agent card for them |
 | `a2a-codex` on a bare `OPENAI_API_KEY`, without `codex login` | Not confirmed |
 | `a2a-opencode` on OpenCode 1.x | Confirmed for prompts, multi-turn, streaming, cancel and MCP registration; other features were run on 2.x only |
-| `a2a-antigravity`: Vertex / ADC, `responseSchema` (JSON-schema output), thought events, MCP over HTTP, `subAgents` and `memory` | Implemented and passed through to the SDK; a run against the real service is open for each; see [Status of individual options](../../a2a-antigravity/README.md#status-of-individual-options) |
+| `a2a-antigravity`: Vertex / ADC, `responseSchema` (JSON-schema output), thought events, MCP over HTTP, `subAgents` and `workspace` | Implemented and passed through to the SDK; a run against the real service is open for each; see [Status of individual options](../../a2a-antigravity/README.md#status-of-individual-options) |
 | Start commands for Claude, OpenCode, Codex and Antigravity in the [Quickstart](../getting-started/quickstart.md) | Checked against each CLI's source. The Copilot path on that page was run as written, with the stand-in model |
 | `a2a-opencode`, `a2a-codex` and `a2a-antigravity` on macOS and Windows | CI builds them and runs their unit tests on Linux, and starts their Docker images. The real-task job on macOS and Windows covers `a2a-copilot` and `a2a-claude` |
 | Unit and golden tests on macOS and Windows | They run on Linux in CI; on macOS and Windows CI runs the end-to-end job |

@@ -18,6 +18,7 @@ For someone running a wrapper who wants to do one specific thing.
 
 | Page | What you get |
 |---|---|
+| [Workspace, instructions and skills](guides/workspace-and-skills.md) | One block for the agent's folder, base instructions and skills, for every wrapper |
 | [Sub-agents](guides/sub-agents.md) | Let an agent call other A2A agents as tools |
 | [Working with a running task](guides/running-tasks.md) | Queue, steer, interrupt, cancel, and answer permission prompts |
 | [Restarts and persistence](guides/restarts-and-persistence.md) | What is kept in memory, what a restart loses, how to plug in your own store |
