@@ -57,7 +57,7 @@ describe("ACP stdio connection", () => {
 
   it("rejects an invalid workspace before spawning", async () => {
     await expect(AcpProcess.connect({ ...launch("stderr"), workingDirectory: join(root, "absent") }))
-      .rejects.toThrow("existing absolute directory");
+      .rejects.toThrow(`The workspace folder "${join(root, "absent")}" does not exist`);
     await expect(readFile(pidFile)).rejects.toMatchObject({ code: "ENOENT" });
   });
 

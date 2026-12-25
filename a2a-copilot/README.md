@@ -73,6 +73,7 @@ GitHub Copilot is a production-grade agent. It already handles multi-step planni
   - [Several agents in one folder](#several-agents-in-one-folder)
   - [Fetch skills ahead of time](#fetch-skills-ahead-of-time)
   - [Limits](#limits)
+  - [The old `memory` block](#the-old-memory-block)
   - [`agentCard.skills` and `workspace.skills`](#agentcardskills-and-workspaceskills)
 - [Calling Other A2A Agents](#calling-other-a2a-agents)
 - [Event Transport (Observability)](#event-transport-observability)
@@ -820,10 +821,10 @@ Nothing is written into the workspace.
 
 The block adds to the project in the folder. The project's files stay active and are never changed.
 
-- **Instruction files.** In `append` mode Copilot loads the project's instruction files by itself. With `systemPromptMode: "replace"` Copilot leaves them out, so the wrapper adds the text of `.github/copilot-instructions.md`, `AGENTS.md` and `CLAUDE.md` from the top of the workspace. The order is: `systemPrompt`, the project's files, your `instructions`.
-- **Skills.** Skills in `.github/skills`, `.agents/skills` and `.claude/skills` are given to the session next to yours.
+- **Instruction files.** In `append` mode Copilot loads the project's instruction files by itself. With `systemPromptMode: "replace"` Copilot leaves them out, so the wrapper adds the text of `.github/copilot-instructions.md`, `AGENTS.md` and `CLAUDE.md` in the workspace and, inside a Git repository, in the folders above it up to the root. The order is: `systemPrompt`, the project's files, your `instructions`.
+- **Skills.** Skills in `.github/skills`, `.agents/skills` and `.claude/skills` of the same folders are given to the session next to yours.
 - **Same name twice.** The same skill in both places is used once. If the project has a different skill with the name of one of yours, the server does not start. If that happens while the server runs, it logs a warning and keeps the skills it had.
-- **Changes.** A new conversation gets the project's files and skills as they are at that moment.
+- **Changes.** A new conversation, and `POST /context/build`, get the project's files and skills as they are at that moment.
 - **Hooks.** Commands in the project's `.github/hooks` are not run.
 
 Without the `workspace` block, sessions get the project's instruction files in `append` mode and none of its skills.
@@ -850,7 +851,14 @@ This fetches and checks everything the block names, prints it and exits, without
 - With `copilot.cliUrl`, the external Copilot server reads the skill folders itself. It has to run on the same machine, or see the folder `A2A_WRAPPER_HOME` under the same path. Instructions are sent as text and need no shared folder.
 - With `systemPromptMode: "replace"`, only the three files named above are added, as they are written: `@file` imports in them are not followed, and `.github/instructions` is left out.
 
-`memory` is the old name for `instructions` and `skills`. It still works and adds nothing of the project. Earlier versions wrote `.github/copilot-instructions.md` and `.github/skills` into the workspace: delete those copies when you move to `workspace`.
+### The old `memory` block
+
+`memory` is the old name for `instructions` and `skills`. It still works and adds nothing of the project. A missing file, or a skill that Copilot did not load, is only a warning with it.
+
+Earlier versions copied the instructions and skills into the workspace. To Copilot, these copies are files of the project. Delete them when you move to `workspace`:
+
+- `.github/copilot-instructions.md`, if its text is that of your instructions file. Otherwise Copilot gets the text twice.
+- The folder `.github/skills/<name>` of each configured skill, if it has no `.a2a-wrapper.json` in it. With `workspace`, the server does not start while the old copy differs from the configured skill.
 
 ### `agentCard.skills` and `workspace.skills`
 

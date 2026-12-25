@@ -426,9 +426,14 @@ The wrapper writes nothing into the workspace for this.
 
 These are read again for every message:
 
-- `CLAUDE.md` and `.claude/CLAUDE.md` with the files they import, and `.claude/rules`. Imports from outside the workspace are left out.
-- `AGENTS.md`, when the project has no `CLAUDE.md`.
-- The skills in `.claude/skills` and `.agents/skills`, also as `workspace:<name>`. Their `allowed-tools` and `hooks` lines are left out.
+- `CLAUDE.md` and `.claude/CLAUDE.md` with the files they import, and the rules in `.claude/rules` that have no `paths`. Imports
+  from outside the workspace are left out.
+- `AGENTS.md`, when the workspace has no `CLAUDE.md`.
+- When the workspace is a folder inside a Git repository: the `CLAUDE.md` of each folder above it, up to the root of the
+  repository, or the `AGENTS.md` of a folder without `CLAUDE.md`. The wrapper puts their text in front of your instructions,
+  without the files they import.
+- The skills in `.claude/skills` and `.agents/skills`, of the workspace and of those folders above it, also as
+  `workspace:<name>`. Their `allowed-tools` and `hooks` are left out.
 
 The hooks, permissions and environment settings of the project's `.claude/settings.json` are not used. To use them, add
 `"project"` to `claude.settingSources`. Claude then loads the project's instruction files, `.claude/skills` and settings by itself, and
@@ -448,6 +453,8 @@ a warning. Allow them with a rule:
 }
 ```
 
+A skill from a local folder can also allow them itself, with `allowed-tools: Bash(python *)` in its `SKILL.md`.
+
 #### Several agents in one folder
 
 Any number of agents can work in the same folder, also agents of other wrappers. Each Claude agent has only its own
@@ -456,8 +463,12 @@ left out.
 
 #### Limits
 
+- Rules with `paths` and `CLAUDE.md` files in sub folders of the workspace are only loaded with `"project"` in
+  `claude.settingSources`. The same goes for `.claude/rules` in the folders above the workspace.
 - With the block, Claude also reads the `CLAUDE.md` of every folder in `claude.additionalDirectories`.
 - `"Skill"` in `claude.disallowedTools` turns all skills off, so a config that has both does not start.
+- A marketplace plugin with the name `workspace` cannot be enabled together with skills: the wrapper's own plugin has that name,
+  and Claude loads only one of the two. The server does not start with both.
 
 #### Fetch skills ahead of time
 
@@ -468,7 +479,17 @@ with `1`. Run it while you build an image that starts without a network:
 a2a-claude --config config.json --fetch-skills
 ```
 
-`memory` is the old name for `instructions` and `skills`. It still works, without adding the project's own files.
+#### The old `memory` block
+
+`memory` is the old name for `instructions` and `skills`. It still works, without adding the project's own files. A missing file, or
+a skill that Claude did not load, is only a warning with it.
+
+Earlier versions copied the instructions and skills into the workspace. To Claude, these copies are files of the project. Delete
+them when you move to `workspace`, or when `claude.settingSources` has `"project"`:
+
+- `CLAUDE.md`, if its text is that of your instructions file. Otherwise Claude gets the text twice.
+- The folder `.claude/skills/<name>` of each configured skill, if it has no `.a2a-wrapper.json` in it. With `workspace`, the server
+  does not start while the old copy differs from the configured skill.
 
 ### Prompt timeout
 

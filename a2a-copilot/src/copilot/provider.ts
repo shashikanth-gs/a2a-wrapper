@@ -174,6 +174,7 @@ export class CopilotProvider implements ProviderExecutor {
       memory: this.config.memory,
       configDir: this.config.configDir,
       directory: this.config.copilot.workspaceDirectory,
+      createForMemory: true,
     });
     if (this.prepared) {
       if (this.prepared.directory) this.config.copilot = { ...this.config.copilot, workspaceDirectory: this.prepared.directory };
@@ -241,14 +242,17 @@ export class CopilotProvider implements ProviderExecutor {
     }
   }
 
-  /** Does Copilot have every configured skill? If not, the start fails: the server must not run without them. */
+  /**
+   * Does Copilot have every configured skill? If not, the start fails: the server must not run without them. With the
+   * deprecated `memory` block it is a warning.
+   */
   private async confirmConfiguredSkills(client: CopilotClientLike): Promise<void> {
     const { prepared } = this;
     if (!prepared || prepared.skills.length === 0) return;
     const { cliUrl, workspaceDirectory } = this.config.copilot;
     const { report, problems } = await loadedSkills(client, this.skillDirectories(prepared), workspaceDirectory);
     try {
-      confirmSkills(prepared.skills.map((skill) => ({ skill, dir: skill.dir })), report);
+      confirmSkills(prepared.skills.map((skill) => ({ skill, dir: skill.dir })), report, { strict: prepared.includeProject });
     } catch (e) {
       this.client = null;
       await client.stop().catch(() => {});
@@ -259,7 +263,7 @@ export class CopilotProvider implements ProviderExecutor {
         : "";
       throw new Error((e as Error).message + why + where);
     }
-    if (problems.length > 0) log.warn("Copilot does not accept some of the project's skills", { problems });
+    if (problems.length > 0) log.warn(`Copilot does not accept some of the ${prepared.includeProject ? "project's" : "configured"} skills`, { problems });
   }
 
   /**
@@ -649,6 +653,8 @@ export class CopilotProvider implements ProviderExecutor {
     const { systemMessage, skills } = buildSessionOptions({ ...this.config, copilot: {} }, await this.sessionWorkspace());
     if (systemMessage) opts.systemMessage = systemMessage;
     if (skills) opts.skills = skills;
+    // As for every new conversation: see `openEntry`.
+    if (this.prepared?.includeProject) opts.instructions = { refreshCustomInstructions: true };
 
     // Custom LLM provider (BYOK) — must be forwarded here too since buildContext creates its own session directly.
     Object.assign(opts, buildByokOptions(copilotCfg));

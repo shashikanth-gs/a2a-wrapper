@@ -42,6 +42,8 @@ export interface Session {
   instructions?: string;
   /** Names of the slash commands the agent published last. Most agents list their skills among them. */
   commands?: string[];
+  /** Set once the agent had a whole turn, so that it had the time to publish its commands. */
+  answered?: boolean;
   active?: ActiveTurn;
   idleTimer?: NodeJS.Timeout;
   /** Order of last use, for choosing which idle session to give up. */
@@ -64,6 +66,7 @@ export class SessionPool {
   /** What every session gets from the `workspace` block of the config. */
   workspace?: PreparedWorkspace;
   private skillsReported = false;
+  private noListReported = false;
   private readonly sessions = new Map<string, Session>();
   private uses = 0;
   private closed = false;
@@ -104,7 +107,8 @@ export class SessionPool {
   }
 
   markIdle(session: Session): void {
-    this.reportSkills(session, true);
+    if (!session.active?.run.signal.aborted) session.answered = true;
+    this.reportSkills(session);
     session.active = undefined;
     session.idleTimer = setTimeout(() => { void this.retire(session).catch(() => {}); }, this.limits.idleTimeoutMs);
     session.idleTimer.unref();
@@ -153,7 +157,7 @@ export class SessionPool {
       // Belongs to the session and not to a turn, and can arrive before the answer that names the session.
       if (session.sessionId !== undefined && params.sessionId !== session.sessionId) return;
       session.commands = params.update.availableCommands.map((command) => skillName(command.name));
-      this.reportSkills(session, false);
+      this.reportSkills(session);
       return;
     }
     const turn = session.active;
@@ -163,20 +167,23 @@ export class SessionPool {
 
   /**
    * Log once whether the agent has the configured skills. ACP v1 has no request for that, only the list of commands, which
-   * can arrive late and be sent again with more in it. So until a turn is over, only a complete list says something.
+   * can arrive late and be sent again with more in it. So until the agent has answered once, only a complete list says
+   * something. That there is no list is said once too, and the report still comes when a session gets one.
    */
-  private reportSkills(session: Session, turnOver: boolean): void {
+  private reportSkills(session: Session): void {
     const skills = this.workspace?.skills ?? [];
     if (this.skillsReported || skills.length === 0) return;
-    const { commands } = session;
-    const names = skills.map((skill) => skill.name);
-    const missing = names.filter((name) => !commands?.includes(name));
-    if (missing.length > 0 && !turnOver) return;
-    this.skillsReported = true;
+    const { commands, answered } = session;
     if (!commands) {
-      confirmSkills(skills.map((skill) => ({ skill })), { unavailable: "it did not publish a list of commands" });
+      if (!answered || this.noListReported) return;
+      this.noListReported = true;
+      confirmSkills(skills.map((skill) => ({ skill })), { unavailable: "it has published no list of commands so far" });
       return;
     }
+    const names = skills.map((skill) => skill.name);
+    const missing = names.filter((name) => !commands.includes(name));
+    if (missing.length > 0 && !answered) return;
+    this.skillsReported = true;
     const listed = names.filter((name) => !missing.includes(name));
     if (listed.length > 0) log.info("skills the agent lists", { skills: listed });
     // Not an error: some agents never list skills, or leave out those that only the model may use.

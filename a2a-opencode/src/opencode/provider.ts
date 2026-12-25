@@ -56,11 +56,11 @@ import { OpenCodeVersionError } from "./client.js";
 import { MAX_SESSION_INSTRUCTIONS_BYTES, isLocationNotFound } from "./client-v2.js";
 import { attachAutoReplies, autoReplyPending } from "./auto-replies.js";
 import { EventStreamManager, type ReconnectConfig } from "./event-stream.js";
-import { registerMcpServers } from "./mcp-manager.js";
+import { getMcpStatus, registerMcpServers } from "./mcp-manager.js";
 import { ASK_RULES_VERSION, sessionPermissions } from "./sessions.js";
 import { ABORT_IDLE_WAIT_MS, OpenCodeTurn, describeFailure, extractResponseText } from "./turn.js";
 import type { OpenCodeEvent, Part as OpenCodePart } from "./types.js";
-import { confirmWorkspaceSkills, placeWorkspaceSkills, removePlacedSkills, type PlacedSkill } from "./workspace.js";
+import { confirmWorkspaceSkills, placeWorkspaceSkills, removePlacedSkills, type Placement } from "./workspace.js";
 import { createDeferred } from "../utils/deferred.js";
 
 const log = logger.child("provider");
@@ -162,6 +162,10 @@ export class OpenCodeProvider implements ProviderExecutor {
    */
   private readonly mcpServers = new Set<string>();
 
+  /** The configured servers that a 1.x server lists after they were registered. Before 1.16 it lists only those of its own config. */
+  private listedMcpServers: string[] = [];
+  private restoringMcpServers: Promise<void> | undefined;
+
   /** The configured servers (cheap, no server call): enough to name an MCP tool in a question. */
   private configuredMcpServers(): Set<string> {
     for (const name of Object.keys(this.config.mcp ?? {})) this.mcpServers.add(name);
@@ -220,7 +224,7 @@ export class OpenCodeProvider implements ProviderExecutor {
 
   private async doInitialize(): Promise<void> {
     // Before anything connects: a 1.x server reads a folder's skills once.
-    const skills = await this.prepareWorkspace();
+    const placement = await this.prepareWorkspace();
 
     // Sub-agents bootstrap — synthesize the a2a-mcp-skillmap MCP entry from the operator's `subAgents` config and merge it into
     // `this.config.mcp` before `registerMcpServers` reads it.
@@ -280,7 +284,7 @@ export class OpenCodeProvider implements ProviderExecutor {
     // Before the MCP servers are registered: a 1.x server may have to start over with the folder, and forgets them then.
     try {
       this.checkInstructionsSize(client);
-      await confirmWorkspaceSkills(client, skills, this.directory);
+      await confirmWorkspaceSkills(client, placement, this.directory);
     } catch (e) {
       this.client = null;
       throw e;
@@ -299,6 +303,10 @@ export class OpenCodeProvider implements ProviderExecutor {
         if (r.status !== "connected" && r.status !== "disabled") {
           log.warn(`MCP server '${r.name}' not connected`, { status: r.status, error: r.error });
         }
+      }
+      if (client.kind === "v1") {
+        const listed = await this.listMcpServers().catch((): string[] => []);
+        this.listedMcpServers = Object.keys(mcpServers).filter((name) => listed.includes(name));
       }
     } else {
       log.warn("No MCP servers in config — the agent will have no tool access!");
@@ -334,10 +342,37 @@ export class OpenCodeProvider implements ProviderExecutor {
     }
   }
 
+  // ─── MCP servers ──────────────────────────────────────────────────────────
+
+  /**
+   * A 1.x server forgets the registered MCP servers when it starts over with the folder, and another agent there can cause that
+   * at any time ({@link OpenCodeBackend.skillReload}). So they are looked up before each turn, and registered again when they are
+   * gone. Turns that start together share the work. Never throws: what is wrong with the server, the turn finds out itself.
+   */
+  private restoreMcpServers(): Promise<void> {
+    if (this.listedMcpServers.length === 0) return Promise.resolve();
+    this.restoringMcpServers ??= this.registerLostMcpServers()
+      .catch((e: Error) => log.warn("Could not check the MCP servers", { error: e.message }))
+      .finally(() => { this.restoringMcpServers = undefined; });
+    return this.restoringMcpServers;
+  }
+
+  private async registerLostMcpServers(): Promise<void> {
+    const listed = await this.listMcpServers();
+    const lost = this.listedMcpServers.filter((name) => !listed.includes(name));
+    if (lost.length === 0) return;
+    log.warn("The OpenCode server started over with the folder and lost these MCP servers; registering them again", { servers: lost });
+    await registerMcpServers(this.client!, Object.fromEntries(lost.map((name) => [name, this.config.mcp[name]!])), this.directory);
+  }
+
+  private async listMcpServers(): Promise<string[]> {
+    return Object.keys((await getMcpStatus(this.client!, this.directory)) ?? {});
+  }
+
   // ─── Workspace ────────────────────────────────────────────────────────────
 
   /** Prepare the `workspace` block (or the old `memory`) and put its skills into the project. */
-  private async prepareWorkspace(): Promise<PlacedSkill[]> {
+  private async prepareWorkspace(): Promise<Placement> {
     const { workspace, memory, configDir, opencode, features } = this.config;
     this.workspace = await prepareWorkspace({
       workspace,
@@ -345,16 +380,14 @@ export class OpenCodeProvider implements ProviderExecutor {
       configDir,
       directory: opencode.projectDirectory,
       // The folder may exist only on the OpenCode server's machine. That is enough for instructions; skills check it.
-      allowMissingDirectory: true,
+      allowMissingDirectory: workspace !== undefined,
+      createForMemory: true,
     });
-    if (!this.workspace) {
-      await removePlacedSkills(this.config);
-      return [];
-    }
+    if (!this.workspace) return removePlacedSkills(this.config);
     if (!opencode.projectDirectory && this.workspace.directory) opencode.projectDirectory = this.workspace.directory;
 
-    const placed = await placeWorkspaceSkills(this.workspace, this.config);
-    const withScripts = placed.filter(({ skill }) => skill.hasScripts).map(({ skill }) => skill.name);
+    const placement = await placeWorkspaceSkills(this.workspace, this.config);
+    const withScripts = placement.skills.filter(({ skill }) => skill.hasScripts).map(({ skill }) => skill.name);
     if (withScripts.length > 0 && !this.askMode && features.autoApprovePermissions === false) {
       log.warn(
         "These skills have scripts. Every permission request of OpenCode is rejected (features.autoApprovePermissions is false), so they run only where OpenCode does not ask. " +
@@ -362,7 +395,7 @@ export class OpenCodeProvider implements ProviderExecutor {
         { skills: withScripts },
       );
     }
-    return placed;
+    return placement;
   }
 
   private checkInstructionsSize(client: OpenCodeBackend): void {
@@ -462,6 +495,7 @@ export class OpenCodeProvider implements ProviderExecutor {
     // provider's own configuration: an embedder can build the runtime with another policy.
     const interactionMode: InteractionMode = req.interactionMode ?? (this.askMode ? "ask" : "auto");
 
+    await this.restoreMcpServers();
     let opened: OpenedSession;
     try {
       opened = await this.openSession(req, interactionMode);
@@ -486,8 +520,8 @@ export class OpenCodeProvider implements ProviderExecutor {
     const instructionsSent = reused && req.session?.meta?.["instructionsSent"] === true;
     const injectInstructions = opened.instructionsInMessage && !instructionsSent;
 
-    // Persist contextId -> session before the first output, so a restart mid-turn can resume it.
-    if (this.reuseSessions && (!reused || req.session?.ref !== sessionId || (injectSystemPrompt && !sent) || injectInstructions)) {
+    const bind = (withInstructions: boolean): void => {
+      if (!this.reuseSessions) return;
       try {
         void run.bind({
           ref: sessionId,
@@ -495,14 +529,16 @@ export class OpenCodeProvider implements ProviderExecutor {
             api: this.client!.kind,
             ...(this.config.opencode.model ? { model: this.config.opencode.model } : {}),
             ...(injectSystemPrompt || sent ? { systemPromptSent: true } : {}),
-            ...(injectInstructions || instructionsSent ? { instructionsSent: true } : {}),
+            ...(withInstructions ? { instructionsSent: true } : {}),
             ...(askRuleset ? { permissions: ASK_RULES_VERSION } : {}),
           },
         });
       } catch (e) {
         log.warn("Could not bind the session", { error: (e as Error).message });
       }
-    }
+    };
+    // Persist contextId -> session before the first output, so a restart mid-turn can resume it.
+    if (!reused || req.session?.ref !== sessionId || (injectSystemPrompt && !sent)) bind(instructionsSent);
 
     const prompt = this.buildPromptBody(this.promptText(req, injectSystemPrompt, injectInstructions));
     log.info("Sending prompt", { taskId: req.taskId, sessionId, len: prompt.parts.map((p) => ("text" in p ? p.text.length : 0)).reduce((a, b) => a + b, 0) });
@@ -514,6 +550,8 @@ export class OpenCodeProvider implements ProviderExecutor {
       run,
       sessionId,
       prompt,
+      // Not before: a prompt that never arrives leaves the session without the instructions, and the next one has to bring them.
+      ...(injectInstructions ? { onPromptAccepted: () => bind(true) } : {}),
       ...(this.customTransport ? { customTransport: this.customTransport } : {}),
       interactions: interactionMode,
       ...(this.streamReconnect ? { reconnect: this.streamReconnect } : {}),
@@ -707,6 +745,7 @@ export class OpenCodeProvider implements ProviderExecutor {
     }
 
     const dir = oc.projectDirectory || undefined;
+    await this.restoreMcpServers();
 
     // Create a dedicated session for context building
     const session = await client.sessionCreate(dir, {

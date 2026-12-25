@@ -35,8 +35,8 @@ async function main(): Promise<void> {
   if (!configPath) throw new Error("Provide an operator configuration with --agent-json.");
   const config = loadAgentConfig(configPath);
   if (values["fetch-skills"]) {
-    const { workspace, memory, configDir } = config;
-    console.log(await fetchSkills({ workspace, memory, configDir }));
+    const { workspace, configDir } = config;
+    console.log(await fetchSkills({ workspace, configDir }));
     return;
   }
   if (values.check) {

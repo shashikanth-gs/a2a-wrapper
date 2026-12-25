@@ -5,8 +5,7 @@
  */
 import { methods } from "@agentclientprotocol/sdk";
 import {
-  ABORT_FAILED_OUTCOME, agentId, besideConfigured, createLogger, findProjectSkills, placeSkills, prepareWorkspace, PromptTimeoutError,
-  RunObservability, SessionNotFoundError,
+  ABORT_FAILED_OUTCOME, agentId, createLogger, placeSkills, prepareWorkspace, PromptTimeoutError, RunObservability, SessionNotFoundError,
   type AbortOutcome, type CoreRequest, type CoreTaskRun, type EventTransport, type EventTransportFn,
   type ProviderExecutor, type TaskRunInfo,
 } from "@a2a-wrapper/core";
@@ -19,9 +18,13 @@ const log = createLogger("acp");
 
 /**
  * Where agents look for the skills of a project. Many read more than one of these, and would then have two skills under one
- * name. Which ones this agent reads is not known, so a different skill of the same name in any of them stops the start.
+ * name. Which ones this agent reads is not known, so a different skill of the same name in any of them stops the start,
+ * whether the project has it there or another agent.
  */
 const PROJECT_SKILLS = [DEFAULT_SKILLS_DIRECTORY, ".claude/skills", ".github/skills", ".opencode/skills", ".kiro/skills", ".gemini/skills"];
+
+/** A relative path as it is written in the list above, so that the same folder is recognised. */
+const plainFolder = (folder: string): string => folder.split(/[\\/]+/).filter((segment) => segment && segment !== ".").join("/");
 
 function positive(value: number | undefined, fallback: number, field: string, max = 2_147_483_647): number {
   if (value === undefined) return fallback;
@@ -59,14 +62,16 @@ export class AcpProvider implements ProviderExecutor {
   }
 
   async initialize(): Promise<void> {
-    const { acp, workspace, memory, configDir, interactions } = this.config;
-    const prepared = await prepareWorkspace({ workspace, memory, configDir, directory: acp.workingDirectory });
+    const { acp, workspace, configDir, interactions } = this.config;
+    const prepared = await prepareWorkspace({ workspace, configDir, directory: acp.workingDirectory });
     // A program can name the folder in the block alone. For a config file, the loader has copied it already.
     if (!acp.workingDirectory && prepared?.directory) acp.workingDirectory = prepared.directory;
     await validateLaunchConfig(acp);
-    if (prepared && prepared.skills.length > 0) besideConfigured(prepared.skills, await findProjectSkills(prepared, PROJECT_SKILLS));
+    const folder = plainFolder(acp.skillsDirectory ?? DEFAULT_SKILLS_DIRECTORY);
     // Also without a block: it may have had one, and then its skills go. A project with nothing of ours is only read.
-    await placeSkills(prepared ?? { directory: acp.workingDirectory, skills: [] }, { folder: acp.skillsDirectory ?? DEFAULT_SKILLS_DIRECTORY, agent: agentId("a2a-acp", this.config) });
+    await placeSkills(prepared ?? { directory: acp.workingDirectory, skills: [] }, {
+      folder, mayRead: PROJECT_SKILLS.filter((other) => other !== folder), agent: agentId("a2a-acp", this.config),
+    });
     if (!prepared) return;
     this.sessions.workspace = prepared;
     const withScripts = prepared.skills.filter((skill) => skill.hasScripts).map((skill) => skill.name);

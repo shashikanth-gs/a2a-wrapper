@@ -2,7 +2,7 @@
  * The `workspace` config block for Codex. Core prepares the instructions and skills; this hands them over and checks them.
  *
  * - The instructions become Codex's `developer_instructions`, after the operator's own. The project's `AGENTS.md` is read by
- *   Codex itself, next to them.
+ *   Codex itself, next to them. (Only for the deprecated `memory` block, too long ones are written into it.)
  * - The skills go into `<workspace>/.agents/skills`, next to the project's: `codex exec` has no setting for another folder.
  * - What Codex loaded is asked of `codex app-server`, started for this one question with the program and the settings of the
  *   turns. It needs no login and calls no model.
@@ -14,11 +14,11 @@ import { dirname } from "node:path";
 import { createInterface } from "node:readline";
 import {
   agentId,
-  besideConfigured,
   confirmSkills,
-  findProjectSkills,
   joinInstructions,
+  materializeMemory,
   placeSkills,
+  substituteEnvTokensInString,
   type LoadedSkill,
   type PreparedWorkspace,
 } from "@a2a-wrapper/core";
@@ -110,23 +110,48 @@ export function assertInstructionsFit(config: Required<AgentConfig>, platform: N
   }
 }
 
+/**
+ * Check that the instructions fit, and return what to go on with. The deprecated `memory` block never stopped a start for this:
+ * earlier versions wrote its instructions to `AGENTS.md`, and that is what still happens with those that are too long.
+ */
+export async function fitInstructions(config: Required<AgentConfig>, prepared: PreparedWorkspace): Promise<PreparedWorkspace> {
+  try {
+    assertInstructionsFit(withWorkspace(config, prepared));
+    return prepared;
+  } catch (error) {
+    if (prepared.includeProject) throw error;
+    log.warn(
+      `${(error as Error).message} Until then, because the config has the old "memory" block, they replace the text of AGENTS.md in the workspace. ` +
+        "Codex reads only the first 32 KiB of that file (project_doc_max_bytes).",
+    );
+    await materializeMemory({
+      memoryConfig: { instructions: substituteEnvTokensInString(config.memory.instructions!) },
+      configDir: config.configDir ?? process.cwd(),
+      workspaceDir: prepared.directory!,
+      paths: CODEX_BACKEND_PATHS,
+    });
+    const { instructions: _written, ...rest } = prepared;
+    return rest;
+  }
+}
+
 // ─── Skills ─────────────────────────────────────────────────────────────────
 
 /** Put the skills where Codex looks, and take away what this agent no longer has. Returns the folder of each skill by name. */
 export async function placeWorkspaceSkills(config: Required<AgentConfig>, prepared: PreparedWorkspace | undefined): Promise<Map<string, string>> {
-  if (!prepared) {
-    // No block, or not any more: then what an earlier start put there goes. Nothing is written when there is nothing of ours.
-    const directory = config.codex.workingDirectory || undefined;
-    return placeSkills({ directory, skills: [] }, { folder: CODEX_BACKEND_PATHS.skillsBaseDir, agent: agentId("a2a-codex", config) });
-  }
-  // Codex also loads the project's `.codex/skills`, and would list two different skills under one name.
-  if (prepared.skills.length > 0) besideConfigured(prepared.skills, await findProjectSkills(prepared, [".codex/skills"]));
-  return placeSkills(prepared, { folder: CODEX_BACKEND_PATHS.skillsBaseDir, agent: agentId("a2a-codex", config) });
+  // No block, or not any more: then what an earlier start put there goes. Nothing is written when there is nothing of ours.
+  const workspace = prepared ?? { directory: config.codex.workingDirectory || undefined, skills: [] };
+  return placeSkills(workspace, {
+    folder: CODEX_BACKEND_PATHS.skillsBaseDir,
+    agent: agentId("a2a-codex", config),
+    // Codex also loads the project's `.codex/skills`, and would list two different skills under one name.
+    reads: [".codex/skills"],
+  });
 }
 
 /**
- * Ask Codex which skills it has in this workspace. Throws when a configured one is not among them; when Codex cannot be asked,
- * that is only logged.
+ * Ask Codex which skills it has in this workspace. Throws when a configured one is not among them, except for the deprecated
+ * `memory` block; when Codex cannot be asked, that is only logged.
  *
  * @param config the config the client was made from (with the block applied)
  * @param placed what {@link placeWorkspaceSkills} returned
@@ -172,7 +197,7 @@ export async function confirmWorkspaceSkills(
     const others = loaded.filter((other) => other.name === skill.name && other.path !== dir).map((other) => other.path);
     if (others.length > 0) log.warn(`Codex has more than one skill called "${skill.name}" and shows the model all of them`, { configured: dir, others });
   }
-  confirmSkills(expected, { loaded });
+  confirmSkills(expected, { loaded }, { strict: prepared.includeProject });
 }
 
 const real = (file: string): Promise<string> => realpath(file).catch(() => file);

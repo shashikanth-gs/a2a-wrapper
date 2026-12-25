@@ -2,15 +2,16 @@
  * An ACP agent that writes down what it is given, for the tests of the `workspace` block. Used by workspace.test.ts and by
  * scripts/check-workspace/acp.test.mjs.
  *
- *   node recording-agent.mjs <record file> [--system-prompt] [--commands=a,b] [--later=c]
+ *   node recording-agent.mjs <record file> [--system-prompt] [--commands=a,b] [--later=c] [--when-told]
  *
  * Each line of the record file is `{ method, params, skills }` of a session/new or session/prompt, with the skill folders
  * in the workspace at that moment. `--system-prompt` offers the ACP capability of that name. `--commands` are the slash
- * commands it publishes when a session opens, `--later` the ones it adds during the first prompt.
+ * commands it publishes when a session opens, `--later` the ones it adds during the first prompt. With `--when-told` it
+ * publishes `--commands` only when a file `<record file>.publish` appears.
  *
  * Prompts that contain "refuse" end with a refusal, and "wait" ends only when it is canceled.
  */
-import { appendFileSync, readdirSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const [file, ...flags] = process.argv.slice(2);
@@ -46,7 +47,14 @@ for await (const line of createInterface({ input: process.stdin })) {
     case "session/new":
       record(request);
       // Before the answer, as some agents do: the client does not know the id of the session yet.
-      if (commands) publish(commands);
+      if (commands && !flags.includes("--when-told")) publish(commands);
+      else if (commands) {
+        const timer = setInterval(() => {
+          if (!existsSync(`${file}.publish`)) return;
+          clearInterval(timer);
+          publish(commands);
+        }, 10).unref();
+      }
       send({ id: request.id, result: { sessionId } });
       break;
     case "session/prompt": {

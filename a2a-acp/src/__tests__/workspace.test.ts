@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { createProviderTestServer, stateName } from "@a2a-wrapper/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadAgentConfig, type AcpAgentConfig } from "../config.js";
+import { AcpProcess } from "../connection.js";
 import { AcpProvider } from "../provider.js";
 
 const agent = fileURLToPath(new URL("./fixtures/recording-agent.mjs", import.meta.url));
@@ -75,8 +76,22 @@ describe("without the block", () => {
   });
 
   it("still requires an absolute folder in acp.workingDirectory", async () => {
-    await expect(start({ acp: acp() })).rejects.toThrow("existing absolute directory");
-    await expect(start({ acp: { ...acp(), workingDirectory: "project" } })).rejects.toThrow("existing absolute directory");
+    await expect(start({ acp: acp() })).rejects.toThrow("No workspace folder: set workspace.directory");
+    await expect(start({ acp: { ...acp(), workingDirectory: "project" } })).rejects.toThrow("acp.workingDirectory must be an absolute path");
+  });
+});
+
+describe("a workspace folder that cannot be used", () => {
+  const missing = () => `folder "${join(root, "nope")}" does not exist`;
+
+  it("is named in the error with its full path, also by --check, which only connects", async () => {
+    await expect(start({ workspace: { directory: "./nope" }, acp: acp() })).rejects.toThrow(missing());
+    await expect(AcpProcess.connect(loadAgentConfig(join(root, "agent.json")).acp)).rejects.toThrow(missing());
+    await expect(start({ acp: { ...acp(), workingDirectory: join(root, "nope") } })).rejects.toThrow(missing());
+  });
+
+  it("is asked for when the block has none", async () => {
+    await expect(start({ workspace: { skills: ["./skills/pdf"] }, acp: acp() })).rejects.toThrow("No workspace folder: set workspace.directory");
   });
 });
 
@@ -99,10 +114,11 @@ describe("loadAgentConfig", () => {
     expect(() => load({ workspace: block, acp: { ...acp(), workingDirectory: root } })).toThrow("name different folders");
   });
 
-  it("keeps the memory block, and does not accept it next to workspace", () => {
-    const memory = { instructions: "./base.md" };
-    expect(load({ memory, acp: acp() }).memory).toEqual(memory);
-    expect(() => load({ memory, workspace: block, acp: acp() })).toThrow('both "workspace" and "memory"');
+  it("has no memory block: says so once and goes on without it", () => {
+    const memory = { instructions: "./base.md", skills: ["./skills/pdf"] };
+    expect(load({ memory, workspace: { directory: "./project" }, acp: acp() })).toMatchObject({ workspace: { directory: workspace } });
+    expect(lines('"memory" is not a setting of a2a-acp')).toEqual([expect.stringMatching(/\[WARN\].*use "workspace"/)]);
+    expect(load({ memory, acp: acp() })).not.toHaveProperty("memory");
   });
 });
 
@@ -189,11 +205,37 @@ describe("skills", () => {
   });
 
   it("stop the start also for a different one in another folder that agents read, but not for the same one", async () => {
-    write(workspace, { ".claude/skills/pdf/SKILL.md": skillMd("pdf") });
+    write(workspace, { ".claude/skills/pdf/SKILL.md": skillMd("pdf"), ".claude/skills/pdf/extra.md": "extra" });
     await start({ workspace: block, acp: acp() });
     expect(placed()).toEqual(["pdf"]);
     write(workspace, { ".claude/skills/pdf/SKILL.md": skillMd("pdf", "The project's own.") });
     await expect(start({ workspace: block, acp: acp() })).rejects.toThrow('the project already has a different skill called "pdf"');
+  });
+
+  it("stop the start when another agent has a different one in another folder, whichever of the two is first", async () => {
+    write(root, { "other/pdf/SKILL.md": skillMd("pdf", "Of the other agent.") });
+    const other = { ...block, skills: ["./other/pdf"] };
+    const agents = ([skills, claude]: [typeof block, boolean]) => ({
+      agentCard: { name: claude ? "Claude" : "Copilot" }, workspace: skills, acp: acp([], claude ? { skillsDirectory: ".claude/skills" } : {}),
+    });
+    await start(agents([block, false]));
+    await expect(start(agents([other, true]))).rejects.toThrow('another agent in this shared workspace uses a different skill called "pdf" (a2a-acp "Copilot"');
+    expect(placed(".claude/skills")).toEqual([]);
+    // The same skill is fine, and then nobody can bring a different one from the other side either.
+    await start(agents([block, true]));
+    expect(placed(".claude/skills")).toEqual(["pdf"]);
+    await start({ ...agents([block, false]), workspace: { ...block, skills: undefined } });
+    await expect(start(agents([other, false]))).rejects.toThrow('(a2a-acp "Claude"');
+  });
+
+  it.each([".claude/skills", "./.claude\\skills/", "agent/skills"])("move along when acp.skillsDirectory changes (%s)", async (skillsDirectory) => {
+    await start({ workspace: block, acp: acp() });
+    await start({ workspace: block, acp: acp([], { skillsDirectory }) });
+    expect([placed(), placed(skillsDirectory.replace("\\", "/"))]).toEqual([[], ["pdf"]]);
+    await start({ workspace: block, acp: acp([], { skillsDirectory }) });
+    expect(lines("changed since the last start")).toEqual([]);
+    await start({ workspace: { ...block, skills: undefined }, acp: acp() });
+    expect(placed(skillsDirectory.replace("\\", "/"))).toEqual([]);
   });
 
   it("are taken out again when the config no longer has them, and those of the project stay", async () => {
@@ -202,16 +244,6 @@ describe("skills", () => {
     expect(placed()).toEqual(["own", "pdf"]);
     await start({ workspace: { ...block, skills: undefined }, acp: acp() });
     expect(placed()).toEqual(["own"]);
-  });
-
-  it("come from the old memory block too, which skips what it cannot use", async () => {
-    const server = await start({
-      memory: { instructions: "./base.md", skills: ["./skills/pdf", "./skills/none"] }, acp: { ...acp(), workingDirectory: workspace },
-    });
-    expect(placed()).toEqual(["pdf"]);
-    await server.send({ text: "hello" });
-    expect(prompts()[0][0]).toContain("OUR TEXT");
-    expect(lines('"memory" is the old name')).toHaveLength(1);
   });
 
   it("log a warning when they have scripts and nobody can approve a command", async () => {
@@ -254,11 +286,44 @@ describe("the report of what the agent has", () => {
     expect(lines("does not list")).toEqual([expect.stringMatching(/\[WARN\].*"skills":\["docx"\],"folder":"\.agents\/skills"/)]);
   });
 
-  it("says that it could not check when the agent publishes no list", async () => {
+  const noList = "could not check which skills the agent loaded";
+
+  it("says once that it could not check when the agent publishes no list", async () => {
     const server = await start({ workspace: two, acp: acp() });
     await server.send({ contextId: "a", text: "hello" });
     await server.send({ contextId: "b", text: "hello" });
-    expect(lines("could not check which skills the agent loaded")).toHaveLength(1);
+    expect(lines(noList)).toHaveLength(1);
+  });
+
+  it.each([["pdf,docx", 0], ["pdf", 1]])("still comes when the list does, after the first answer (%s)", async (commands, warnings) => {
+    const server = await start({ workspace: two, acp: acp([`--commands=${commands}`, "--when-told"]) });
+    await server.send({ contextId: "a", text: "hello" });
+    expect(lines(noList)).toHaveLength(1);
+    write(root, { "record.jsonl.publish": "" });
+    await vi.waitFor(() => expect(lines("skills the agent lists")).toHaveLength(1));
+    await server.send({ contextId: "a", text: "hello" });
+    expect(lines("skills the agent lists")).toHaveLength(1);
+    expect(lines("does not list")).toHaveLength(warnings);
+    expect(lines(noList)).toHaveLength(1);
+  });
+
+  it("does not come from a canceled message, which may have been too short for a list", async () => {
+    const server = await start({ workspace: two, acp: acp(["--commands=pdf", "--when-told"]) });
+    const canceled = async () => {
+      const live = server.startStream({ contextId: "a", text: "wait" });
+      await vi.waitFor(() => expect(live.events.some((event) => event.payload.$case === "artifactUpdate")).toBe(true));
+      await server.cancel(live.events.find((event) => event.payload.$case === "task").payload.value.id);
+      await live.done;
+    };
+    await canceled();
+    expect(lines(noList)).toEqual([]);
+    write(root, { "record.jsonl.publish": "" });
+    await canceled();
+    expect(lines("does not list")).toEqual([]);
+    await server.send({ contextId: "a", text: "hello" });
+    expect(sessions()).toHaveLength(1);
+    await vi.waitFor(() => expect(lines("does not list")).toEqual([expect.stringContaining('"skills":["docx"]')]));
+    expect(lines(noList)).toEqual([]);
   });
 });
 

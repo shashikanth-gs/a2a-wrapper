@@ -6,18 +6,21 @@
  *
  * - instructions into `system_instructions`, as the text that is appended to the SDK's own prompt (the form that replaces it
  *   would also remove what tells the model about its skills): `antigravity.systemInstructions`, then the project's
- *   `AGENTS.md` and `GEMINI.md`, then the block's.
+ *   `AGENTS.md` and `GEMINI.md` (from the root of its repository down to the workspace), then the block's.
  * - skills into `skills_paths`, one absolute path per skill: `antigravity.skillsPaths`, then the block's, then the project's.
  *
  * The SDK cannot be asked which skills it loaded. The log says what it was given.
  */
 
-import { realpathSync } from "node:fs";
+import { promises as fs, realpathSync } from "node:fs";
 import path from "node:path";
 import {
   besideConfigured,
+  describeSource,
   findProjectSkills,
   joinInstructions,
+  parseSkillManifest,
+  prepareWorkspace,
   readProjectInstructions,
   type PreparedSkill,
   type PreparedWorkspace,
@@ -35,6 +38,10 @@ const PROJECT_SKILLS = [".agents/skills"];
 export class SessionWorkspace {
   /** The project's skills when they last fitted next to the configured ones. */
   private projectSkills: PreparedSkill[] = [];
+  /** The skills in `antigravity.skillsPaths`, as they were at start. */
+  private operatorSkills: OperatorSkill[] = [];
+  /** Project skills the log already said are left out. */
+  private readonly leftOut = new Set<string>();
   /** What the log last said was handed over. */
   private reported = "";
 
@@ -50,6 +57,7 @@ export class SessionWorkspace {
    */
   async settings(atStart = false): Promise<SessionSettings> {
     const { directory, includeProject, instructions } = this.prepared;
+    if (atStart) await this.readSkillsPaths();
     if (includeProject) await this.readProjectSkills(atStart);
     const project = includeProject && directory ? await readProjectInstructions(directory, PROJECT_INSTRUCTIONS) : [];
 
@@ -82,11 +90,55 @@ export class SessionWorkspace {
   private async readProjectSkills(atStart: boolean): Promise<void> {
     const found = await findProjectSkills(this.prepared, PROJECT_SKILLS);
     try {
-      this.projectSkills = besideConfigured(this.prepared.skills, found).filter((skill) => !this.inSkillsPaths(skill));
+      const beside: PreparedSkill[] = [];
+      for (const skill of besideConfigured(this.prepared.skills, found)) {
+        if (!this.inSkillsPaths(skill) && !(await this.replacedByOperator(skill))) beside.push(skill);
+      }
+      this.projectSkills = beside;
     } catch (error) {
       if (atStart) throw error;
       log.warn(`${(error as Error).message} Until then sessions get the project skills there were before.`);
     }
+  }
+
+  /**
+   * The SDK gets `antigravity.skillsPaths` as they are. When a different skill there has the name of a configured one, nobody
+   * would know which of the two the agent uses.
+   */
+  private async readSkillsPaths(): Promise<void> {
+    this.operatorSkills = await skillsAt(this.config.skillsPaths ?? []);
+    for (const skill of this.prepared.skills) {
+      const other = await this.differentOperatorSkill(skill);
+      if (!other) continue;
+      const problem = `two different skills are called "${skill.name}": ${other.dir} (antigravity.skillsPaths) and ` +
+        `${describeSource(skill.source)}. Rename one of them, or remove one from the config.`;
+      if (this.prepared.includeProject) throw new Error(problem);
+      log.warn(problem);
+    }
+  }
+
+  /** Whether the operator has a skill of this name in `antigravity.skillsPaths`. That one is used, and not the project's. */
+  private async replacedByOperator(skill: PreparedSkill): Promise<boolean> {
+    if (!this.operatorSkills.some((other) => hasName(other, skill))) return false;
+    const other = await this.differentOperatorSkill(skill);
+    const key = `${skill.source.path}\0${skill.hash}`;
+    if (other && !this.leftOut.has(key)) {
+      this.leftOut.add(key);
+      log.warn(`The project's skill "${skill.name}" (${skill.source.path}) is left out: antigravity.skillsPaths has a different ` +
+        `one with that name (${other.dir}).`);
+    }
+    return true;
+  }
+
+  private async differentOperatorSkill(skill: PreparedSkill): Promise<OperatorSkill | undefined> {
+    for (const other of this.operatorSkills) {
+      if (!hasName(other, skill)) continue;
+      // Core reads it like a configured skill. One that it cannot read is not the same as one that it could.
+      other.hash ??= prepareWorkspace({ workspace: { skills: [other.dir] }, stateDir: this.prepared.stateDir })
+        .then((read) => read?.skills[0]?.hash, () => undefined);
+      if ((await other.hash) !== skill.hash) return other;
+    }
+    return undefined;
   }
 
   /** `antigravity.skillsPaths` may already name the project's skills: a folder of skills, or one skill. */
@@ -109,6 +161,35 @@ export class SessionWorkspace {
     this.reported = text;
     log.info("Handed to the SDK for new sessions", given);
   }
+}
+
+/** A skill in `antigravity.skillsPaths`. */
+interface OperatorSkill {
+  dir: string;
+  /** What the SDK may call it: the name of its folder, and the one in its `SKILL.md`. Lower case. */
+  names: string[];
+  /** The same as {@link PreparedSkill.hash}. Read when a name is used twice. */
+  hash?: Promise<string | undefined>;
+}
+
+const hasName = (other: OperatorSkill, skill: PreparedSkill): boolean => other.names.includes(skill.name.toLowerCase());
+
+/** The skills these paths stand for: each is a skill folder, or a folder of them. What is not there is left to the SDK. */
+async function skillsAt(paths: string[]): Promise<OperatorSkill[]> {
+  const out: OperatorSkill[] = [];
+  const add = async (dir: string): Promise<boolean> => {
+    const manifest = await fs.readFile(path.join(dir, "SKILL.md"), "utf8").catch(() => undefined);
+    if (manifest === undefined) return false;
+    const { name } = parseSkillManifest(manifest).rawFrontmatter;
+    out.push({ dir, names: [path.basename(dir), ...(typeof name === "string" ? [name] : [])].map((n) => n.toLowerCase()) });
+    return true;
+  };
+  for (const configured of paths) {
+    const root = path.resolve(configured);
+    if (await add(root)) continue;
+    for (const name of await fs.readdir(root).catch(() => [])) await add(path.join(root, name));
+  }
+  return out;
 }
 
 function realOr(dir: string): string {

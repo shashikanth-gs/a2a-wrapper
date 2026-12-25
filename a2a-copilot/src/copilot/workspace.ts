@@ -23,7 +23,7 @@ import { permissionInteraction, permissionResult, rejection } from "./interactio
 import { sessionHooks } from "./session-options.js";
 import type { CopilotClientLike } from "./types.js";
 
-/** The instruction files at the top of a project that Copilot reads. */
+/** The instruction files Copilot reads, in the workspace and in the folders above it up to the root of the repository. */
 const INSTRUCTION_FILES = [".github/copilot-instructions.md", "AGENTS.md", "CLAUDE.md"];
 /** Where Copilot looks for a project's skills, in its order. */
 const SKILL_FOLDERS = [".github/skills", ".agents/skills", ".claude/skills"];
@@ -38,7 +38,7 @@ export async function readProjectSkills(prepared: PreparedWorkspace): Promise<Pr
 export async function readProjectText(prepared: PreparedWorkspace): Promise<string | undefined> {
   if (!prepared.includeProject || !prepared.directory) return undefined;
   const files = await readProjectInstructions(prepared.directory, INSTRUCTION_FILES);
-  return files.length > 0 ? files.map(({ file, text }) => `From ${file} in the workspace:\n\n${text.trim()}`).join("\n\n") : undefined;
+  return files.length > 0 ? files.map(({ file, text }) => `From ${file}:\n\n${text.trim()}`).join("\n\n") : undefined;
 }
 
 /**

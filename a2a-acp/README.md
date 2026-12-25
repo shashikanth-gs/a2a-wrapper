@@ -89,10 +89,10 @@ Most ACP agents read `.agents/skills`, among them Copilot CLI, OpenCode, Codex, 
 
 What to know:
 
-- **The copies stay out of Git.** Each copied skill has its own `.gitignore`, so `git status` does not show it. A skill you take out of the list is removed from the workspace at the next start.
-- **Same name in the project.** If the project has a different skill with the name of a configured one, the server does not start and names both. It looks in `.agents/skills`, `.claude/skills`, `.github/skills`, `.opencode/skills`, `.kiro/skills` and `.gemini/skills`, because many agents read more than one of them.
-- **Several agents in one folder.** Each agent gets its own instructions. Skills in `.agents/skills` are visible to every agent that reads this folder. A copy stays as long as one of the agents needs it. Two agents cannot use different skills with the same name in one folder.
-- **Check.** ACP has no request that lists the loaded skills. Many agents publish them as slash commands. During the first message the log says which configured skills the agent lists, and warns about those it does not list. The server runs in both cases, because some agents never list skills.
+- **The copies stay out of Git.** Each copied skill has its own `.gitignore`, so `git status` does not show it. A skill you take out of the list is removed from the workspace at the next start. When you change `acp.skillsDirectory` or `workspace.directory`, the copies move along.
+- **Same name in the project.** If the project has a different skill with the name of a configured one, the server does not start and names both. It looks in `.agents/skills`, `.claude/skills`, `.github/skills`, `.opencode/skills`, `.kiro/skills` and `.gemini/skills`, because many agents read more than one of them. In a Git repository it also looks in these folders above the workspace, up to the root of the repository.
+- **Several agents in one folder.** Each agent gets its own instructions. Skills in `.agents/skills` are visible to every agent that reads this folder. A copy stays as long as one of the agents needs it. Two agents cannot use different skills with the same name in one workspace, also when their `acp.skillsDirectory` differs: the second one does not start.
+- **Check.** ACP has no request that lists the loaded skills. Many agents publish them as slash commands. Once the agent has published its list, the log says which configured skills are on it, and warns about those that are missing. If there is no list after the first answer, the log says that too. The server runs in all cases, because some agents never list skills.
 - **Scripts.** Loading a skill does not allow its scripts to run. The agent asks as for any other command, and the request goes to the A2A client. With `interactions.mode` set to `auto` nobody is asked, and the wrapper logs a warning when a skill has scripts.
 - **Instructions in front of the first message** are part of the conversation, so an agent that shortens a long conversation can shorten them too. A slash command works from the second message on.
 - **Changes** to the block apply at the next start of the server.
@@ -103,8 +103,6 @@ What to know:
 ```sh
 npx a2a-acp --agent-json agent.json --fetch-skills
 ```
-
-`memory` is the old name for the instructions and skills of this block. It still works.
 
 ### Kiro and skills
 

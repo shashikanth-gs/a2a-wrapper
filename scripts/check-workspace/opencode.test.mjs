@@ -120,7 +120,7 @@ test("two agents share a folder: each has its own instructions, and a skill both
   const [a, b] = await Promise.all([start(one), start(two)]);
   assert.equal(a.failed, false, a.output);
   assert.equal(b.failed, false, b.output);
-  assert.equal(JSON.parse(readText(ws, ".agents/skills/local-skill/.a2a-wrapper.json")).agents.length, 2);
+  assert.equal(Object.keys(JSON.parse(readText(ws, ".agents/skills/local-skill/.a2a-wrapper.json")).agents).length, 2);
   await send(a, "hello");
   reached(OURS.instructions, OURS.local, OURS.git, PROJECT.claude);
   missed("OTHER_INSTRUCTIONS");
@@ -167,6 +167,32 @@ test("a different project skill with the name of a configured one stops the star
   assert.match(wrapper.output, /the project already has a different skill called \\?"local-skill/);
   assert.equal(readText(ws, file), text);
   assert.equal(changes(ws), "");
+});
+
+test("the same skill in the project is used from there, under the name OpenCode has for it", { skip }, async () => {
+  const setup = operator("");
+  const file = (name) => readText(setup.dir, "skills/local-skill", name);
+  // OpenCode 2.x names a skill after its folder, not after what its SKILL.md says.
+  const ws = project({ files: { ".claude/skills/renamed/SKILL.md": file("SKILL.md"), ".claude/skills/renamed/EXTRA.md": file("EXTRA.md") } });
+  const wrapper = await start({ ...setup, workspace: { ...setup.workspace, directory: ws } });
+  assert.equal(wrapper.failed, false, wrapper.output);
+  await send(wrapper, "hello");
+  reached(OURS.local, OURS.git);
+  assert.deepEqual(readdirSync(path.join(ws, ".agents/skills")).sort(), ["git-skill", "project-agents"]);
+  await wrapper.stop();
+});
+
+test("the old memory block goes on with the copy an earlier release made, and brings it up to date", { skip }, async () => {
+  const old = ".opencode/skills/local-skill";
+  const ws = project({ files: { [`${old}/SKILL.md`]: skillMd("local-skill", "TEXT_FROM_BEFORE") } });
+  const { dir } = operator(ws);
+  const wrapper = await start({ dir }, { opencode: { baseUrl: server.base, projectDirectory: ws }, memory: { instructions: "./base.md", skills: ["./skills/local-skill"] } });
+  assert.equal(wrapper.failed, false, wrapper.output);
+  await send(wrapper, "hello");
+  reached(OURS.instructions, OURS.local);
+  missed("TEXT_FROM_BEFORE");
+  assert.equal(readText(ws, old, "EXTRA.md"), "extra\n");
+  await wrapper.stop();
 });
 
 test("a skill that the server takes from somewhere else stops the start", { skip }, async () => {

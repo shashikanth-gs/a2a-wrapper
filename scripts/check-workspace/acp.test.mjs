@@ -94,6 +94,13 @@ describe("a scripted ACP agent", () => {
     assert.ok(!skillsIn(workspace).includes("local-skill"));
   });
 
+  test("--check names a workspace folder that does not exist", async () => {
+    const dir = write(scratch("config"), { "agent.json": JSON.stringify({ workspace: { directory: "./nope" }, acp: scripted().acp }) });
+    const { code, output } = await runCommand("a2a-acp", ["--agent-json", path.join(dir, "agent.json"), "--check"], { env: isolatedEnv(scratch("home")) });
+    assert.equal(code, 1);
+    assert.equal(output.trim(), `The workspace folder "${path.join(dir, "nope")}" does not exist (workspace.directory or acp.workingDirectory).`);
+  });
+
   test("two agents in one folder have their own instructions and leave each other's skills alone", async () => {
     const workspace = project();
     const env = isolatedEnv(scratch("home"));
@@ -119,6 +126,10 @@ describe("a scripted ACP agent", () => {
     const third = await startWrapper("a2a-acp", { config: { ...config("c", ["./both"]), acp: scripted().acp }, dir: other, env });
     assert.equal(third.failed, true);
     assert.match(third.output, /another agent in this shared workspace uses a different skill called "both"/);
+    // Also not in a folder of its own: the others may read that one too.
+    const elsewhere = await startWrapper("a2a-acp", { config: { ...config("c", ["./both"]), acp: { ...scripted().acp, skillsDirectory: ".claude/skills" } }, dir: other, env });
+    assert.equal(elsewhere.failed, true);
+    assert.match(elsewhere.output, /another agent in this shared workspace uses a different skill called "both"/);
     unchanged(workspace);
     await Promise.all([a.stop(), b.stop()]);
   });

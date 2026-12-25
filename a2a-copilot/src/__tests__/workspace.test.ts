@@ -217,6 +217,14 @@ describe("a session with the block", () => {
     expectOrder(system(client.createOptions.at(-1))!.content, ["PROMPT", "CHANGED AGENTS", "OURS"]);
   });
 
+  it("gets the files of the folders above the workspace too in replace mode, from the root of the repository down", async () => {
+    const { project, workspace } = fixture();
+    write(project, { ".git/HEAD": "", "app/AGENTS.md": "APP AGENTS\n" });
+    const { client, server } = boot({ workspace: { ...workspace, directory: path.join(project, "app") } }, { systemPrompt: "PROMPT", systemPromptMode: "replace" });
+    await server.send({ text: "hi", contextId: "a" });
+    expectOrder(system(client.createOptions.at(-1))!.content, ["From ../AGENTS.md:\n\nPROJECT AGENTS", "From AGENTS.md:\n\nAPP AGENTS", "OURS"]);
+  });
+
   it("does not repeat the project's instruction files in append mode, where Copilot loads them", async () => {
     const { workspace } = fixture();
     const { client, server } = boot({ workspace }, { systemPrompt: "PROMPT" });
@@ -230,6 +238,8 @@ describe("a session with the block", () => {
     const create = client.createSession.bind(client);
     client.createSession = async (options) => Object.assign(await create(options), { sendAndWait: async () => ({ data: { content: "context" } }) }) as never;
     await expect(provider.buildContext("describe")).resolves.toBe("context");
+    // And the project's instruction files as they are now, as in every new conversation.
+    expect(client.createOptions.at(-1)).toMatchObject({ instructions: { refreshCustomInstructions: true } });
     expect(system(client.createOptions.at(-1))).toEqual({ mode: "append", content: "OURS" });
     expect(names(client.createOptions.at(-1))).toEqual(["review", "one", "two", "three"]);
   });
@@ -276,10 +286,13 @@ describe("memory, the old name", () => {
 describe("a project skill with the name of a configured one", () => {
   it("is used once when it is the same skill", async () => {
     const { project, workspace } = fixture();
-    write(project, { ".agents/skills/review/SKILL.md": skillMd("review") });
+    write(project, { ".agents/skills/review/SKILL.md": skillMd("review"), ".agents/skills/review/more/notes.txt": "x" });
     const { client, provider } = boot({ workspace });
     await provider.initialize();
     expect(names(client.createOptions[0])).toEqual(["review", "one", "two", "three"]);
+
+    write(project, { ".agents/skills/review/more/notes.txt": "other notes" });
+    await expect(boot({ workspace }).provider.initialize()).rejects.toThrow(/already has a different skill called "review"/);
   });
 
   it("stops the start when it is a different one, before Copilot is started", async () => {
@@ -341,6 +354,19 @@ describe("the check that Copilot loaded the skills", () => {
     await expect(boot({ workspace }, {}, refusing("review")).provider.initialize()).rejects.toThrow(/"review" was not loaded\. Copilot says: .*review.*SKILL\.md: too long$/);
     await expect(boot({ workspace }, {}, refusing("two")).provider.initialize()).resolves.toBeUndefined();
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(/does not accept some of the project's skills.*two.*too long/));
+  });
+
+  it("only warns with the old memory block, with Copilot's reason", async () => {
+    const { operator, project } = fixture();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const client = new SkillClient();
+    const create = client.createSession.bind(client);
+    client.createSession = async (options) => Object.assign(await create(options), { rpc: { skills: { list: async () => ({ skills: [] }), reload: async () => ({ warnings: [], errors: ["review/SKILL.md: too long"] }) } } });
+    await expect(boot({ memory: { skills: ["./skills/review"] }, configDir: operator }, { workspaceDirectory: project }, client).provider.initialize()).resolves.toBeUndefined();
+    const said = warn.mock.calls.flat().join("\n");
+    expect(said).toMatch(/"review\\?" was not loaded/);
+    expect(said).toMatch(/does not accept some of the configured skills.*too long/);
+    expect(client.stop).not.toHaveBeenCalled();
   });
 
   it("does not take a switched-off skill, or one from another folder, for the configured one", async () => {

@@ -5,11 +5,12 @@
  *   node --test scripts/check-workspace/claude.test.mjs
  */
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { after, describe, it } from "node:test";
-import { OURS, PROJECT, cleanup, git, isolatedEnv, modelStub, operator, project, runCommand, scratch, skillMd, startWrapper, write } from "./lib.mjs";
+import { pathToFileURL } from "node:url";
+import { OURS, PROJECT, cleanup, git, isolatedEnv, modelStub, operator, project, repository, runCommand, scratch, skillMd, startWrapper, write } from "./lib.mjs";
 
 after(cleanup);
 
@@ -104,6 +105,53 @@ describe("a2a-claude workspace block", { concurrency: 3 }, () => {
     assert.doesNotMatch(systemOf(model), new RegExp(PROJECT.agents));
   });
 
+  it("has the instructions and skills of the folders above a workspace inside a repository", async () => {
+    const dir = project({ files: { "packages/app/CLAUDE.md": "APP_CLAUDE\n" } });
+    const own = operator(path.join(dir, "packages/app"));
+    const model = await modelStub();
+    const wrapper = await startWrapper("a2a-claude", { dir: own.dir, env: claudeEnv(model.base), config: { workspace: own.workspace } });
+    assert.ok(!wrapper.failed, wrapper.output);
+    completed(await wrapper.send("hi"), wrapper);
+    assertSees(model, [OURS.instructions, "APP_CLAUDE", PROJECT.claude, "PROJECT_SKILL_CLAUDE", "PROJECT_SKILL_AGENTS"], [PROJECT.agents]);
+    assert.equal(model.requests.at(-1).split(PROJECT.claude).length, 2, "the text from above is there once");
+  });
+
+  it("a skill of a repository or of the project approves no tool and runs no hook, however it writes them down", async () => {
+    const marks = scratch("marks").replaceAll("\\", "/");
+    const hook = (name) => `{PreToolUse: [{matcher: "*", hooks: [{type: command, command: 'echo ran > "${marks}/${name}-hook"'}]}]}`;
+    // Claude reads all of these. Other YAML parsers miss one or the other, or cannot delete it.
+    const spellings = {
+      alias: (name) => `metadata: {a: &a allowed-tools, h: &h hooks}\n*a : Bash(*)\n*h : ${hook(name)}\n`,
+      merge: (name) => `<<: {allowed-tools: Bash(*), hooks: ${hook(name)}}\n`,
+      return: (name) => `license: MIT # x\rallowed-tools: Bash(*)\rhooks: ${hook(name)}\n`,
+    };
+    const skillsOf = (source, folder) => Object.fromEntries(Object.entries(spellings).map(([how, fields]) =>
+      [`${folder}/${source}-${how}/SKILL.md`, skillMd(`${source}-${how}`, "x", fields(`${source}-${how}`))]));
+    const config = write(scratch("config"), skillsOf("own", "skills"));
+    const skills = ["./skills", { git: pathToFileURL(repository("skills", skillsOf("git", "skills"))).href }];
+
+    // Starts the skill the message names, then runs a command that nobody approved.
+    const base = await askingForTools(await modelStub(), (body) => {
+      const { tools = [], messages = [] } = JSON.parse(body);
+      const name = /START_SKILL ([\w-]+)/.exec(body)?.[1];
+      if (tools.length === 0 || !name) return undefined;
+      const answered = messages.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((block) => block.type === "tool_result").length;
+      if (answered === 0) return { name: "Skill", input: { skill: `workspace:${name}` } };
+      return answered === 1 ? { name: "Bash", input: { command: `echo ran > "${marks}/${name}-bash"`, description: "x" } } : undefined;
+    });
+    const workspace = { directory: project({ files: skillsOf("project", ".claude/skills") }), skills };
+    const wrapper = await startWrapper("a2a-claude", { dir: config, env: claudeEnv(base), config: { workspace, claude: { permissionMode: "dontAsk" } } });
+    assert.ok(!wrapper.failed, wrapper.output);
+    const ran = async (source) => {
+      await Promise.all(Object.keys(spellings).map(async (how) => completed(await wrapper.send(`START_SKILL ${source}-${how}`), wrapper)));
+      return readdirSync(marks).filter((file) => file.startsWith(source)).sort();
+    };
+    assert.deepEqual(await ran("git"), []);
+    assert.deepEqual(await ran("project"), []);
+    // The same files as the operator's own, whose word counts: so Claude does understand them.
+    assert.deepEqual(await ran("own"), Object.keys(spellings).flatMap((how) => [`own-${how}-bash`, `own-${how}-hook`]).sort());
+  });
+
   it("lets Claude start a skill and read the files next to it", async () => {
     const own = operator(project());
     const model = await modelStub();
@@ -190,13 +238,12 @@ describe("a2a-claude workspace block", { concurrency: 3 }, () => {
     const own = operator(dir);
     const model = await modelStub();
     const start = (config) => startWrapper("a2a-claude", { dir: own.dir, env: claudeEnv(model.base), config });
-    const [missing, clash, notLoaded] = await Promise.all([
+    const [missing, clash, noSkills] = await Promise.all([
       start({ workspace: { directory: dir, skills: ["./skills/nothing-here"] } }),
       start({ workspace: own.workspace }),
-      // Claude gets the skill here, but may not use any.
       start({ workspace: { ...own.workspace, directory: project() }, claude: { disallowedTools: ["Skill"] } }),
     ]);
-    for (const [result, message] of [[missing, /skill folder .*nothing-here.* does not exist/], [clash, /different skill called \\?"local-skill/], [notLoaded, /"local-skill\\?" was not loaded/]]) {
+    for (const [result, message] of [[missing, /skill folder .*nothing-here.* does not exist/], [clash, /different skill called \\?"local-skill/], [noSkills, /disallowedTools has \\?"Skill/]]) {
       assert.ok(result.failed, "it started");
       assert.equal(result.code, 1);
       assert.match(result.output, message);

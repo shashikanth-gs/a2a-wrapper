@@ -138,6 +138,41 @@ describe("what a session gets", () => {
     expect(names((await given())!.antigravity.skillsPaths)).toEqual(["theirs", "ours"]);
   });
 
+  it("in a folder of a repository also the files above it, those of the root first", async () => {
+    const app = join(ctx.ws, "packages", "app");
+    write(ctx.ws, {
+      ".git/HEAD": "ref: refs/heads/main\n", "AGENTS.md": "ROOT AGENTS\n", "GEMINI.md": "ROOT GEMINI\n",
+      ".agents/skills/root/SKILL.md": skillMd("root"), "packages/AGENTS.md": "MIDDLE AGENTS\n",
+      "packages/app/AGENTS.md": "APP AGENTS\n", "packages/app/.agents/skills/app/SKILL.md": skillMd("app"),
+    });
+    ctx.config.antigravity.workingDirectory = app;
+    ctx.config.workspace = { instructions: "./base.md" };
+    const spy = vi.spyOn(Object.getPrototypeOf(logger) as typeof logger, "info").mockImplementation(() => undefined);
+    const settings = (await given())!;
+    expect(settings.antigravity.systemInstructions).toBe("ROOT AGENTS\n\nROOT GEMINI\n\nMIDDLE AGENTS\n\nAPP AGENTS\n\nOURS");
+    expect(names(settings.antigravity.skillsPaths)).toEqual(["app", "root"]);
+    expect(settings.antigravity.workspaces).toEqual([app]);
+    expect(spy.mock.calls.filter(([message]) => message.includes("Handed to the SDK")).map(([, details]) => details)).toEqual([
+      { instructions: ["../../AGENTS.md", "../../GEMINI.md", "../AGENTS.md", "AGENTS.md", "workspace.instructions"], skills: [], projectSkills: ["app", "root"] },
+    ]);
+  });
+
+  it("a project skill with the name of one in antigravity.skillsPaths is left out, with one warning when it is a different one", async () => {
+    project();
+    write(ctx.ws, { ".agents/skills/same/SKILL.md": skillMd("same") });
+    write(dir, { "mine/theirs/SKILL.md": skillMd("theirs", "The operator's"), "mine/same/SKILL.md": skillMd("same") });
+    ctx.config.antigravity.skillsPaths = [join(dir, "mine")];
+    ctx.config.workspace = { skills: ["./skills/ours"] };
+    const spy = vi.spyOn(Object.getPrototypeOf(logger) as typeof logger, "warn").mockImplementation(() => undefined);
+    const { server, bridge, provider } = serve(ctx.config, [turn(C1, "1"), turn(C2, "2")]);
+    await provider.initialize();
+    await streamText(server, "a", "ctx-1");
+    await streamText(server, "b", "ctx-2");
+    expect(bridge.opened.map(({ settings }) => names(settings!.antigravity.skillsPaths))).toEqual([["mine", "ours"], ["mine", "ours"]]);
+    const said = spy.mock.calls.map(([message]) => message).filter((message) => message.includes("left out"));
+    expect(said).toEqual([expect.stringMatching(/project's skill "theirs" \(.*theirs\) is left out: antigravity\.skillsPaths has a different one.*mine.theirs/)]);
+  });
+
   it("the old memory block hands over its instructions and skills, and not the project's", async () => {
     project();
     ctx.config.memory = { instructions: "./base.md", skills: ["./skills/ours"] };
@@ -208,8 +243,41 @@ describe("what stops the start", () => {
     ctx.config.workspace = { skills: ["./skills/ours"] };
     await expect(start()).rejects.toThrow(/already has a different skill called "ours"/);
 
-    write(ctx.ws, { ".agents/skills/ours/SKILL.md": skillMd("ours") });
+    write(ctx.ws, { ".agents/skills/ours/SKILL.md": skillMd("ours"), ".agents/skills/ours/notes/extra.md": "more\n" });
     expect(names((await given())!.antigravity.skillsPaths)).toEqual(["ours"]);
+  });
+
+  it.each([
+    ["a folder of skills", "./mine", "mine/ours"],
+    ["one skill", "./mine/ours", "mine/ours"],
+    ["a skill with another folder name", "./other", "other/renamed"],
+  ])("a different skill with the name of a configured one in antigravity.skillsPaths: %s", async (_name, configured, folder) => {
+    write(dir, { "mine/ours/SKILL.md": skillMd("ours", "Another one"), "other/renamed/SKILL.md": skillMd("ours", "Another one") });
+    ctx.config.antigravity.skillsPaths = [join(dir, configured)];
+    ctx.config.workspace = { skills: ["./skills/ours"] };
+    await expect(start()).rejects.toThrow(`two different skills are called "ours": ${join(dir, folder)} (antigravity.skillsPaths) and ${join(dir, "skills", "ours")}`);
+  });
+
+  it("but not the same skill there, another one, or a folder that is not there", async () => {
+    write(dir, { "mine/ours/SKILL.md": skillMd("ours"), "mine/ours/notes/extra.md": "more\n", "mine/else/SKILL.md": skillMd("else"), "mine/README.md": "x" });
+    ctx.config.antigravity.skillsPaths = [join(dir, "mine"), join(dir, "none")];
+    ctx.config.workspace = { skills: ["./skills/ours"] };
+    expect(names((await given())!.antigravity.skillsPaths)).toEqual(["mine", "none", "ours"]);
+  });
+
+  it("the old memory block still only warns about two skills with one name", async () => {
+    write(dir, { "mine/ours/SKILL.md": skillMd("ours", "Another one") });
+    ctx.config.antigravity.skillsPaths = [join(dir, "mine")];
+    ctx.config.memory = { skills: ["./skills/ours"] };
+    expect(names((await given())!.antigravity.skillsPaths)).toEqual(["mine", "ours"]);
+  });
+
+  it("a workspace folder that does not exist, also with the old memory block, and it is not created", async () => {
+    const missing = join(dir, "later");
+    ctx.config.antigravity.workingDirectory = missing;
+    ctx.config.memory = { instructions: "./base.md" };
+    await expect(start()).rejects.toThrow(`does not exist: "${missing}"`);
+    expect(existsSync(missing)).toBe(false);
   });
 
   it("the old memory block still only warns about a skill it cannot use", async () => {

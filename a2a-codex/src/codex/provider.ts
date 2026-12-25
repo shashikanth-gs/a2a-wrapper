@@ -56,7 +56,7 @@ import {
   writableDirs,
 } from "./thread-store.js";
 import { CodexTurn, failureCode } from "./turn.js";
-import { assertInstructionsFit, confirmWorkspaceSkills, placeWorkspaceSkills, withWorkspace } from "./workspace.js";
+import { confirmWorkspaceSkills, fitInstructions, placeWorkspaceSkills, withWorkspace } from "./workspace.js";
 
 const log = logger.child("provider");
 const { version: PACKAGE_VERSION } = createRequire(import.meta.url)("../../package.json") as { version: string };
@@ -169,14 +169,10 @@ export class CodexProvider implements ProviderExecutor {
     }
 
     // 5. Construct the Codex client (MCP config and the block's instructions baked in here), and see that Codex has the skills.
+    if (this.prepared?.instructions !== undefined) this.prepared = await fitInstructions(this.config, this.prepared);
     const client = this.createClient(this.config);
-    if (this.prepared) {
-      const config = withWorkspace(this.config, this.prepared);
-      if (this.prepared.instructions !== undefined) assertInstructionsFit(config);
-      await confirmWorkspaceSkills(client, config, this.prepared, await placeWorkspaceSkills(config, this.prepared));
-    } else {
-      await placeWorkspaceSkills(this.config, undefined);
-    }
+    const placed = await placeWorkspaceSkills(this.config, this.prepared);
+    if (this.prepared) await confirmWorkspaceSkills(client, withWorkspace(this.config, this.prepared), this.prepared, placed);
     this.client = client;
     log.info("Codex client constructed", {
       workingDirectory: this.config.codex.workingDirectory,
@@ -450,17 +446,18 @@ export class CodexProvider implements ProviderExecutor {
     const codex = this.config.codex;
 
     if (!codex.workingDirectory) {
-      throw new Error("codex.workingDirectory is required. Set it in config.json or export WORKSPACE_DIR.");
+      throw new Error("No workspace folder: set workspace.directory (or codex.workingDirectory) in config.json, or export WORKSPACE_DIR.");
     }
 
     const resolved = resolvePath(codex.workingDirectory);
     if (!existsSync(resolved)) {
       throw new Error(
-        `codex.workingDirectory does not exist: "${resolved}". ` + "Ensure the path exists before starting the agent.",
+        `The workspace folder "${resolved}" does not exist (workspace.directory or codex.workingDirectory). ` +
+          "Ensure the path exists before starting the agent.",
       );
     }
     if (!statSync(resolved).isDirectory()) {
-      throw new Error(`codex.workingDirectory is not a directory: "${resolved}".`);
+      throw new Error(`The workspace folder "${resolved}" is not a directory (workspace.directory or codex.workingDirectory).`);
     }
 
     // Not in the config type (and so not in the JSON schema): a hand-written config can still carry it.

@@ -220,6 +220,19 @@ describe("the length of the instructions", () => {
     await expect(startWith(ctx.config)).rejects.toThrow(/too long for Codex/);
     expect(readdirSync(ctx.ws)).toEqual([]);
   });
+
+  it("with the old memory block they go into AGENTS.md instead, as in earlier versions", async () => {
+    const text = `${"x".repeat(140_000)} END\n`;
+    write(ctx.ws, { "AGENTS.md": "PROJECT" });
+    write(dir, { "base.md": text });
+    ctx.config.codex.developerInstructions = "THEIRS";
+    ctx.config.memory = { instructions: "./base.md" };
+    const warnings = logged("warn");
+    // Codex gets them once.
+    expect((await startWith(ctx.config)).codex.developerInstructions).toBe("THEIRS");
+    expect(readFileSync(join(ctx.ws, "AGENTS.md"), "utf8")).toBe(text);
+    expect(warnings()).toMatch(/too long for Codex.*AGENTS\.md in the workspace/);
+  });
 });
 
 describe("start", () => {
@@ -276,6 +289,69 @@ describe("start", () => {
     expect(readFileSync(join(ctx.ws, "AGENTS.md"), "utf8")).toBe("PROJECT");
     expect(existsSync(join(ctx.ws, ".agents/skills/a/SKILL.md"))).toBe(true);
     expect(warnings()).toMatch(/"memory" is the old name[\s\S]*missing/);
+  });
+
+  it("the old memory block brings the copy of an earlier version up to date", async () => {
+    // That version left no note, so the folder looks like one of the project.
+    const placed = ".agents/skills/a";
+    write(ctx.ws, { [`${placed}/SKILL.md`]: skillMd("a"), [`${placed}/scripts/run.js`]: "ONE" });
+    write(dir, { "skills/a/SKILL.md": skillMd("a"), "skills/a/scripts/run.js": "TWO", "skills/a/EXTRA.md": "extra" });
+    ctx.config.memory = { skills: ["./skills/a"] };
+    await startWith(ctx.config, codexProgram());
+    expect(readFileSync(join(ctx.ws, placed, "scripts/run.js"), "utf8")).toBe("TWO");
+    expect(readFileSync(join(ctx.ws, placed, "EXTRA.md"), "utf8")).toBe("extra");
+
+    write(dir, { "skills/a/SKILL.md": skillMd("a", "changed") });
+    await startWith(ctx.config, codexProgram());
+    expect(readFileSync(join(ctx.ws, placed, "SKILL.md"), "utf8")).toBe(skillMd("a", "changed"));
+  });
+
+  it("two agents with the old memory block and a skill of one name both start, and the last one's is there", async () => {
+    write(dir, { "one/SKILL.md": skillMd("a", "ONE"), "two/SKILL.md": skillMd("a", "TWO") });
+    const agent = (name: string): Config => ({ ...ctx.config, agentCard: { ...ctx.config.agentCard, name }, memory: { skills: [`./${name}`] } });
+    await startWith(agent("one"));
+    await startWith(agent("two"));
+    expect(readFileSync(join(ctx.ws, ".agents/skills/a/SKILL.md"), "utf8")).toBe(skillMd("a", "TWO"));
+  });
+
+  it("with the workspace block, an incomplete copy of an earlier version stops the start, and the message says to delete it", async () => {
+    write(ctx.ws, { ".agents/skills/a/SKILL.md": skillMd("a") });
+    write(dir, { "skills/a/SKILL.md": skillMd("a"), "skills/a/EXTRA.md": "extra" });
+    ctx.config.workspace = { skills: ["./skills/a"] };
+    await expect(startWith(ctx.config)).rejects.toThrow(/different skill called "a" .*old "memory" block\), delete it/);
+  });
+
+  it("the old memory block starts with a skill that Codex does not have, or that the project has in .codex/skills too", async () => {
+    write(ctx.ws, { ".codex/skills/a/SKILL.md": skillMd("a", "THEIRS") });
+    write(dir, { "skills/a/SKILL.md": skillMd("a") });
+    ctx.config.memory = { skills: ["./skills/a"] };
+    const warnings = logged("warn");
+    await startWith(ctx.config, codexProgram({ not: ["a"] }));
+    expect(warnings()).toMatch(/the project has a different skill called "a"/);
+    expect(warnings()).toMatch(/"a" was not loaded/);
+    expect(readFileSync(join(ctx.ws, ".codex/skills/a/SKILL.md"), "utf8")).toBe(skillMd("a", "THEIRS"));
+  });
+
+  it("the old memory block does not make up for a workspace folder that is missing", async () => {
+    const missing = join(dir, "typo");
+    ctx.config.codex.workingDirectory = missing;
+    ctx.config.memory = { instructions: "./base.md" };
+    await expect(startWith(ctx.config)).rejects.toThrow(/workspace folder ".*typo" does not exist/);
+    expect(existsSync(missing)).toBe(false);
+  });
+
+  it("uses the project's own copy of a skill, with all its files the same, from .codex/skills too", async () => {
+    write(ctx.ws, { ".codex/skills/a/SKILL.md": skillMd("a"), ".codex/skills/a/run.js": "1" });
+    write(dir, { "skills/a/SKILL.md": skillMd("a"), "skills/a/run.js": "1" });
+    ctx.config.workspace = { skills: ["./skills/a"] };
+    const theirs = { name: "a", path: join(realpathSync(ctx.ws), ".codex", "skills", "a", "SKILL.md"), enabled: true };
+    const output = logged("log");
+    await startWith(ctx.config, codexProgram({ more: [theirs] }));
+    expect(existsSync(join(ctx.ws, ".agents/skills/a"))).toBe(false);
+    expect(output()).toMatch(/skills loaded .*"configured":\["a"\]/);
+
+    write(ctx.ws, { ".codex/skills/a/run.js": "2" });
+    await expect(startWith(ctx.config)).rejects.toThrow(/already has a different skill called "a"/);
   });
 
   for (const folder of [".agents/skills", ".codex/skills"]) {

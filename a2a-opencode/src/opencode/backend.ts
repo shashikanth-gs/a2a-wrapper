@@ -118,6 +118,13 @@ export interface PromptBody {
 /** How long one question about skills may take: they are asked at start-up, which must not hang on them. */
 export const SKILL_CALL_TIMEOUT_MS = 10_000;
 
+/** A skill as the server has it. A 1.x server also tells its text, which can be older than the file. */
+export interface ServerSkill extends LoadedSkill {
+  description?: string;
+  /** The text after the frontmatter. */
+  content?: string;
+}
+
 /** Name → status map returned by MCP status queries. */
 export type McpStatusMap = Record<string, { status: string; error?: string }>;
 
@@ -137,7 +144,7 @@ export interface OpenCodeBackend {
 
   // Skills
   /** The skills the server has for a directory. Not `complete` while a 2.x server is still reading a folder it did not know. */
-  skillList?(directory?: string): Promise<{ skills: LoadedSkill[]; complete: boolean }>;
+  skillList?(directory?: string): Promise<{ skills: ServerSkill[]; complete: boolean }>;
   /** 1.x only: make the server read the skills of a directory again. It reads them once; a 2.x server watches the folders. */
   skillReload?(directory?: string): Promise<void>;
 

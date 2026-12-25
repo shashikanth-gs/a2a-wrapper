@@ -14,8 +14,8 @@ const response = { status: 200 };
 
 describe("1.x", () => {
   it("lists the skills of the folder, within a time limit", async () => {
-    const skills = vi.fn(async (_input: unknown, _options: unknown) => ({ data: [{ name: "a", location: "/ws/.agents/skills/a/SKILL.md", content: "x" }], response }));
-    expect(await v1({ app: { skills } }).skillList()).toEqual({ skills: [{ name: "a", path: "/ws/.agents/skills/a/SKILL.md" }], complete: true });
+    const skills = vi.fn(async (_input: unknown, _options: unknown) => ({ data: [{ name: "a", location: "/ws/.agents/skills/a/SKILL.md", description: "d", content: "x" }], response }));
+    expect(await v1({ app: { skills } }).skillList()).toEqual({ skills: [{ name: "a", path: "/ws/.agents/skills/a/SKILL.md", description: "d", content: "x" }], complete: true });
     expect(skills).toHaveBeenCalledWith({ directory: "/ws" }, { signal: expect.any(AbortSignal) });
   });
 

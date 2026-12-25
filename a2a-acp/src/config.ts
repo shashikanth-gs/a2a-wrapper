@@ -1,9 +1,11 @@
 import { dirname, isAbsolute, resolve } from "node:path";
 import { stat } from "node:fs/promises";
 import {
-  applyWorkspaceBlock, loadConfigFile,
-  type BuildAgentCardInput, type EventsConfig, type InteractionsConfig, type MemoryConfig, type OtelConfig, type WorkspaceConfig,
+  applyWorkspaceBlock, createLogger, loadConfigFile,
+  type BuildAgentCardInput, type EventsConfig, type InteractionsConfig, type OtelConfig, type WorkspaceConfig,
 } from "@a2a-wrapper/core";
+
+const log = createLogger("acp");
 
 /** Where most ACP agents look for the skills of a project. */
 export const DEFAULT_SKILLS_DIRECTORY = ".agents/skills";
@@ -32,12 +34,7 @@ export interface AcpAgentConfig extends BuildAgentCardInput {
    * several agents can share one.
    */
   workspace?: string | WorkspaceConfig;
-  /**
-   * The old name for the instructions and skills of {@link workspace}.
-   * @deprecated Use `workspace`.
-   */
-  memory?: MemoryConfig;
-  /** The folder of the config file, where relative paths in `workspace` and `memory` start. Set by {@link loadAgentConfig}. */
+  /** The folder of the config file, where relative paths in `workspace` start. Set by {@link loadAgentConfig}. */
   configDir?: string;
   session?: { maxContexts?: number; idleTimeoutMs?: number };
   timeouts?: { sessionTimeoutMs?: number; promptTimeoutMs?: number; cancelGraceMs?: number };
@@ -65,11 +62,13 @@ const defaults: BuildAgentCardInput = {
 
 export function loadAgentConfig(file: string): AcpAgentConfig {
   const configDir = dirname(resolve(file));
-  const config = applyWorkspaceBlock(loadConfigFile<AcpAgentConfig>(file), configDir, { name: "acp", directoryKey: "workingDirectory" });
+  // The name other wrappers had for the block. This one never did, but a config may be copied from one of them.
+  const { memory, ...fileConfig } = loadConfigFile<AcpAgentConfig & { memory?: unknown }>(file);
+  if (memory !== undefined) log.warn('"memory" is not a setting of a2a-acp and has no effect: use "workspace" with the same "instructions" and "skills"');
+  const config = applyWorkspaceBlock<AcpAgentConfig>(fileConfig, configDir, { name: "acp", directoryKey: "workingDirectory" });
   return {
     acp: config.acp,
     ...(config.workspace !== undefined ? { workspace: config.workspace } : {}),
-    ...(config.memory !== undefined ? { memory: config.memory } : {}),
     configDir,
     session: config.session,
     timeouts: config.timeouts,
@@ -100,9 +99,16 @@ export async function validateLaunchConfig(config: AcpLaunchConfig): Promise<voi
   if (config.args !== undefined && !isStringArray(config.args)) {
     throw new TypeError("acp.args must be an array of strings.");
   }
-  if (typeof config.workingDirectory !== "string" || !isAbsolute(config.workingDirectory) ||
-      !(await stat(config.workingDirectory).catch(() => undefined))?.isDirectory()) {
-    throw new TypeError("acp.workingDirectory must be an existing absolute directory.");
+  // `workspace.directory` arrives here too: the loader has made it absolute and copied it.
+  const directory: unknown = config.workingDirectory;
+  if (directory === undefined || directory === "") {
+    throw new TypeError("No workspace folder: set workspace.directory (or acp.workingDirectory).");
+  }
+  if (typeof directory !== "string" || !isAbsolute(directory)) {
+    throw new TypeError(`acp.workingDirectory must be an absolute path, not ${JSON.stringify(directory)}. workspace.directory can be relative to the config file.`);
+  }
+  if (!(await stat(directory).catch(() => undefined))?.isDirectory()) {
+    throw new TypeError(`The workspace folder "${directory}" does not exist (workspace.directory or acp.workingDirectory).`);
   }
   if (config.skillsDirectory !== undefined && !isPathBelow(config.skillsDirectory)) {
     throw new TypeError("acp.skillsDirectory must be a relative path to a folder in the workspace, such as .claude/skills.");

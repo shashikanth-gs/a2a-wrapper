@@ -152,7 +152,7 @@ export class ClaudeProvider implements ProviderExecutor {
     }
 
     if (prepared) {
-      this.workspace = await ClaudeWorkspace.open(prepared, this.config.claude.settingSources);
+      this.workspace = await ClaudeWorkspace.open(prepared, this.config.claude);
       this.warnAboutScripts(prepared.skills);
     }
 
@@ -192,8 +192,7 @@ export class ClaudeProvider implements ProviderExecutor {
 
   /** Loading a skill does not allow its scripts. Claude tells only the model when it refuses one, so the operator is told here. */
   private warnAboutScripts(skills: PreparedSkill[]): void {
-    const names = skills.filter((skill) => skill.hasScripts).map((skill) => skill.name);
-    if (names.length === 0) return;
+    let refused = skills.filter((skill) => skill.hasScripts);
     const { permissionMode, allowedTools = [], disallowedTools = [], sandbox } = this.config.claude;
     let fix: string;
     if (disallowedTools.includes("Bash")) {
@@ -208,9 +207,11 @@ export class ClaudeProvider implements ProviderExecutor {
     ) {
       return;
     } else {
+      refused = refused.filter((skill) => !/(^|[\s,])Bash(?![\w-])/.test(skill.allowedTools ?? ""));
       fix = 'add a rule for them to claude.allowedTools, for example "Bash(python *)". A skill of your own can also name them in its allowed-tools';
     }
-    log.warn(`Claude refuses to run the scripts of these skills with the current permissions. To allow them, ${fix}.`, { skills: names });
+    if (refused.length === 0) return;
+    log.warn(`Claude refuses to run the scripts of these skills with the current permissions. To allow them, ${fix}.`, { skills: refused.map((skill) => skill.name) });
   }
 
   /**
@@ -236,7 +237,8 @@ export class ClaudeProvider implements ProviderExecutor {
       if (skills.length > 0) {
         // Claude answers once the marketplace plugins are installed, and the SDK puts its own limits on that.
         const timeoutMs = plugins.length > 0 ? 180_000 : undefined;
-        confirmSkills(skills, await askForSkills(open, skills.map(({ skill }) => skill), timeoutMs));
+        const report = await askForSkills(open, skills.map(({ skill }) => skill), timeoutMs);
+        confirmSkills(skills, report, { strict: this.workspace!.strict });
       }
       if (plugins.length > 0) {
         // The plugins are in what a turn starts with, so this one needs a message.
@@ -446,18 +448,19 @@ export class ClaudeProvider implements ProviderExecutor {
 
     if (!claude.workingDirectory) {
       throw new Error(
-        "claude.workingDirectory is required. Set it in config.json or export WORKSPACE_DIR.",
+        "No workspace folder: set workspace.directory (or claude.workingDirectory) in config.json, or export WORKSPACE_DIR.",
       );
     }
 
     const resolved = resolvePath(claude.workingDirectory);
     if (!existsSync(resolved)) {
       throw new Error(
-        `claude.workingDirectory does not exist: "${resolved}". Ensure the path exists before starting the agent.`,
+        `The workspace folder "${resolved}" does not exist (workspace.directory or claude.workingDirectory). ` +
+        "Ensure the path exists before starting the agent.",
       );
     }
     if (!statSync(resolved).isDirectory()) {
-      throw new Error(`claude.workingDirectory is not a directory: "${resolved}".`);
+      throw new Error(`The workspace folder "${resolved}" is not a directory (workspace.directory or claude.workingDirectory).`);
     }
 
     const mode = claude.permissionMode ?? "acceptEdits";

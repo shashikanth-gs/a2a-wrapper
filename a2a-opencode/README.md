@@ -791,7 +791,7 @@ Paths start from the folder of the config file.
 
 `opencode.systemPrompt` works as before: it goes in front of the first message of a session. A 2.x server that cannot keep instructions with a session gets them there too, after the system prompt.
 
-**The project's own files stay active.** OpenCode reads them itself: `AGENTS.md`, or `CLAUDE.md` in a folder without an `AGENTS.md`, and the skills in `.opencode/skill`, `.opencode/skills`, `.claude/skills` and `.agents/skills`. The wrapper changes none of them. If the project has a different skill with the name of a configured one, the server does not start and names both.
+**The project's own files stay active.** OpenCode reads them itself: `AGENTS.md`, or `CLAUDE.md` in a folder without an `AGENTS.md`, and the skills in `.opencode/skill`, `.opencode/skills`, `.claude/skills` and `.agents/skills`. The wrapper changes none of them. If the project has the same skill as the config, OpenCode uses it from the project. If it has a different skill with the name of a configured one, the server does not start and says where that skill is. This also covers skills in subfolders of these folders, and in the same folders above the workspace up to the root of the Git repository.
 
 ```
 my-repo/
@@ -816,7 +816,8 @@ What to know:
 - **Length of the instructions.** A 2.x session keeps up to 256 KiB. With longer instructions the wrapper does not start.
 - **Changes.** The wrapper reads the instructions and skills when it starts.
 - **Scripts.** Scripts of a skill run as any other command, with the permissions of [`interactions` and `features`](#permissions-and-questions-interactions). With `features.autoApprovePermissions: false` OpenCode's permission requests are rejected, and the wrapper logs a warning when a configured skill has scripts. In `ask` mode, loading a skill and reading its files needs no approval; running its scripts does.
-- **OpenCode 1.x reads the skills of a folder once.** When a configured skill is missing there, the wrapper makes the server start over with that folder at start-up. It does not do that while a session is running in the folder: then it stops and says so.
+- **OpenCode 1.x reads the skills of a folder once.** When a configured skill is missing there or has changed, or a removed one is still there, the wrapper makes the server start over with that folder at start-up. It does not do that while a session is running in the folder. Then it stops and says so, or logs a warning when only a removed skill is left.
+- **MCP servers on OpenCode 1.x.** Starting over with a folder also drops the MCP servers that other agents registered for it. Each `a2a-opencode` looks before every turn whether its own are still there, and registers them again if not. This needs OpenCode 1.16 or later. With an earlier version, restart the other agents of that folder.
 
 `agentCard.skills` is something else: it tells callers what your agent offers. The skills of this block are for the agent and are not published.
 
@@ -826,7 +827,9 @@ What to know:
 a2a-opencode --config config.json --fetch-skills
 ```
 
-`memory` is the old name for the instructions and skills of this block. It still works. Earlier versions wrote its files into the project: `.opencode/instructions.md`, `CLAUDE.md` or `AGENTS.md`, and copies of the skills in `.opencode/skills`, `.claude/skills` or `.agents/skills`. Delete those you did not write yourself: OpenCode reads the last two instruction files as the project's own, and an old copy that differs from the configured skill stops the start.
+`memory` is the old name for the instructions and skills of this block. It still works. A problem with a skill is then a warning and does not stop the start, and a missing project folder is created.
+
+Earlier versions wrote the files of `memory` into the project: `.opencode/instructions.md`, `CLAUDE.md` or `AGENTS.md`, and copies of the skills in `.opencode/skills`, `.claude/skills` or `.agents/skills`. With `memory`, the wrapper keeps such a copy of a skill up to date. When you change to `workspace`, delete the files you did not write yourself: OpenCode reads `CLAUDE.md` and `AGENTS.md` as the project's own, and an old copy that differs from the configured skill stops the start.
 
 ## Calling Other A2A Agents
 

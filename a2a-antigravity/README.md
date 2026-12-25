@@ -873,9 +873,10 @@ everything into the config of each SDK session and writes nothing into the works
 | `workspaces` | `workspace.directory`, then `antigravity.workspaces` |
 
 **The project's own files.** `AGENTS.md` and `GEMINI.md` are read from the top of the workspace folder, and skills from its
-`.agents/skills`. Other files, such as `CLAUDE.md` and `.agents/rules`, are not added. The files are read again for every new
-or resumed conversation, so a change in the project does not need a restart. A conversation that is still open keeps what it
-started with.
+`.agents/skills`. If the workspace is a folder inside a Git repository, the ones in the folders above it are added too, up to
+the root of the repository. The instructions of the root come first. Other files, such as `CLAUDE.md` and `.agents/rules`, are
+not added. The files are read again for every new or resumed conversation, so a change in the project does not need a restart.
+A conversation that is still open keeps what it started with.
 
 **Skills.** The agent gets a complete copy of each skill, kept in `.a2a-wrapper` in the home folder of the user running the
 server (`A2A_WRAPPER_HOME` changes that). At start:
@@ -884,6 +885,8 @@ server (`A2A_WRAPPER_HOME` changes that). At start:
 - A project skill with the same name as one of yours is used once when it is the same skill. A different one stops the start.
   If it appears while the server runs, the wrapper logs a warning and new conversations get the project skills there were
   before.
+- A different skill in `antigravity.skillsPaths` with the name of one of yours stops the start too. If it has the name of a
+  project skill, the project's one is left out and the wrapper logs a warning.
 - The log lists the instructions and skills handed to the SDK. The SDK has no call that returns the skills it loaded.
 
 **Scripts in skills.** The SDK's default policy denies `run_command`, so the agent can read the scripts of a skill but not run

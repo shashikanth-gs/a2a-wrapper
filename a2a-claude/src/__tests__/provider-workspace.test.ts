@@ -3,7 +3,7 @@
  * project. That it reaches the model is shown with the real Claude Code in scripts/check-workspace/claude.test.mjs.
  */
 
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -39,6 +39,11 @@ function write(root: string, files: Record<string, string>): void {
   }
 }
 const skill = (name: string, description = `about ${name}`, more = "") => `---\nname: ${name}\ndescription: ${description}\n${more}---\n\nBody.\n`;
+/** What the wrapper warned about from here on, as one text. */
+function warnings(): () => string {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  return () => warn.mock.calls.flat().join("\n");
+}
 const filesIn = (dir: string) => readdirSync(dir, { recursive: true }).map(String).sort();
 const pluginOf = (options: QueryOptionsLike) => options.plugins![0]!.path;
 const skillsOf = (options: QueryOptionsLike) => readdirSync(join(pluginOf(options), "skills")).sort();
@@ -154,6 +159,25 @@ describe("instructions", () => {
     expect((await turnOptions()).systemPrompt).toMatchObject({ append: "OPERATOR\n\nOURS" });
   });
 
+  it("have the files of the folders above the workspace before them, up to the root of the repository", async () => {
+    write(ctx.ws, {
+      ".git/HEAD": "", "CLAUDE.md": "ROOT CLAUDE\n", "AGENTS.md": "ROOT AGENTS", "packages/AGENTS.md": "PACKAGES AGENTS",
+      "packages/app/.claude/CLAUDE.md": "OWN CLAUDE", "packages/app/AGENTS.md": "OWN AGENTS",
+    });
+    ctx.config.claude.workingDirectory = join(ctx.ws, "packages", "app");
+    ctx.config.workspace = { instructions: { text: "OURS" } };
+    const above = "From ../../CLAUDE.md:\n\nROOT CLAUDE\n\nFrom ../AGENTS.md:\n\nPACKAGES AGENTS";
+    // The workspace's own CLAUDE.md is loaded by Claude.
+    expect((await turnOptions()).systemPrompt).toMatchObject({ append: `${above}\n\nOURS` });
+
+    rmSync(join(ctx.ws, "packages/app/.claude"), { recursive: true });
+    expect((await turnOptions()).systemPrompt).toMatchObject({ append: `${above}\n\nOWN AGENTS\n\nOURS` });
+
+    // Claude reads all of them itself then.
+    ctx.config.claude.settingSources = ["project"];
+    expect((await turnOptions()).systemPrompt).toMatchObject({ append: "OURS" });
+  });
+
   it("are added to a custom system prompt", async () => {
     ctx.config.claude.customSystemPrompt = "CUSTOM";
     ctx.config.workspace = { instructions: { text: "OURS" } };
@@ -203,10 +227,10 @@ describe("skills", () => {
   });
 
   it("are used once when the project has the same skill, and stop the start when it has a different one", async () => {
-    write(ctx.ws, { ".agents/skills/ours/SKILL.md": skill("ours") });
+    write(ctx.ws, { ".agents/skills/ours/SKILL.md": skill("ours"), ".agents/skills/ours/FORMS.md": "forms" });
     expect(skillsOf(await turnOptions())).toEqual(["ours"]);
 
-    write(ctx.ws, { ".agents/skills/ours/SKILL.md": skill("ours", "something else") });
+    write(ctx.ws, { ".agents/skills/ours/FORMS.md": "other forms" });
     await expect(start(new AskableClient())).rejects.toThrow(/project already has a different skill called "ours"/);
   });
 
@@ -246,6 +270,43 @@ it('with "project" in settingSources Claude loads the project itself: ours are a
   await expect(start(new AskableClient())).rejects.toThrow(/different skill called "ours"/);
 });
 
+describe('the project\'s skills with "project" in settingSources', () => {
+  beforeEach(() => {
+    write(own, { "skills/ours/SKILL.md": skill("ours") });
+    ctx.config.claude.settingSources = ["project"];
+    ctx.config.workspace = { skills: ["./skills"] };
+  });
+
+  it("are Claude's business when they are in .claude/skills: nothing is said about leaving anything out", async () => {
+    write(ctx.ws, {
+      ".claude/skills/acts/SKILL.md": skill("acts", "x", "allowed-tools: Bash(*)\n"),
+      ".claude/skills/broken/SKILL.md": "---\nname: [\n---\n",
+      ".agents/skills/shared/SKILL.md": skill("shared", "x", "allowed-tools: Bash(*)\n"),
+    });
+    const said = warnings();
+    expect(skillsOf(await turnOptions())).toEqual(["ours", "shared"]);
+    expect(said()).not.toMatch(/acts|broken/);
+    // This one Claude gets from the wrapper, without that line.
+    expect(said()).toMatch(/skill "shared": allowed-tools .* left out/);
+
+    ctx.config.claude.settingSources = [];
+    expect(skillsOf(await turnOptions())).toEqual(["acts", "ours", "shared"]);
+    expect(said()).toMatch(/skill "acts": allowed-tools .* left out/);
+    expect(said()).toMatch(/cannot read the project's skill .*broken/);
+  });
+
+  it("are not added again when Claude has them from .claude/skills, there or closer to the workspace", async () => {
+    write(ctx.ws, {
+      ".git/HEAD": "", ".agents/skills/linked/SKILL.md": skill("linked"), ".agents/skills/closer/SKILL.md": skill("closer"),
+      ".agents/skills/only-shared/SKILL.md": skill("only-shared"), "app/.claude/skills/closer/SKILL.md": skill("closer", "of the app"),
+      "app/.agents/skills/of-app/SKILL.md": skill("of-app"), ".claude/skills/README.md": "",
+    });
+    symlinkSync(join(ctx.ws, ".agents/skills/linked"), join(ctx.ws, ".claude/skills/linked"), "junction");
+    ctx.config.claude.workingDirectory = join(ctx.ws, "app");
+    expect(skillsOf(await turnOptions())).toEqual(["of-app", "only-shared", "ours"]);
+  });
+});
+
 it("the old memory block adds its instructions and skills, not the project's files, and leaves CLAUDE.md alone", async () => {
   write(ctx.ws, { "CLAUDE.md": "PROJECT", ".claude/skills/theirs/SKILL.md": skill("theirs") });
   write(own, { "base.md": "OURS", "skills/ours/SKILL.md": skill("ours") });
@@ -258,6 +319,34 @@ it("the old memory block adds its instructions and skills, not the project's fil
   expect(options.env).toBeUndefined();
   expect(filesIn(ctx.ws)).toEqual(before);
   expect(readFileSync(join(ctx.ws, "CLAUDE.md"), "utf8")).toBe("PROJECT");
+});
+
+it("the old memory block does not stop a start that worked before", async () => {
+  write(own, { "skills/ours/SKILL.md": skill("ours") });
+  ctx.config.memory = { skills: ["./skills/ours"] };
+  const said = warnings();
+  await start(new AskableClient([], { usage: async () => ({}) }));
+  expect(said()).toMatch(/"ours" was not loaded/);
+
+  ctx.config.claude.disallowedTools = ["Skill"];
+  ctx.config.claude.enabledPlugins = { "workspace@mk": true };
+  await start(new AskableClient([{ messages: [{ type: "system", subtype: "init", plugins: [{ name: "workspace" }] }] } as FakeTurnScript]));
+  expect(said()).toMatch(/claude\.disallowedTools has "Skill"/);
+  expect(said()).toMatch(/the plugin "workspace@mk"/);
+});
+
+it("the old memory block does not make up for a workspace folder that is missing", async () => {
+  const missing = join(own, "typo");
+  ctx.config.claude.workingDirectory = missing;
+  ctx.config.memory = { instructions: "./base.md" };
+  await expect(start(new AskableClient())).rejects.toThrow(/workspace folder ".*typo" does not exist \(workspace\.directory or claude\.workingDirectory\)/);
+  expect(existsSync(missing)).toBe(false);
+});
+
+it("without any folder, the start says which setting is missing", async () => {
+  ctx.config.claude.workingDirectory = "";
+  ctx.config.workspace = { instructions: { text: "OURS" } };
+  await expect(start(new AskableClient())).rejects.toThrow("No workspace folder: set workspace.directory (or claude.workingDirectory)");
 });
 
 it("the folder of the block is used when claude.workingDirectory is empty (a config object without the loader)", async () => {
@@ -333,11 +422,21 @@ describe("the check at start", () => {
 
   it("accepts a command only for a skill that the model is not told about on purpose", async () => {
     const commandsOnly = () => new AskableClient([], { usage: async () => ({}), commands: ["compact", "workspace:ours"] });
-    // What Claude answers when "Skill" is in claude.disallowedTools.
     await expect(start(commandsOnly())).rejects.toThrow(/"ours" was not loaded/);
 
     write(own, { "skills/ours/SKILL.md": skill("ours", "about ours", "disable-model-invocation: true\n") });
     await expect(start(commandsOnly())).resolves.toBeUndefined();
+  });
+
+  it('names claude.disallowedTools when "Skill" in it is the reason, before Claude is asked', async () => {
+    ctx.config.claude.disallowedTools = ["Skill"];
+    const client = new AskableClient();
+    await expect(start(client)).rejects.toThrow('claude.disallowedTools has "Skill"');
+    expect(client.calls).toHaveLength(0);
+
+    // Without configured skills it is the operator's choice to have none.
+    ctx.config.workspace = { instructions: { text: "OURS" } };
+    await expect(start(client)).resolves.toBeUndefined();
   });
 
   it("does not stop the start when Claude cannot be asked", async () => {
@@ -368,9 +467,45 @@ describe("the check at start", () => {
   });
 });
 
+describe("a marketplace plugin that is called workspace, like the wrapper's own", () => {
+  const loaded = () => new AskableClient([{ messages: [{ type: "system", subtype: "init", plugins: [{ name: "workspace", source: "workspace@mk" }] }] } as FakeTurnScript, happyTurn("s1", "ok"), happyTurn("s1", "ok")]);
+  beforeEach(() => {
+    write(own, { "skills/ours/SKILL.md": skill("ours") });
+    ctx.config.claude.marketplaces = { mk: { source: { source: "github", repo: "o/r" } } };
+    ctx.config.claude.enabledPlugins = { "workspace@mk": true };
+  });
+
+  it("stops the start when there are skills, of the config or of the project", async () => {
+    const reason = /the plugin "workspace@mk" in claude\.enabledPlugins cannot be used together with skills/;
+    ctx.config.workspace = { skills: ["./skills/ours"] };
+    await expect(start(loaded())).rejects.toThrow(reason);
+    write(ctx.ws, { ".claude/skills/theirs/SKILL.md": skill("theirs") });
+    ctx.config.workspace = {};
+    await expect(start(loaded())).rejects.toThrow(reason);
+  });
+
+  it("is fine when it is turned off", async () => {
+    ctx.config.claude.enabledPlugins = { "workspace@mk": false };
+    ctx.config.workspace = { skills: ["./skills/ours"] };
+    await expect(start(new AskableClient())).resolves.toBeUndefined();
+  });
+
+  it("stays when the project gets its first skill later", async () => {
+    ctx.config.workspace = {};
+    const client = loaded();
+    const { server } = serve(ctx.config, [], { client });
+    await streamText(server);
+    const said = warnings();
+    write(ctx.ws, { ".claude/skills/later/SKILL.md": skill("later") });
+    await streamText(server);
+    expect(client.calls.at(-1)!.options.plugins).toBeUndefined();
+    expect(said()).toMatch(/used as they were before: the plugin "workspace@mk"/);
+  });
+});
+
 describe("skills with scripts", () => {
-  const warnings = async (claude: Partial<typeof ctx.config.claude>, interactions?: typeof ctx.config.interactions) => {
-    write(own, { "skills/ours/SKILL.md": skill("ours"), "skills/ours/scripts/run.py": "print(1)" });
+  const warnings = async (claude: Partial<typeof ctx.config.claude>, interactions?: typeof ctx.config.interactions, more = "") => {
+    write(own, { "skills/ours/SKILL.md": skill("ours", "about ours", more), "skills/ours/scripts/run.py": "print(1)" });
     ctx.config.workspace = { skills: ["./skills/ours"] };
     Object.assign(ctx.config.claude, claude);
     if (interactions) ctx.config.interactions = interactions;
@@ -392,6 +527,13 @@ describe("skills with scripts", () => {
   });
   it("are reported in dontAsk also when a person could answer, because nobody is asked", async () => {
     expect(await warnings({ permissionMode: "dontAsk" }, { mode: "ask" })).toHaveLength(1);
+  });
+  it.each(["Bash(python *)", "Read, Bash", "[Read, 'Bash(python *)']"])("are not reported when the skill allows them itself: %s", async (rule) => {
+    expect(await warnings({}, undefined, `allowed-tools: ${rule}\n`)).toEqual([]);
+  });
+  it("are reported when what the skill allows is something else, or does not help", async () => {
+    expect(await warnings({}, undefined, "allowed-tools: Read BashOutput\n")).toHaveLength(1);
+    expect((await warnings({ permissionMode: "plan" }, undefined, "allowed-tools: Bash\n")).at(-1)).toContain("claude.permissionMode");
   });
   it.each([
     ["a Bash rule", { allowedTools: ["Bash(python *)"] }, undefined],

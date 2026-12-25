@@ -298,7 +298,7 @@ Paths start from the folder of the config file.
 | `instructions` | As `developer_instructions`, after the text of `codex.developerInstructions` |
 | `skills` | Copied into `<workspace>/.agents/skills/<name>`, where Codex looks for them |
 
-**The project's own files stay active.** Codex reads `AGENTS.md` and `.agents/skills` in the workspace and in the folders above it up to the root of the Git repository, and `.codex/skills`. The wrapper does not change any of them. If the project has a different skill with the name of a configured one in `.agents/skills` or `.codex/skills` of the workspace, the server does not start and names both.
+**The project's own files stay active.** Codex reads `AGENTS.md`, `.agents/skills` and `.codex/skills` in the workspace and in the folders above it up to the root of the Git repository. The wrapper does not change any of them. If one of these folders has a different skill with the name of a configured one, the server does not start and names both. If it has the same skill, that copy is used.
 
 ```
 your-repo/
@@ -329,7 +329,14 @@ What to know:
 a2a-codex --config config.json --fetch-skills
 ```
 
-`memory` is the old name for the instructions and skills of this block. It still works. Earlier versions wrote its instructions to `AGENTS.md` in the workspace. If that copy is still there, delete it, or Codex gets the text twice.
+### The old `memory` block
+
+`memory` is the old name for the instructions and skills of this block. It still works. A missing file, or a skill that Codex did not load, is only a warning with it. Its skills overwrite a folder of the same name in `.agents/skills` of the workspace. Instructions that are too long for the command line replace the text of `AGENTS.md` in the workspace. Codex reads the first 32 KiB of that file, unless `project_doc_max_bytes` in `codex.configOverrides` is higher.
+
+Earlier versions copied the instructions and skills into the workspace. Delete what is left of that:
+
+- `AGENTS.md`, if its text is that of your instructions file. Otherwise Codex gets the text twice.
+- When you move to `workspace`: the folder `.agents/skills/<name>` of each configured skill, if it has no `.a2a-wrapper.json` in it. With `workspace`, the server does not start while the old copy differs from the configured skill.
 
 ## MCP Support Matrix
 
