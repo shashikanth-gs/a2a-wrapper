@@ -42,6 +42,7 @@ import {
 import type { AgentConfig, McpStdioServerConfig } from "../config/types.js";
 import { logger } from "../utils/logger.js";
 import { applyAllowAll, describeAllowAll, isAllowAll } from "./allow-all.js";
+import { CODEX_BACKEND_PATHS } from "./backend-paths.js";
 import { createCodexClient } from "./client-factory.js";
 import type { CodexClientLike, CodexThreadLike } from "./client-factory.js";
 import { sanitizeMessage } from "./event-mapper.js";
@@ -138,6 +139,7 @@ export class CodexProvider implements ProviderExecutor {
       memory: this.config.memory,
       configDir: this.config.configDir,
       directory: this.config.codex.workingDirectory,
+      formerInstructions: CODEX_BACKEND_PATHS.instructionsPath,
     });
     if (!this.config.codex.workingDirectory && this.prepared?.directory) this.config.codex.workingDirectory = this.prepared.directory;
 

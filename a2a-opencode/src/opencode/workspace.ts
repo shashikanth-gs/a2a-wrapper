@@ -49,18 +49,18 @@ export interface Placement {
   strict: boolean;
 }
 
-/** Where the releases before the `workspace` block copied the skills of `memory`: it depended on the name of the model. */
-function formerFolder(model = ""): string {
-  if (/\bclaude\b/i.test(model)) return WELL_KNOWN_PATHS.claude.skillsBaseDir;
-  if (/\bcodex\b/i.test(model)) return WELL_KNOWN_PATHS.codex.skillsBaseDir;
-  return WELL_KNOWN_PATHS.opencode.skillsBaseDir;
+/** Where the releases before the `workspace` block copied what is in `memory`: it depended on the name of the model. */
+export function formerPaths(model = ""): { instructionsPath: string; skillsBaseDir: string } {
+  if (/\bclaude\b/i.test(model)) return WELL_KNOWN_PATHS.claude;
+  if (/\bcodex\b/i.test(model)) return WELL_KNOWN_PATHS.codex;
+  return WELL_KNOWN_PATHS.opencode;
 }
 
 const placeOptions = (config: AgentConfig): PlaceOptions => ({
   folder: SKILLS_FOLDER,
   agent: agentId("a2a-opencode", config),
   reads: OTHER_FOLDERS,
-  formerly: formerFolder(config.opencode?.model),
+  formerly: formerPaths(config.opencode?.model).skillsBaseDir,
   apart: true,
 });
 

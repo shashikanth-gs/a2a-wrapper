@@ -156,6 +156,7 @@ export {
   placeSkills,
   skillsOfOthers,
   nameInWorkspace,
+  isSameSkill,
   agentId,
   confirmSkills,
 } from "./workspace/index.js";

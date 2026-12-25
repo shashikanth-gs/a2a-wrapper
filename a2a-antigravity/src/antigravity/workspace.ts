@@ -20,7 +20,7 @@ import {
   findProjectSkills,
   joinInstructions,
   parseSkillManifest,
-  prepareWorkspace,
+  isSameSkill,
   readProjectInstructions,
   type PreparedSkill,
   type PreparedWorkspace,
@@ -91,7 +91,7 @@ export class SessionWorkspace {
     const found = await findProjectSkills(this.prepared, PROJECT_SKILLS);
     try {
       const beside: PreparedSkill[] = [];
-      for (const skill of besideConfigured(this.prepared.skills, found)) {
+      for (const skill of await besideConfigured(this.prepared.skills, found)) {
         if (!this.inSkillsPaths(skill) && !(await this.replacedByOperator(skill))) beside.push(skill);
       }
       this.projectSkills = beside;
@@ -133,10 +133,7 @@ export class SessionWorkspace {
   private async differentOperatorSkill(skill: PreparedSkill): Promise<OperatorSkill | undefined> {
     for (const other of this.operatorSkills) {
       if (!hasName(other, skill)) continue;
-      // Core reads it like a configured skill. One that it cannot read is not the same as one that it could.
-      other.hash ??= prepareWorkspace({ workspace: { skills: [other.dir] }, stateDir: this.prepared.stateDir })
-        .then((read) => read?.skills[0]?.hash, () => undefined);
-      if ((await other.hash) !== skill.hash) return other;
+      if (!(await isSameSkill(skill, other.dir))) return other;
     }
     return undefined;
   }
@@ -168,8 +165,6 @@ interface OperatorSkill {
   dir: string;
   /** What the SDK may call it: the name of its folder, and the one in its `SKILL.md`. Lower case. */
   names: string[];
-  /** The same as {@link PreparedSkill.hash}. Read when a name is used twice. */
-  hash?: Promise<string | undefined>;
 }
 
 const hasName = (other: OperatorSkill, skill: PreparedSkill): boolean => other.names.includes(skill.name.toLowerCase());

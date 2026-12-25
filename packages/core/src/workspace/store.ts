@@ -40,7 +40,10 @@ export async function store(stateDir: string, kind: string, name: string, entrie
       const present = await fs.access(dir).then(() => true, () => false);
       if (present && isBusy(error) && n < 5) continue;
       if (!isReadOnly(error)) throw error;
-      const fallback = await (temporary ??= fs.mkdtemp(path.join(tmpdir(), "a2a-wrapper-")));
+      const fallback = await (temporary ??= fs.mkdtemp(path.join(tmpdir(), "a2a-wrapper-"))).catch((problem: Error) => {
+        temporary = undefined;
+        throw new Error(`skills need a folder that can be written: ${stateDir} cannot, and neither can the folder for temporary files (${problem.message}). Set A2A_WRAPPER_HOME to one that can`);
+      });
       if (stateDir === fallback) throw error;
       return store(fallback, kind, name, entries);
     }

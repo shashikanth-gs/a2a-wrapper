@@ -61,7 +61,7 @@ import { ASK_RULES_VERSION, sessionPermissions, withoutSkills } from "./sessions
 import type { PermissionRuleset } from "./types.js";
 import { ABORT_IDLE_WAIT_MS, OpenCodeTurn, describeFailure, extractResponseText } from "./turn.js";
 import type { OpenCodeEvent, Part as OpenCodePart } from "./types.js";
-import { confirmWorkspaceSkills, othersSkills, placeWorkspaceSkills, removePlacedSkills, type Placement } from "./workspace.js";
+import { confirmWorkspaceSkills, formerPaths, othersSkills, placeWorkspaceSkills, removePlacedSkills, type Placement } from "./workspace.js";
 import { createDeferred } from "../utils/deferred.js";
 
 const log = logger.child("provider");
@@ -387,6 +387,7 @@ export class OpenCodeProvider implements ProviderExecutor {
       // The folder may exist only on the OpenCode server's machine. That is enough for instructions; skills check it.
       allowMissingDirectory: workspace !== undefined,
       createForMemory: true,
+      formerInstructions: formerPaths(opencode.model).instructionsPath,
     });
     if (!this.workspace) return removePlacedSkills(this.config);
     if (!opencode.projectDirectory && this.workspace.directory) opencode.projectDirectory = this.workspace.directory;
@@ -406,7 +407,12 @@ export class OpenCodeProvider implements ProviderExecutor {
   private checkInstructionsSize(client: OpenCodeBackend): void {
     const bytes = Buffer.byteLength(JSON.stringify(this.workspace?.instructions ?? ""));
     if (client.kind === "v2" && bytes > MAX_SESSION_INSTRUCTIONS_BYTES) {
-      throw new Error(`the workspace instructions are too long for an OpenCode session: ${bytes} bytes, the limit is ${MAX_SESSION_INSTRUCTIONS_BYTES}`);
+      const problem = `the workspace instructions are too long for an OpenCode session: ${bytes} bytes, the limit is ${MAX_SESSION_INSTRUCTIONS_BYTES}`;
+      if (this.workspace!.includeProject) throw new Error(problem);
+      // The deprecated `memory` block never stopped a start.
+      log.warn(`${problem}. The agent does not get them`);
+      const { instructions: _tooLong, ...rest } = this.workspace!;
+      this.workspace = rest;
     }
   }
 

@@ -855,7 +855,7 @@ This fetches and checks everything the block names, prints it and exits, without
 
 `memory` is the old name for `instructions` and `skills`. It still works and adds nothing of the project. A missing file, or a skill that Copilot did not load, is only a warning with it.
 
-Earlier versions copied the instructions and skills into the workspace. To Copilot, these copies are files of the project. Delete them when you move to `workspace`:
+Earlier versions copied the instructions and skills into the workspace. To Copilot, these copies are files of the project, and they are no longer updated. Delete them, also when you stay with `memory`, if you did not write them yourself:
 
 - `.github/copilot-instructions.md`, if its text is that of your instructions file. Otherwise Copilot gets the text twice.
 - The folder `.github/skills/<name>` of each configured skill, if it has no `.a2a-wrapper.json` in it. With `workspace`, the server does not start while the old copy differs from the configured skill.

@@ -80,7 +80,7 @@ A skill is text the agent follows, so treat it like code you run.
 
 A server does not start without something you configured. These are errors: a missing file or folder, a `SKILL.md` without a description, two different skills with the same name, a Git `ref` that does not exist, and a skill that the agent did not load although it was handed over.
 
-A project can have a skill with the same name as one of yours. If it is the same skill, with the same files, it is used once. If it is a different one, the start stops and names both.
+A project can have a skill with the same name as one of yours. If it is the same skill, with the same files, it is used once. Files that its scripts made there do not count, unless they are in the repository. If it is a different one, the start stops and names both.
 
 ## Several agents in one folder
 
@@ -90,13 +90,14 @@ Agents can share a workspace folder, also agents of different wrappers.
 - Some agents find skills only in the workspace (see the table below). Their skills go to `.agents/skills`, each with a note that names the agents that need it. A skill stays until no agent needs it any more, also when you remove the whole block from a config.
 - Each agent finds its own skills and those of the project, not those of other agents. Two agents can have different skills with the same name. In `.agents/skills` the second one is then called `<name>-<8 characters>`, and its agent knows it by that name.
 - This keeps agents out of each other's way. It does not protect anything: the files are in a folder that all of them can read.
-- An agent is recognised by its wrapper, name, port and config folder. If you change one of these or remove an agent, its copies in `.agents/skills` stay. They are in nobody's way, and you can delete them. When you give an agent another workspace folder, its skills move along.
+- An agent is recognised by its wrapper, name, port and config folder. If you change one of these or remove an agent, its copies in `.agents/skills` stay. You can delete them. They are in nobody's way, with one exception: OpenCode cannot tell such a copy from a different skill of the project with the same name. When you give an agent another workspace folder, its skills move along.
+- What the project's Git repository has is the project's. If somebody commits a skill where a copy was, the wrapper leaves it alone from then on.
 - These copies do not show up in `git status`. A `.gitignore` inside each copy covers only that copy.
 - a2a-acp does not know its agent, so it cannot hide anything from it. Such an agent also sees the skills of other agents in `.agents/skills`, and it does not start when one of them has a different skill with the name of its own. The message says which.
 - a2a-codex and a2a-opencode look for the skills of other agents when a turn starts. A skill that another agent adds at that very moment can still be listed in that turn. When you start several agents together, send the first message when all of them are up.
 - OpenCode can only leave out a name. If another agent in the folder has a skill with the name of one in the home folder of the user running the OpenCode server, that one is left out too.
 - An OpenCode 1.x server still lists the skills of other agents to the model, but does not let it use them.
-- When two agents name the same Git skill with the same `ref` and it was updated in between, both get the newer version. An agent with a commit in `ref` keeps its version.
+- When two agents name the same Git skill with the same `ref` and it was updated in between, both get the version of the agent that started last. That is the newer one, unless this agent could not reach the repository. An agent with a commit in `ref` keeps its version.
 - A skill is not updated while a program runs in its folder. On Windows the start then stops and says so.
 
 To give several agents the same block, put it into a file of its own and name that file:
@@ -148,7 +149,7 @@ Copies are kept in `.a2a-wrapper` in the home folder of the user running the ser
 
 These things are different from earlier versions:
 
-- Files such as `CLAUDE.md`, `AGENTS.md`, `.github/copilot-instructions.md` and `.opencode/instructions.md` are no longer written into the workspace (except by a2a-codex, for `memory` instructions that are too long for its command line). Copies from an earlier version are still there, and the agent may read them as part of the project. Delete them if you did not write them yourself.
-- The same goes for skills an earlier version copied into `.claude/skills`, `.github/skills`, `.agents/skills`, `.opencode/skills` or `.antigravity/skills`. With `workspace` they count as skills of the project, so an old copy that differs from the configured skill stops the start. Delete the folders that have no `.a2a-wrapper.json` and are not the project's own.
-- With `workspace`, a missing file or a broken skill stops the start. With `memory`, it is skipped with a warning, as before.
+- Files such as `CLAUDE.md`, `AGENTS.md`, `.github/copilot-instructions.md` and `.opencode/instructions.md` are no longer written into the workspace (except by a2a-codex, for `memory` instructions that are too long for its command line). Copies from an earlier version are still there, are no longer updated, and the agent may read them as part of the project. Delete them if you did not write them yourself, also when you stay with `memory`: once you change your instructions, the agent has the old text next to the new one. While both texts are equal, the log names the file at each start.
+- The same goes for skills an earlier version copied into `.claude/skills`, `.github/skills`, `.agents/skills` or `.opencode/skills`. With `workspace` they count as skills of the project, so an old copy that differs from the configured skill stops the start. Delete the folders that have no `.a2a-wrapper.json` and are not the project's own. Nothing reads the copies in `.antigravity/skills` any more.
+- With `workspace`, a missing file or a broken skill stops the start. With `memory`, it is skipped with a warning, as before. That is also so for a skill with more than 1,000 files in `scripts`, `references` and `assets`, which earlier versions copied.
 - With `workspace`, the project's own instruction files and skills are active for every agent. `memory` does not add them.

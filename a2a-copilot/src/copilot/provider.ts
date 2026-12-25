@@ -49,6 +49,7 @@ import {
   type SteerOutcome,
   type SynthesizedMcpDescriptor,
   type TaskRunInfo,
+  WELL_KNOWN_PATHS,
 } from "@a2a-wrapper/core";
 
 import type { AgentConfig, McpStdioServerConfig } from "../config/types.js";
@@ -175,6 +176,7 @@ export class CopilotProvider implements ProviderExecutor {
       configDir: this.config.configDir,
       directory: this.config.copilot.workspaceDirectory,
       createForMemory: true,
+      formerInstructions: WELL_KNOWN_PATHS.copilot.instructionsPath,
     });
     if (this.prepared) {
       if (this.prepared.directory) this.config.copilot = { ...this.config.copilot, workspaceDirectory: this.prepared.directory };

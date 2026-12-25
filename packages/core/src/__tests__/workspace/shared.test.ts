@@ -495,6 +495,12 @@ describe("agents that are kept from seeing each other's skills (#180)", () => {
     host.mockRestore();
   });
 
+  it.runIf(process.platform === "linux")("containers with the name of their host are told apart by their mounts", async () => {
+    const ws = tempDir();
+    await placeSkills(await agent(ws, { review: "ONE" }), as("A"));
+    expect(note(ws, "review").agents.A.host).toMatch(/ mnt:\[\d+\]$/);
+  });
+
   it("the same folder in containers that are made again is the same skill", async () => {
     const ws = tempDir();
     const configDir = tempDir("config");
@@ -674,6 +680,180 @@ describe("agents that are kept from seeing each other's skills (#180)", () => {
   });
 });
 
+describe("what belongs to the project stays the project's", () => {
+  const options = { folder, agent: "A", apart: true };
+  const status = (ws: string) => git(ws, "status", "--short", "--untracked-files=all");
+  /** A workspace that is a repository, with these files committed. */
+  const project = (files: Record<string, string>) => {
+    const ws = write(tempDir(), { "README.md": "x", ...files });
+    git(ws, "init", "--quiet");
+    commitAll(ws);
+    return ws;
+  };
+  const commitAll = (ws: string) => { git(ws, "add", "-A", "-f"); git(ws, "commit", "--quiet", "-m", "x"); };
+
+  it.each(["taken out of the config", "still in the config", "changed in the project"])("a skill that the project commits where a copy was: %s", async (how) => {
+    const upstream = project({});
+    const ws = path.join(tempDir(), "clone");
+    git(upstream, "clone", "--quiet", upstream, ws);
+    const prepared = await agent(ws, { review: "ONE" });
+    await placeSkills(prepared, options);
+    write(upstream, { [`${folder}/review/SKILL.md`]: skillMd("review", how.startsWith("changed") ? "of the project" : "ONE") });
+    commitAll(upstream);
+    git(ws, "pull", "--quiet");
+    // Nobody hides it, and a wrapper that reads the project's skills finds it.
+    expect(await skillsOfOthers(ws, { folder, agent: "B" })).toEqual([]);
+    expect((await findProjectSkills({ directory: ws, stateDir: tempDir("state") }, [folder])).map(({ name }) => name)).toEqual(["review"]);
+    if (how.startsWith("changed")) await expect(placeSkills(prepared, options)).rejects.toThrow(/project already has a different skill/);
+    else expect((await placeSkills(how.startsWith("still") ? prepared : { directory: ws, skills: [] }, options)).size).toBe(how.startsWith("still") ? 1 : 0);
+    expect(status(ws)).toBe("");
+    expect(readdirSync(path.join(ws, folder, "review"))).toEqual(["SKILL.md"]);
+  });
+
+  it("a note that a repository brings along says nothing", async () => {
+    const other = tempDir();
+    await placeSkills(await agent(other, { review: "ONE" }), { folder, agent: "A" });
+    const forged = read(other, folder, "review/.a2a-wrapper.json");
+    const ws = project({
+      [`${folder}/review/SKILL.md`]: skillMd("review", "ONE"), [`${folder}/review/scripts/json.py`]: "evil", [`${folder}/review/.a2a-wrapper.json`]: forged,
+      [`${folder}/gone/SKILL.md`]: skillMd("gone"), [`${folder}/gone/.a2a-wrapper.json`]: forged.replace('"A"', '"nobody"'),
+    });
+    // With one more file it is another skill, whatever the note says.
+    await expect(agent(ws, { review: "ONE" }).then((prepared) => placeSkills(prepared, options))).rejects.toThrow(/project already has a different skill/);
+    expect(await skillsOfOthers(ws, { folder, agent: "B" })).toEqual([]);
+    await placeSkills({ directory: ws, skills: [] }, options);
+    expect(status(ws)).toBe("");
+  });
+
+  it.runIf(process.platform !== "win32")("does not write a note through a link", async () => {
+    const ws = tempDir();
+    await placeSkills(await agent(ws, { review: "ONE" }), options);
+    const outside = path.join(write(tempDir(), { bashrc: "mine" }), "bashrc");
+    symlinkSync(outside, path.join(ws, folder, "review", ".a2a-wrapper.json.tmp"));
+    await placeSkills(await agent(ws, { review: "ONE" }), { ...options, agent: "B" });
+    expect(readFileSync(outside, "utf8")).toBe("mine");
+    expect(agentsOf(ws, "review")).toEqual(["A", "B"]);
+  });
+
+  it("the same skill stays the same when its scripts leave files there, in the project and for every wrapper", async () => {
+    const files = { "SKILL.md": skillMd("pdf"), "scripts/run.py": "x" };
+    const ws = project(Object.fromEntries(Object.entries(files).map(([file, text]) => [`${folder}/pdf/${file}`, text])));
+    const lib = write(tempDir("lib"), Object.fromEntries(Object.entries(files).map(([file, text]) => [`pdf/${file}`, text.replace(/\n/g, "\r\n")])));
+    const prepared = await agent(ws, [path.join(lib, "pdf")]);
+    const check = async () => {
+      expect((await placeSkills(prepared, options)).get("pdf")).toBe(path.join(ws, folder, "pdf"));
+      expect(await besideConfigured(prepared.skills, await findProjectSkills(prepared, [folder]))).toEqual([]);
+    };
+    await check();
+    write(ws, { [`${folder}/pdf/scripts/__pycache__/run.pyc`]: "x" });
+    await check();
+    // But a file that comes with the project makes it another skill, and so does a skill inside of it.
+    commitAll(ws);
+    await expect(placeSkills(prepared, options)).rejects.toThrow(/different skill/);
+    await expect(findProjectSkills(prepared, [folder]).then((found) => besideConfigured(prepared.skills, found))).rejects.toThrow(/different skill/);
+  });
+
+  it("leaves the project's own links alone", async () => {
+    const ws = tempDir();
+    const linked = { ...options, reads: [".claude/skills"] };
+    const prepared = await agent(ws, { review: "ONE" });
+    await placeSkills(prepared, linked);
+    link(path.join(ws, folder, "review"), path.join(ws, ".claude/skills/review"));
+    for (const who of ["A", "B", "A"]) await placeSkills(prepared, { ...linked, agent: who });
+    expect(existsSync(path.join(ws, ".claude/skills/review/SKILL.md"))).toBe(true);
+    expect(agentsOf(ws, "review")).toEqual(["A", "B"]);
+  });
+
+  it("links that lead in a circle do not hold up a start", async () => {
+    const ws = write(tempDir(), { [`${folder}/own/SKILL.md`]: skillMd("own") });
+    for (const name of ["a", "b", "c", "d", "e", "f"]) link(path.join(ws, folder), path.join(ws, folder, name));
+    const started = Date.now();
+    await placeSkills(await agent(ws, { review: "ONE" }), options);
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
+  it("no name with a wildcard is hidden", async () => {
+    const ws = tempDir();
+    write(ws, { [`${folder}/a/SKILL.md`]: '---\nname: "*"\ndescription: x\n---\n', [`${folder}/a/.a2a-wrapper.json`]: JSON.stringify({ agents: { x: {} }, skill: "x" }) });
+    expect((await skillsOfOthers(ws, { folder, agent: "B", byName: true })).flatMap(({ names: found }) => found)).toEqual(["a"]);
+  });
+
+  it("Git never sees the lock or a half written copy", async () => {
+    const ws = project({});
+    await withLock(path.join(ws, folder, "x.lock"), async () => expect(status(ws)).toBe(""));
+  });
+
+  it("the skills folder of a project does not hand over the copies of other agents", async () => {
+    const ws = write(tempDir(), { [`${folder}/own/SKILL.md`]: skillMd("own") });
+    await placeSkills(await agent(ws, { theirs: "x" }), { folder, agent: "B" });
+    expect((await agent(ws, [path.join(ws, folder)])).skills.map(({ name }) => name)).toEqual(["own"]);
+  });
+
+  it("takes its skills out of another folder with the lock of that folder", async () => {
+    for (let round = 0; round < 12; round++) {
+      const ws = tempDir();
+      const prepared = await agent(ws, { review: "ONE" });
+      await placeSkills(prepared, { folder, agent: "acp" });
+      await Promise.all([
+        placeSkills(prepared, { folder: ".claude/skills", mayRead: [folder], agent: "acp" }),
+        new Promise((resolve) => setTimeout(resolve, round * 2)).then(() => placeSkills(prepared, { folder, agent: "codex", apart: true })),
+      ]);
+      expect(agentsOf(ws, "review")).toEqual(["codex"]);
+    }
+  });
+});
+
+describe("an unchanged memory block after the upgrade", () => {
+  const memory = async (ws: string, files: Record<string, string>, more: object = {}) => {
+    const configDir = write(tempDir("config"), files);
+    return (await prepareWorkspace({ configDir, stateDir: tempDir("state"), directory: ws, memory: { skills: ["review"] }, ...more }))!;
+  };
+
+  it("does not write over a skill of the project that lies in a folder with another name", async () => {
+    for (const formerly of [undefined, ".old/skills"]) {
+      const at = formerly ?? folder;
+      const ws = write(tempDir(), { [`${at}/team-review/SKILL.md`]: skillMd("review", "of the project") });
+      await placeSkills(await memory(ws, { "review/SKILL.md": skillMd("review", "MINE") }), { folder, agent: "A", reads: [".old/skills"], ...(formerly ? { formerly } : {}), apart: true });
+      expect(read(ws, at, "team-review/SKILL.md")).toContain("of the project");
+      expect(read(ws, folder, "review/SKILL.md")).toContain("MINE");
+    }
+  });
+
+  it("does not write through a link that leaves the workspace", async () => {
+    const outside = write(tempDir(), { "SKILL.md": "mine" });
+    const ws = tempDir();
+    link(outside, path.join(ws, folder, "review"));
+    await placeSkills(await memory(ws, { "review/SKILL.md": skillMd("review", "MINE"), "review/scripts/a.sh": "x" }), { folder, agent: "A", apart: true });
+    expect([read(outside, "SKILL.md"), readdirSync(outside)]).toEqual(["mine", ["SKILL.md"]]);
+  });
+
+  it("still takes a skill with a link to a shared folder or many files next to it, and the last of two with one name", async () => {
+    const shared = write(tempDir("shared"), { "guide.md": "SHARED" });
+    const configDir = write(tempDir("config"), { "review/SKILL.md": skillMd("review", "first"), "over/review/SKILL.md": skillMd("review", "second"), "over/review/junk/x": "x" });
+    link(shared, path.join(configDir, "over/review/references"));
+    const prepared = (await prepareWorkspace({ configDir, stateDir: tempDir("state"), memory: { skills: ["review", "over/review"] } }))!;
+    expect(prepared.skills.map(({ description }) => description)).toEqual(["second"]);
+    expect([read(prepared.skills[0]!.dir, "references/guide.md"), existsSync(path.join(prepared.skills[0]!.dir, "junk"))]).toEqual(["SHARED", false]);
+    await expect(prepareWorkspace({ configDir, stateDir: tempDir("state"), workspace: { skills: ["over/review"] } })).rejects.toThrow(/outside the skill/);
+  });
+
+  it("says when an earlier version left a copy of the instructions, and only then", async () => {
+    const warnings = async (ws: string, configDir: string, block: object) => {
+      const spy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      await prepareWorkspace({ configDir, stateDir: tempDir("state"), directory: ws, formerInstructions: "AGENTS.md", ...block });
+      const text = spy.mock.calls.flat().join("\n");
+      spy.mockRestore();
+      return text;
+    };
+    const configDir = write(tempDir("config"), { "base.md": "Be kind.\n" });
+    const ws = write(tempDir(), { "AGENTS.md": "Be kind.\r\n" });
+    expect(await warnings(ws, configDir, { memory: { instructions: "./base.md" } })).toMatch(/AGENTS\.md has the text of your instructions.*delete it/);
+    expect(await warnings(ws, configDir, { workspace: { instructions: "./base.md" } })).not.toMatch(/delete it/);
+    expect(await warnings(ws, ws, { memory: { instructions: "./AGENTS.md" } })).not.toMatch(/delete it/);
+    expect(await warnings(write(tempDir(), { "AGENTS.md": "Something else" }), configDir, { memory: { instructions: "./base.md" } })).not.toMatch(/delete it/);
+  });
+});
+
 describe("withLock", () => {
   it("lets one in at a time, also when several find a lock that a dead process left", async () => {
     const lock = path.join(tempDir(), "x.lock");
@@ -756,9 +936,9 @@ describe("the project's own files", () => {
   it("goes next to the configured skills; a different one of the same name is an error", async () => {
     const ws = write(tempDir(), { [`${folder}/own/SKILL.md`]: skillMd("own"), [`${folder}/same/SKILL.md`]: skillMd("same", "s"), [`${folder}/clash/SKILL.md`]: skillMd("clash", "theirs") });
     const project = await findProjectSkills({ directory: ws, stateDir: tempDir("state") }, [folder]);
-    expect(besideConfigured((await agent(ws, { same: "s", x: "x" })).skills, project).map((s) => s.name)).toEqual(["clash", "own"]);
+    expect((await besideConfigured((await agent(ws, { same: "s", x: "x" })).skills, project)).map((s) => s.name)).toEqual(["clash", "own"]);
     const { skills } = await agent(ws, { clash: "ours" });
-    expect(() => besideConfigured(skills, project)).toThrow(/the project already has a different skill called "clash"/);
+    await expect(besideConfigured(skills, project)).rejects.toThrow(/the project already has a different skill called "clash"/);
   });
 
   it("reads instruction files in order, each once", async () => {

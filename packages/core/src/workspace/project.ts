@@ -12,7 +12,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { createLogger } from "../utils/logger.js";
 import { isInside, readFolder } from "./files.js";
-import { isPlacedSkill, nameClash } from "./placement.js";
+import { isPlacedSkill, isSameSkill, nameClash, noteReader } from "./placement.js";
 import { findSkillFolders, reportRemoved, takeSkill } from "./prepare.js";
 import type { PreparedSkill, PreparedWorkspace } from "./types.js";
 
@@ -86,12 +86,13 @@ export function joinInstructions(...parts: Array<string | undefined>): string | 
 export async function findProjectSkills(prepared: Pick<PreparedWorkspace, "directory" | "stateDir">, folders: string[]): Promise<PreparedSkill[]> {
   const out: PreparedSkill[] = [];
   const bases = prepared.directory ? await projectFolders(prepared.directory) : [];
+  const notes = noteReader();
   for (const base of bases) {
     for (const folder of folders) {
       for (const dir of await findSkillFolders(path.join(base, folder)).catch(() => [])) {
         try {
           if (!isInside(bases.at(-1)!, await fs.realpath(dir))) throw new Error("it is a link to a place outside the project");
-          if (await isPlacedSkill(dir)) continue;
+          if (await isPlacedSkill(dir, notes)) continue;
           const skill = await takeSkill(await readFolder(dir), path.basename(dir), { kind: "project", path: dir }, prepared.stateDir);
           if (out.some((other) => other.name.toLowerCase() === skill.name.toLowerCase())) continue;
           once(`${dir}\0${skill.hash}`, () => reportRemoved(skill));
@@ -110,11 +111,12 @@ export async function findProjectSkills(prepared: Pick<PreparedWorkspace, "direc
  * The project's skills that go next to the configured ones. The same skill in both is used once. A different skill with
  * the same name is an error, because an agent would pick one of them and nobody would know which.
  */
-export function besideConfigured(configured: PreparedSkill[], project: PreparedSkill[]): PreparedSkill[] {
-  return project.filter((skill) => {
-    const same = configured.find((other) => other.name.toLowerCase() === skill.name.toLowerCase());
-    if (!same) return true;
-    if (same.hash !== skill.hash) throw nameClash(skill.name, skill.source.path);
-    return false;
-  });
+export async function besideConfigured(configured: PreparedSkill[], project: PreparedSkill[]): Promise<PreparedSkill[]> {
+  const out: PreparedSkill[] = [];
+  for (const skill of project) {
+    const ours = configured.find((other) => other.name.toLowerCase() === skill.name.toLowerCase());
+    if (!ours) out.push(skill);
+    else if (!(await isSameSkill(ours, skill.source.path))) throw nameClash(skill.name, skill.source.path);
+  }
+  return out;
 }

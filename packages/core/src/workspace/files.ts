@@ -49,8 +49,15 @@ export function isInside(parent: string, child: string): boolean {
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }
 
-/** Read a skill folder completely. A link is followed only when it stays inside the folder. */
-export async function readFolder(dir: string): Promise<SkillEntry[]> {
+/** What the releases before the `workspace` block copied of a skill, whatever else was next to it. */
+const RELEASED = ["SKILL.md", "scripts", "references", "assets"];
+
+/**
+ * Read a skill folder completely. A link is followed only when it stays inside the folder.
+ *
+ * `asReleased`: only what earlier releases copied, and through every link, as they did. For the old `memory` block.
+ */
+export async function readFolder(dir: string, { asReleased = false }: { asReleased?: boolean } = {}): Promise<SkillEntry[]> {
   const root = await fs.realpath(dir);
   const budget = new Budget();
   const out: SkillEntry[] = [];
@@ -58,13 +65,13 @@ export async function readFolder(dir: string): Promise<SkillEntry[]> {
     const here = path.join(root, relative);
     for (const entry of await fs.readdir(here, { withFileTypes: true })) {
       const rel = relative ? `${relative}/${entry.name}` : entry.name;
-      if (isIgnored(entry.name)) continue;
+      if (isIgnored(entry.name) || (asReleased && relative === "" && !RELEASED.includes(entry.name))) continue;
       // The folders behind the links of a Kubernetes volume. The links themselves are read.
       if (relative === "" && entry.name.startsWith("..")) continue;
       const full = path.join(here, entry.name);
       const real = entry.isSymbolicLink() ? await fs.realpath(full).catch(() => undefined) : full;
       if (real === undefined) throw new Error(`"${rel}" is a link to something that does not exist`);
-      if (entry.isSymbolicLink() && !isInside(root, real)) throw new Error(`"${rel}" is a link to a place outside the skill`);
+      if (entry.isSymbolicLink() && !asReleased && !isInside(root, real)) throw new Error(`"${rel}" is a link to a place outside the skill`);
       const stat = await fs.stat(real);
       if (stat.isDirectory()) {
         if (ancestors.includes(real)) throw new Error(`"${rel}" is a link to a folder it is in`);
@@ -93,6 +100,9 @@ export function hashEntries(entries: SkillEntry[]): string {
   for (const entry of entries) hash.update(`${entry.path}\0${entry.content.length}\0`).update(entry.content);
   return hash.digest("hex");
 }
+
+/** A hash for each file, line ends aside. */
+export const hashEach = (entries: SkillEntry[]): Record<string, string> => Object.fromEntries(entries.map((entry) => [entry.path, hashContent([{ ...entry, path: "" }])]));
 
 /** The same for two copies of a skill that differ only in the line ends of their text files, as Git makes them on Windows. */
 export function hashContent(entries: SkillEntry[]): string {
@@ -190,8 +200,9 @@ export async function rename(from: string, to: string): Promise<void> {
     try {
       return await fs.rename(from, to);
     } catch (error) {
-      if (attempt >= 20 || !isBusy(error)) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      if (attempt >= 60 || !isBusy(error)) throw error;
+      // Never in step with somebody who reads it again and again.
+      await new Promise((resolve) => setTimeout(resolve, 5 + Math.random() * 50));
     }
   }
 }
@@ -219,6 +230,7 @@ export async function withLock<T>(lock: string, work: () => Promise<T>, timeoutM
   for (let refused = 0; ;) {
     try {
       await fs.mkdir(lock);
+      await fs.writeFile(path.join(lock, ".gitignore"), "*\n");
       await fs.writeFile(owner, "");
       break;
     } catch (error) {

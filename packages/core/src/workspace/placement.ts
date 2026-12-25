@@ -3,7 +3,8 @@
  *
  * The folder belongs to the project, and several agents may share it. So every skill put there carries a note
  * ({@link NOTE}) that says which agents need it. What has no note is the project's and is never touched; what other agents
- * need stays when this one no longer does.
+ * need stays when this one no longer does. A note says nothing about files that the project's repository has: those are the
+ * project's, also when it got them after us, or brought a note along ({@link noteReader}).
  *
  * An agent that can be told to leave out some skills ({@link PlaceOptions.apart}) is not shown those of the others
  * ({@link skillsOfOthers}). Then two agents can have different skills with the same name.
@@ -16,9 +17,10 @@ import os from "node:os";
 import path from "node:path";
 import { createLogger } from "../utils/logger.js";
 import {
-  TEMP_PREFIX, discard, hashContent, hasOnly, isBusy, isInside, isManifest, isReadOnly, plainName, readFolder, removeFolder, rename, replaceFolder, sha256, withLock,
+  TEMP_PREFIX, discard, hashContent, hashEach, hasOnly, isBusy, isIgnored, isInside, isManifest, isReadOnly, plainName, readFolder, removeFolder, rename, replaceFolder, sha256, withLock,
   type SkillEntry,
 } from "./files.js";
+import { trackedBelow } from "./git.js";
 import { projectFolders } from "./project.js";
 import { parseSkillFile } from "./skill-file.js";
 import { defaultStateDir } from "./store.js";
@@ -30,19 +32,24 @@ const log = createLogger("a2a-core").child("workspace");
 export const NOTE = ".a2a-wrapper.json";
 /** Keeps the copies out of the project's commits: it covers its own folder, itself included. */
 const IGNORE = ".gitignore";
+const IGNORE_ALL = "*\n";
 const LOCK = ".a2a-wrapper.lock";
 /** How deep agents look for skills. */
 const MAX_DEPTH = 6;
+/** More folders than any project has in its skills. A project can link folders to each other so that there is no end. */
+const MAX_FOLDERS = 5_000;
 
 /**
  * Where an agent has a skill from. A path alone does not tell: two containers can have different folders there. So a folder is
- * also noted with the name of the machine, and with its number in the file system, which stays when a container is made again.
+ * also noted with the machine, and with its number in the file system, which stays when a container is made again. The name of
+ * the machine is not enough: containers can share it, but then they have mounts of their own.
  */
 type NotedSource = SkillSource & { host?: string; folder?: string };
 async function noted(source: SkillSource): Promise<NotedSource> {
   if (source.kind === "git") return source;
   const stat = await fs.stat(source.path, { bigint: true }).catch(() => undefined);
-  return { ...source, host: os.hostname(), ...(stat ? { folder: `${stat.dev}:${stat.ino}` } : {}) };
+  const mounts = await fs.readlink("/proc/self/ns/mnt").catch(() => "");
+  return { ...source, host: `${os.hostname()} ${mounts}`.trim(), ...(stat ? { folder: `${stat.dev}:${stat.ino}` } : {}) };
 }
 
 interface Note {
@@ -84,10 +91,63 @@ async function readNote(dir: string, attempts = 5): Promise<Note | undefined> {
   }
 }
 
-/** Whether a wrapper put this skill folder into the workspace. */
-export async function isPlacedSkill(dir: string): Promise<boolean> {
-  return (await readNote(dir)) !== undefined;
+/** As the file system compares names. */
+const nameKey = (name: string): string => (process.platform === "win32" || process.platform === "darwin" ? name.toLowerCase() : name);
+
+type NoteReader = (dir: string) => Promise<Note | undefined>;
+
+/**
+ * Reads the notes of skill folders that a wrapper made. What the repository has in the folder counts first: somebody may have
+ * committed a skill where we had put one, and a repository can bring a note along. Git is asked once for each folder of skills,
+ * and only when there is a note. For one look around: the next one needs a new reader.
+ */
+export function noteReader(): NoteReader {
+  const tracked = new Map<string, Promise<Set<string>>>();
+  return async (dir) => {
+    const note = await readNote(dir);
+    if (!note) return undefined;
+    const folder = path.dirname(dir);
+    let names = tracked.get(folder);
+    if (!names) tracked.set(folder, (names = trackedBelow(folder).then((files) => new Set(files.map((file) => nameKey(file.split("/")[0]!))))));
+    return (await names).has(nameKey(path.basename(dir))) ? undefined : note;
+  };
 }
+
+/** Whether a wrapper put this skill folder into the workspace. */
+export async function isPlacedSkill(dir: string, notes: NoteReader = noteReader()): Promise<boolean> {
+  return (await notes(dir)) !== undefined;
+}
+
+/**
+ * Whether this folder has the very same skill: all of its files. Files next to them are fine when a script made them there, but
+ * not when the repository has them: then the project's skill is another one.
+ */
+export async function isSameSkill(skill: Pick<PreparedSkill, "files">, dir: string): Promise<boolean> {
+  try {
+    const entries = await Promise.all(Object.keys(skill.files).map(async (file) => ({ path: file, content: await fs.readFile(path.join(dir, ...file.split("/"))), executable: false })));
+    if (Object.entries(hashEach(entries)).some(([file, hash]) => hash !== skill.files[file]) || !(await hasOnly(dir, entries))) return false;
+    // A link to a folder is one file for Git.
+    const known = new Set(entries.flatMap(({ path: file }) => file.split("/").map((_, i, parts) => parts.slice(0, i + 1).join("/"))));
+    return (await trackedBelow(dir)).every((file) => known.has(file) || isIgnored(path.posix.basename(file)));
+  } catch {
+    return false;
+  }
+}
+
+/** The repository has these skills now. Take away what is left of ours next to them: it hides new files from Git. */
+async function giveBack(folder: string): Promise<void> {
+  const notes = noteReader();
+  for (const name of await fs.readdir(folder).catch(() => [])) {
+    const dir = path.join(folder, name);
+    if (name.startsWith(".") || (await isLink(dir)) || !(await readNote(dir)) || (await notes(dir))) continue;
+    const tracked = new Set(await trackedBelow(dir));
+    if (!tracked.has(NOTE)) await discard(path.join(dir, NOTE));
+    if (!tracked.has(IGNORE) && (await fs.readFile(path.join(dir, IGNORE), "utf8").catch(() => "")) === IGNORE_ALL) await discard(path.join(dir, IGNORE));
+    log.info(`the project's repository has the skill "${name}" now, so it is the project's`, { dir });
+  }
+}
+
+const isLink = (dir: string): Promise<boolean> => fs.lstat(dir).then((stat) => stat.isSymbolicLink(), () => false);
 
 /** The error for a configured skill whose name the project already uses for another one. */
 export function nameClash(name: string, projectDir: string): Error {
@@ -183,7 +243,8 @@ export async function skillsOfOthers(
   const out = all.filter(theirs);
   if (!byName) return out;
   const own = new Set(all.filter((found) => !theirs(found)).flatMap(({ names }) => names.map(lower)));
-  return out.map(({ dir, names }) => ({ dir, names: names.filter((name) => !own.has(lower(name))) })).filter(({ names }) => names.length > 0);
+  // A name with a wildcard would hide others too. No skill of ours has one.
+  return out.map(({ dir, names }) => ({ dir, names: names.filter((name) => !own.has(lower(name)) && !/[*?]/.test(name)) })).filter(({ names }) => names.length > 0);
 }
 
 /** A name for an agent that stays the same over restarts. */
@@ -229,19 +290,22 @@ export async function placeSkills(prepared: Placeable, given: PlaceOptions): Pro
   }
   try {
     const target = skills.length > 0 ? await openTarget(directory, options.folder) : mine[0]!;
-    return await withLock(path.join(target, LOCK), async () => {
+    const root = await fs.realpath(directory);
+    const placed = await withLock(path.join(target, LOCK), async () => {
+      await giveBack(target);
       const plan = skills.length > 0 ? await makePlan(prepared, options, (message) => log.warn(message)) : [];
-      for (const dir of new Set([...mine, target])) {
-        await dropUnneeded(dir, agent, new Set(dir === target ? plan.filter((p) => p.action !== "keep").map((p) => lower(path.basename(p.dir))) : []));
-      }
-      const placed = new Map<string, string>();
+      await dropUnneeded(target, agent, new Set(plan.filter((p) => p.action !== "keep").map((p) => lower(path.basename(p.dir)))));
+      const out = new Map<string, string>();
       for (const step of plan) {
-        await carryOut(step, agent);
-        placed.set(step.skill.name, step.dir);
+        await carryOut(step, agent, root);
+        out.set(step.skill.name, step.dir);
       }
       await rememberPlace(prepared, options);
-      return placed;
+      return out;
     });
+    // Each folder has a lock of its own, and one at a time cannot block anybody for good.
+    for (const other of mine.filter((dir) => dir !== target)) await leave(other, agent);
+    return placed;
   } catch (error) {
     if (isReadOnly(error)) {
       throw new Error(`the skills could not be written to "${options.folder}" in the workspace ${directory}, where this agent looks for them: ${(error as Error).message}`);
@@ -275,10 +339,11 @@ async function basesOf(workspaceDir: string, above: boolean): Promise<string[]> 
 /** Only what has a note. The wrapper puts skills directly into the folder. */
 async function findNotes(workspaceDir: string, folders: string[], above: boolean): Promise<Array<{ note?: Note }>> {
   const out: Array<{ note?: Note }> = [];
+  const notes = noteReader();
   for (const base of await basesOf(workspaceDir, above)) {
     for (const folder of await realFolders(base, folders)) {
       for (const name of await fs.readdir(path.join(base, folder)).catch(() => [])) {
-        if (!name.startsWith(".")) out.push({ note: await readNote(path.join(base, folder, name)) });
+        if (!name.startsWith(".")) out.push({ note: await notes(path.join(base, folder, name)) });
       }
     }
   }
@@ -288,11 +353,17 @@ async function findNotes(workspaceDir: string, folders: string[], above: boolean
 /** Every skill below these folders of the project, also nested ones and those above the workspace. */
 async function findAll(workspaceDir: string, folders: string[], above = false): Promise<Found[]> {
   const out: Found[] = [];
-  const walk = async (dir: string, folder: string, depth: number, around?: Note): Promise<void> => {
+  const notes = noteReader();
+  let visited = 0;
+  const walk = async (dir: string, real: string, folder: string, depth: number, around?: Note): Promise<void> => {
+    if (++visited > MAX_FOLDERS) {
+      if (visited === MAX_FOLDERS + 1) log.warn(`stopped looking for skills after ${MAX_FOLDERS} folders, at ${dir}. Do links there lead to each other?`);
+      return;
+    }
     const manifest = depth > 0 ? await fs.readFile(path.join(dir, "SKILL.md"), "utf8").catch(() => undefined) : undefined;
-    let note = depth === 1 ? await readNote(dir) : around;
+    let note = depth === 1 ? await notes(dir) : around;
     // Another agent may just have put a new version of the whole folder there. Its note came with it.
-    if (depth === 1 && manifest !== undefined) note ??= await readNote(dir);
+    if (depth === 1 && manifest !== undefined) note ??= await notes(dir);
     // With a note it is ours to repair, also when somebody deleted its `SKILL.md`.
     if (manifest !== undefined || (note && depth === 1)) {
       const name = path.basename(dir);
@@ -303,11 +374,14 @@ async function findAll(workspaceDir: string, folders: string[], above = false): 
     if (depth >= MAX_DEPTH) return;
     for (const entry of (await fs.readdir(dir, { withFileTypes: true }).catch(() => [])).sort((a, b) => (a.name < b.name ? -1 : 1))) {
       if (entry.name.startsWith(".") || entry.name === "node_modules" || !(entry.isDirectory() || entry.isSymbolicLink())) continue;
-      await walk(path.join(dir, entry.name), folder, depth + 1, note);
+      const below = path.join(dir, entry.name);
+      const there = entry.isSymbolicLink() ? await fs.realpath(below).catch(() => undefined) : path.join(real, entry.name);
+      // Not into a link that leads back to where it is.
+      if (there !== undefined && !isInside(there, real)) await walk(below, there, folder, depth + 1, note);
     }
   };
   for (const base of await basesOf(workspaceDir, above)) {
-    for (const folder of await realFolders(base, folders)) await walk(path.join(base, folder), folder, 0);
+    for (const folder of await realFolders(base, folders)) await walk(path.join(base, folder), await fs.realpath(path.join(base, folder)), folder, 0);
   }
   return out;
 }
@@ -363,7 +437,7 @@ async function makePlan(prepared: Placeable, options: PlaceOptions, warn: (messa
       if (found.inner) {
         // A part of another skill, which comes and goes with that one. It is not in the way when this agent has that one too.
         const ours = options.agent in found.note!.agents || wanted.some((other) => other.id === found.note!.skill);
-        if (!ours && others.length > 0 && hashContent(await readFolder(found.dir).catch(() => [])) !== skill.hash) isTaken();
+        if (!ours && others.length > 0 && !(await isSameSkill(skill, found.dir))) isTaken();
         continue;
       }
       if (found.note) {
@@ -372,7 +446,7 @@ async function makePlan(prepared: Placeable, options: PlaceOptions, warn: (messa
         else if (here) step = { ...step, dir: found.dir, note: found.note };
         continue;
       }
-      const same = hashContent(await readFolder(found.dir).catch(() => [])) === skill.hash;
+      const same = await isSameSkill(skill, found.dir);
       if (!same && options.apart && options.mayRead?.includes(found.folder)) {
         // Not in the way of this agent, but others find it, and would find ours instead.
         if (strict) taken = true;
@@ -381,7 +455,7 @@ async function makePlan(prepared: Placeable, options: PlaceOptions, warn: (messa
       if (!same && strict) throw nameClash(skill.name, found.dir);
       if (!same) {
         // The copy an earlier version made, or what it copied over at every start.
-        if (found.dir === path.join(root, options.formerly ?? options.folder, path.basename(found.dir))) step = { ...step, dir: found.dir, action: "overlay" };
+        if (nameKey(found.dir) === nameKey(path.join(root, options.formerly ?? options.folder, skill.name))) step = { ...step, dir: found.dir, action: "overlay" };
         else warn(`the project has a different skill called "${skill.name}" (${found.dir}), and the agent may use that one`);
       } else if (here || (options.reads ?? []).includes(found.folder) || found.folder === options.folder) step = { ...step, dir: found.dir, action: "keep" };
     }
@@ -405,12 +479,17 @@ const exists = (file: string): Promise<boolean> => fs.lstat(file).then(() => tru
 
 // ─── Writing ────────────────────────────────────────────────────────────────
 
-async function carryOut({ skill, dir, action, entries, id, source, note, apart }: Step, agent: string): Promise<void> {
+async function carryOut({ skill, dir, action, entries, id, source, note, apart }: Step, agent: string, root: string): Promise<void> {
   if (action === "keep") {
     log.info(`the project already has the skill "${skill.name}"; its own copy is used`, { dir });
     return;
   }
   if (action === "overlay") {
+    for (const entry of entries) {
+      if (await staysInside(root, path.join(dir, ...entry.path.split("/")))) continue;
+      log.warn(`the skill "${skill.name}" is not updated in the workspace: ${path.join(dir, entry.path)} leads outside of it`);
+      return;
+    }
     // There is no note, so nobody knows whose it was: the project's, an earlier version's, or that of another agent here.
     log.warn(`the workspace had a different skill called "${skill.name}"; the old "memory" block replaces its files with those of the config`, { dir });
     for (const entry of entries) {
@@ -430,13 +509,24 @@ async function carryOut({ skill, dir, action, entries, id, source, note, apart }
   else if (note) log.info(`updated the skill "${skill.name}" in the workspace`, { agents: Object.keys(next.agents) });
   try {
     await replaceFolder(dir, [
+      // First, so that Git never sees the others.
+      { path: IGNORE, content: Buffer.from(IGNORE_ALL), executable: false },
       ...entries,
       { path: NOTE, content: Buffer.from(noteText(next)), executable: false },
-      { path: IGNORE, content: Buffer.from("*\n"), executable: false },
     ]);
   } catch (error) {
     if (note && isBusy(error)) throw new Error(`the skill "${skill.name}" in the workspace cannot be updated while a program works in ${dir}. Start again when it is done.`);
     throw error;
+  }
+}
+
+/** Whether writing this file stays in the workspace, whatever links are on the way or in its place. */
+async function staysInside(root: string, file: string): Promise<boolean> {
+  for (let at = file; ; at = path.dirname(at)) {
+    const real = await fs.realpath(at).catch(() => undefined);
+    if (real !== undefined) return isInside(root, real);
+    // It leads to something that does not exist, and writing would make that.
+    if (await isLink(at)) return false;
   }
 }
 
@@ -450,12 +540,21 @@ async function isThere(dir: string, entries: SkillEntry[]): Promise<boolean> {
   }
 }
 
+/** This agent needs nothing in this folder any more. */
+const leave = (folder: string, agent: string, timeoutMs?: number): Promise<void> => withLock(path.join(folder, LOCK), async () => {
+  await giveBack(folder);
+  await dropUnneeded(folder, agent, new Set());
+}, timeoutMs);
+
+/** Needs the lock of the folder. */
 async function dropUnneeded(target: string, agent: string, needed: Set<string>): Promise<void> {
+  const notes = noteReader();
   for (const name of await fs.readdir(target).catch(() => [])) {
     const dir = path.join(target, name);
     // Left by a server that died while it was writing, or in use then. Nobody else is writing now: we hold the lock.
     if (name.startsWith(TEMP_PREFIX)) await discard(dir);
-    const note = await readNote(dir);
+    // A link is the project's, wherever it leads.
+    const note = name.startsWith(".") || (await isLink(dir)) ? undefined : await notes(dir);
     if (!note || needed.has(name.toLowerCase()) || !(agent in note.agents || Object.keys(note.agents).length === 0)) continue;
     const { [agent]: _mine, ...agents } = note.agents;
     try {
@@ -482,7 +581,9 @@ const noteText = (note: Note): string => `${JSON.stringify(note, null, 2)}\n`;
 async function writeNote(dir: string, note: Note): Promise<void> {
   const temp = path.join(dir, `${NOTE}.tmp`);
   try {
-    await fs.writeFile(temp, noteText(note));
+    // A new file: a repository can bring a link of this name, and writing would go through it to any place.
+    await discard(temp);
+    await fs.writeFile(temp, noteText(note), { flag: "wx" });
     // Other agents read the notes at every turn, and Windows does not replace a file somebody reads.
     await rename(temp, path.join(dir, NOTE));
   } catch (error) {
@@ -500,7 +601,7 @@ async function foldersWithSkillsOf(workspaceDir: string, folders: string[], agen
     const target = path.join(root, folder);
     if (!isInside(root, await fs.realpath(target).catch(() => root))) continue;
     for (const name of await fs.readdir(target).catch(() => [])) {
-      const note = await readNote(path.join(target, name));
+      const note = (await isLink(path.join(target, name))) ? undefined : await readNote(path.join(target, name));
       if (note && agent in note.agents) {
         out.push(target);
         break;
@@ -524,7 +625,7 @@ async function leaveOldPlace(prepared: Placeable, options: PlaceOptions, folders
   if (prepared.directory && path.relative(old.directory, prepared.directory) === "" && old.folders.every((folder) => folders.includes(folder))) return;
   try {
     for (const target of await foldersWithSkillsOf(old.directory, old.folders.filter((folder) => typeof folder === "string"), options.agent)) {
-      await withLock(path.join(target, LOCK), () => dropUnneeded(target, options.agent, new Set()), 10_000);
+      await leave(target, options.agent, 10_000);
     }
     await fs.rm(file, { force: true });
   } catch (error) {

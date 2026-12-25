@@ -47,6 +47,7 @@ import {
 import type { AgentConfig, McpStdioServerConfig } from "../config/types.js";
 import { logger } from "../utils/logger.js";
 import { applyAllowAll, describeAllowAll, isAllowAll } from "./allow-all.js";
+import { ANTIGRAVITY_BACKEND_PATHS } from "./backend-paths.js";
 import { BridgeClient, BridgeRequestFailed, type BridgeLike } from "./bridge-client.js";
 import { conversationFileExists, isConversationId } from "./conversation.js";
 import { sanitizeMessage } from "./event-mapper.js";
@@ -441,6 +442,7 @@ export class AntigravityProvider implements ProviderExecutor {
       memory: this.config.memory,
       configDir: this.config.configDir,
       directory: this.primaryWorkspace(),
+      formerInstructions: ANTIGRAVITY_BACKEND_PATHS.instructionsPath,
     });
     if (!prepared) return;
     if (prepared.directory && !this.primaryWorkspace()) {

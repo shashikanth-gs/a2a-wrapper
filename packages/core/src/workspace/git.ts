@@ -9,7 +9,7 @@
  * @module workspace/git
  */
 
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { createLogger } from "../utils/logger.js";
@@ -118,6 +118,20 @@ function git(args: string[], { dir, input, timeoutMs, env: more }: GitOptions): 
     });
     child.stdin.on("error", () => {});
     child.stdin.end(input ?? "");
+  });
+}
+
+/**
+ * The files below a folder that the project's repository has, relative to it. None without a repository or without git.
+ *
+ * `safe.directory`: git refuses a repository of another user, as a mounted one is in a container. `core.fsmonitor`: a program
+ * that the project's own git settings can name, and that must not run.
+ */
+export function trackedBelow(folder: string): Promise<string[]> {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.toUpperCase().startsWith("GIT_")));
+  return new Promise((resolve) => {
+    execFile("git", ["-c", "safe.directory=*", "-c", "core.fsmonitor=false", "ls-files", "-z"], { cwd: folder, env, windowsHide: true, timeout: 20_000, maxBuffer: 64 * 1024 * 1024 },
+      (error, stdout) => resolve(error ? [] : stdout.split("\0").filter(Boolean)));
   });
 }
 

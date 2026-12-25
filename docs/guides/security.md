@@ -112,7 +112,7 @@ See each package README for the exact options.
 - **Skills are instructions your agent follows.** Use skills from sources you trust. For a repository you do not control, set `ref` to a commit, so that nobody else can change what the agent is told. Skills from Git repositories cannot approve tools or run hooks: `allowed-tools` and `hooks` in them are left out. A local skill folder counts as your own, and its `hooks` run commands. Set `A2A_UNTRUSTED_SKILLS=1` when the config comes from somebody else, for example in a program that starts agents for its users. For skills of the project, that depends on the wrapper: see [Workspace, instructions and skills](workspace-and-skills.md#what-a-skill-may-do).
 - **The project's own files reach the agent.** With a `workspace` block, the agent reads the `CLAUDE.md`, `AGENTS.md` and skills of the project it works in. For a project with content you do not trust, that is untrusted input. Its hooks and settings are not applied by a2a-claude and a2a-copilot.
 - **Hooks in the workspace repository.** `a2a-copilot` does not run the commands in a repository's `.github/hooks/*.json`. The Copilot runtime starts such commands without a permission request, so no `interactions` setting could stop them.
-- **Prefer containers.** Each native wrapper ships a [Dockerfile](docker.md); run them with a read-only root filesystem where possible and mount only the workspace.
+- **Prefer containers.** Each native wrapper ships a [Dockerfile](docker.md); run them with a read-only root filesystem where possible and mount only the workspace. Skills need one more folder that can be written: add `--tmpfs /tmp`, or set `A2A_WRAPPER_HOME` to a folder on a volume.
 
 ## 4. Multi-agent setups
 

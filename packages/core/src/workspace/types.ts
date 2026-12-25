@@ -63,6 +63,8 @@ export interface PreparedSkill {
   source: SkillSource;
   /** Over all files of the skill as they came from the source: tells the same skill from a different one with the same name. */
   hash: string;
+  /** The same for each file, by its path in the skill. */
+  files: Record<string, string>;
   /** The skill ships files the agent may want to run (a `scripts` folder or an executable file). */
   hasScripts: boolean;
   /** What the skill may do without being asked (`allowed-tools`), for a skill whose word counts: the operator's own. */

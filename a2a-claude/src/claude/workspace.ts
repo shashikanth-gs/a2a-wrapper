@@ -124,8 +124,8 @@ export class ClaudeWorkspace {
    */
   private async sharedSkills(project: string): Promise<PreparedSkill[]> {
     const { prepared } = this;
-    besideConfigured(prepared.skills, await findProjectSkills(prepared, prepared.skills.map((skill) => `${CLAUDE_SKILLS}/${skill.name}`)));
-    const shared = besideConfigured(prepared.skills, await findProjectSkills(prepared, [SHARED_SKILLS]));
+    await besideConfigured(prepared.skills, await findProjectSkills(prepared, prepared.skills.map((skill) => `${CLAUDE_SKILLS}/${skill.name}`)));
+    const shared = await besideConfigured(prepared.skills, await findProjectSkills(prepared, [SHARED_SKILLS]));
     const start = await realpath(project);
     const known = await Promise.all(shared.map((skill) => hasOwnCopy(start, skill.source.path)));
     return shared.filter((_, i) => !known[i]);

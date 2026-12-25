@@ -42,6 +42,7 @@ import type {
 
 import type { AgentConfig, McpStdioServerConfig } from "../config/types.js";
 import { createClaudeClient, buildQueryOptions, VALID_EFFORT_LEVELS } from "./client-factory.js";
+import { CLAUDE_BACKEND_PATHS } from "./backend-paths.js";
 import type { ClaudeClientLike, QueryLike, SDKMessageLike } from "./client-factory.js";
 import { validateMcpServers, toClaudeMcpEntry } from "./mcp-adapter.js";
 import { InputQueue } from "./input-queue.js";
@@ -139,6 +140,7 @@ export class ClaudeProvider implements ProviderExecutor {
       memory: this.config.memory,
       configDir: this.config.configDir,
       directory: this.config.claude.workingDirectory,
+      formerInstructions: CLAUDE_BACKEND_PATHS.instructionsPath,
     });
     if (prepared?.directory) this.config.claude.workingDirectory ||= prepared.directory;
 

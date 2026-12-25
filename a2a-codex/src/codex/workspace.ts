@@ -154,7 +154,10 @@ const placeOptions = (config: Required<AgentConfig>): PlaceOptions => ({
 
 /** The folders of the skills that are in the workspace only for other agents, at this moment. */
 export const othersSkills = async (config: Required<AgentConfig>, prepared: PreparedWorkspace | undefined): Promise<string[]> =>
-  (await skillsOfOthers(prepared?.directory ?? (config.codex.workingDirectory || undefined), placeOptions(config))).map(({ dir }) => dir);
+  (await skillsOfOthers(prepared?.directory ?? (config.codex.workingDirectory || undefined), placeOptions(config)))
+    .map(({ dir }) => dir)
+    // TOML has no such character in a text, and one of them would make Codex refuse the whole command line.
+    .filter((dir) => !dir.includes("\u007f"));
 
 /** The config with these skills switched off. They are told on the command line, so with very many of them some stay visible. */
 export function hideSkills(config: Required<AgentConfig>, dirs: string[], platform: NodeJS.Platform = process.platform): Required<AgentConfig> {

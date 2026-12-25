@@ -9,8 +9,9 @@ import path from "node:path";
 import { createLogger } from "../utils/logger.js";
 import type { MemoryConfig } from "../memory/types.js";
 import { effectiveBlock } from "./config.js";
-import { hashContent, isManifest, readFolder, type SkillEntry } from "./files.js";
+import { hashContent, hashEach, isManifest, readFolder, type SkillEntry } from "./files.js";
 import { CommitTree, fetchCommit, parseRepository } from "./git.js";
+import { isPlacedSkill } from "./placement.js";
 import { parseSkillFile } from "./skill-file.js";
 import { defaultStateDir, store } from "./store.js";
 import type { GitSkillSource, PreparedSkill, PreparedWorkspace, SkillSource, WorkspaceConfig } from "./types.js";
@@ -34,11 +35,15 @@ export interface PrepareOptions {
   allowMissingDirectory?: boolean;
   /** Create the folder for the deprecated `memory` block, for a wrapper that has always done that. */
   createForMemory?: boolean;
+  /** Where in the workspace earlier versions of the wrapper wrote the instructions of `memory`. */
+  formerInstructions?: string;
 }
 
 /** Copy one skill and check it on the way. */
 export async function takeSkill(entries: SkillEntry[], folder: string, source: SkillSource, stateDir: string): Promise<PreparedSkill> {
-  const file = entries.find((entry) => entry.path === "SKILL.md");
+  // Where the file system does not tell cases apart, `skill.md` is found too.
+  const file = entries.find((entry) => entry.path === "SKILL.md") ?? entries.find((entry) => entry.path.toLowerCase() === "skill.md");
+  if (file) file.path = "SKILL.md";
   if (!file) throw new Error("it has no SKILL.md");
   // What the operator wrote into the config is the operator's word. What a repository or the project says is not.
   const trusted = source.kind === "local" && !untrustedConfig();
@@ -54,6 +59,7 @@ export async function takeSkill(entries: SkillEntry[], folder: string, source: S
     dir: await store(stateDir, "skills", parsed.name, copy),
     source,
     hash: hashContent(entries),
+    files: hashEach(entries),
     hasScripts: entries.some((entry) => entry.executable || entry.path.startsWith("scripts/")),
     ...(trusted && parsed.allowedTools !== undefined ? { allowedTools: parsed.allowedTools } : {}),
     removedFields: trusted ? [] : parsed.restricted,
@@ -74,14 +80,22 @@ export async function findSkillFolders(dir: string): Promise<string[]> {
 const isFile = (file: string): Promise<boolean> => fs.stat(file).then((s) => s.isFile(), () => false);
 const isDirectory = (dir: string): Promise<boolean> => fs.stat(dir).then((s) => s.isDirectory(), () => false);
 
-async function localSkills(dir: string, stateDir: string): Promise<PreparedSkill[]> {
+async function localSkills(dir: string, stateDir: string, deprecated: boolean): Promise<PreparedSkill[]> {
   if (!(await isDirectory(dir))) throw new Error(`the skill folder "${dir}" does not exist`);
-  const folders = await findSkillFolders(dir);
+  const found = await findSkillFolders(dir);
+  // The skills folder of a project may have copies in it that wrappers put there, for other agents.
+  const placed = await Promise.all(found.map((folder) => folder !== dir && isPlacedSkill(folder)));
+  const folders = found.filter((_, i) => !placed[i]);
+  // `memory` took a part of the folder and followed its links. What it could use then, it can use now.
+  const read = (folder: string) => readFolder(folder).catch((error: unknown) => {
+    if (!deprecated || untrustedConfig()) throw error;
+    return readFolder(folder, { asReleased: true });
+  });
   if (folders.length === 0) throw new Error(`"${dir}" has no SKILL.md, and neither has any folder in it`);
   const out: PreparedSkill[] = [];
   for (const folder of folders) {
     try {
-      out.push(await takeSkill(await readFolder(folder), path.basename(folder), { kind: "local", path: folder }, stateDir));
+      out.push(await takeSkill(await read(folder), path.basename(folder), { kind: "local", path: folder }, stateDir));
     } catch (error) {
       throw new Error(`the skill "${folder}" cannot be used: ${(error as Error).message}`);
     }
@@ -147,6 +161,20 @@ async function readInstructions(value: NonNullable<WorkspaceConfig["instructions
  */
 const untrustedConfig = (): boolean => !["", "0", "false"].includes((process.env["A2A_UNTRUSTED_SKILLS"] ?? "").trim().toLowerCase());
 
+/**
+ * Earlier versions wrote the instructions of `memory` over a file of the workspace, at every start. That copy is still there,
+ * and agents read it as a file of the project. When the instructions change, the agent has the old and the new text.
+ */
+async function warnOfOldCopy(file: string, instructions: string, source: WorkspaceConfig["instructions"]): Promise<void> {
+  const plain = (text: string) => text.replace(/\r\n/g, "\n").trim();
+  const text = await fs.readFile(file, "utf8").catch(() => undefined);
+  if (text === undefined || plain(text) !== plain(instructions)) return;
+  const [here, configured] = await Promise.all([file, typeof source === "string" ? source : ""].map((each) => fs.realpath(each).catch(() => each)));
+  if (here === configured) return;
+  log.warn(`${file} has the text of your instructions. An earlier version of the wrapper made this copy, and it is no longer updated. ` +
+    "Agents read it as a file of the project, so they will have the old text next to the new one when you change your instructions. If you did not write it yourself, delete it");
+}
+
 /** Say what was left out of a skill that is not the operator's own. */
 export function reportRemoved(skill: PreparedSkill): void {
   if (skill.removedFields.length === 0) return;
@@ -194,18 +222,22 @@ export async function prepareWorkspace(options: PrepareOptions): Promise<Prepare
 
   const skills: PreparedSkill[] = [];
   for (const source of block.skills ?? []) {
-    const found = await orWarn(() => (typeof source === "string" ? localSkills(source, stateDir) : gitSkills(source, stateDir)));
+    const found = await orWarn(() => (typeof source === "string" ? localSkills(source, stateDir, deprecated) : gitSkills(source, stateDir)));
     for (const skill of found ?? []) {
       // Compared without case: Windows and macOS would put both into one folder.
       const twin = skills.find((other) => other.name.toLowerCase() === skill.name.toLowerCase());
       if (!twin) {
         skills.push(skill);
       } else if (twin.hash !== skill.hash) {
-        await orWarn(async () => {
-          throw new Error(`two different skills are called "${skill.name}": ${describeSource(twin.source)} and ${describeSource(skill.source)}`);
-        });
+        const problem = `two different skills are called "${skill.name}": ${describeSource(twin.source)} and ${describeSource(skill.source)}`;
+        if (!deprecated) throw new Error(problem);
+        log.warn(`${problem}. The second one is used`);
+        skills[skills.indexOf(twin)] = skill;
       }
     }
+  }
+  if (deprecated && instructions !== undefined && directory !== undefined && options.formerInstructions !== undefined) {
+    await warnOfOldCopy(path.join(directory, options.formerInstructions), instructions, block.instructions);
   }
   for (const skill of skills) {
     log.info(`skill "${skill.name}" from ${describeSource(skill.source)}`);
