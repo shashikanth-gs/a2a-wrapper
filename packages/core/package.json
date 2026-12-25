@@ -90,5 +90,8 @@
   "bugs": {
     "url": "https://github.com/shashikanth-gs/a2a-wrapper/issues"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "yaml": "^2.9.1"
+  }
 }

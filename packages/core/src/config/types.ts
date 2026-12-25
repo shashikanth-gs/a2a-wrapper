@@ -15,6 +15,7 @@
  */
 
 import type { MemoryConfig } from "../memory/types.js";
+import type { WorkspaceConfig } from "../workspace/types.js";
 import type { SubAgentsConfig } from "../sub-agents/types.js";
 
 // ─── Skill Config ───────────────────────────────────────────────────────────
@@ -583,9 +584,15 @@ export interface BaseAgentConfig<TBackend = Record<string, unknown>> {
   events?: EventsConfig;
 
   /**
-   * Optional memory configuration for persisting instructions and skills.
-   * When present, the materializer writes these to backend-specific paths
-   * in the workspace directory during provider initialization.
+   * What the agent works in and what it is given: the folder, base instructions and skills. The same shape for every
+   * wrapper, and added to what the project in the folder has. A string is the path of a JSON file with the block, so that
+   * several agents can share one.
+   */
+  workspace?: string | WorkspaceConfig;
+
+  /**
+   * The old name for the instructions and skills of {@link workspace}.
+   * @deprecated Use `workspace`.
    */
   memory?: MemoryConfig;
 

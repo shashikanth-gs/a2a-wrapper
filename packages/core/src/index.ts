@@ -127,6 +127,37 @@ export {
   resolveMemoryPath,
 } from "./memory/index.js";
 
+// ─── Workspace ──────────────────────────────────────────────────────────────
+
+export type {
+  WorkspaceConfig,
+  GitSkillSource,
+  InlineInstructions,
+  SkillSource,
+  PreparedSkill,
+  PreparedWorkspace,
+  LoadedSkill,
+  PrepareOptions,
+  PlaceOptions,
+  SkillReport,
+} from "./workspace/index.js";
+
+export {
+  applyWorkspaceBlock,
+  prepareWorkspace,
+  describeSource,
+  assembleSkills,
+  defaultStateDir,
+  fetchSkills,
+  readProjectInstructions,
+  joinInstructions,
+  findProjectSkills,
+  besideConfigured,
+  placeSkills,
+  agentId,
+  confirmSkills,
+} from "./workspace/index.js";
+
 // ─── Sub-Agents ─────────────────────────────────────────────────────────────
 
 export type {
