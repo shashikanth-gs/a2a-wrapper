@@ -15,7 +15,7 @@ import {
 } from "@a2a-wrapper/core";
 import { AntigravityProvider } from "../../antigravity/provider.js";
 import { BridgeRequestFailed, type BridgeLike } from "../../antigravity/bridge-client.js";
-import type { BridgeAnswer, BridgeRunEvent } from "../../antigravity/bridge-protocol.js";
+import type { BridgeAnswer, BridgeRunEvent, SessionSettings } from "../../antigravity/bridge-protocol.js";
 import { registryOptionsOf } from "../../server/index.js";
 import { DEFAULTS } from "../../config/defaults.js";
 import type { AgentConfig } from "../../config/types.js";
@@ -96,7 +96,7 @@ export const turn = (id: string, t: string): Script => [conversation(id), text(t
 /** A bridge that records what it is asked and plays the scripts in order, one per `run`. */
 export class FakeBridge implements BridgeLike {
   readonly calls: Call[] = [];
-  readonly opened: Array<{ sessionId: string; conversationId?: string }> = [];
+  readonly opened: Array<{ sessionId: string; conversationId?: string; settings?: SessionSettings }> = [];
   readonly closed: string[] = [];
   readonly canceled: string[] = [];
   readonly open = new Set<string>();
@@ -115,8 +115,12 @@ export class FakeBridge implements BridgeLike {
     if (this.startError) throw this.startError;
     this.started++;
   }
-  async openSession(sessionId: string, options: { conversationId?: string } = {}): Promise<{ conversationId?: string }> {
-    this.opened.push({ sessionId, ...(options.conversationId ? { conversationId: options.conversationId } : {}) });
+  async openSession(sessionId: string, options: { conversationId?: string; settings?: SessionSettings } = {}): Promise<{ conversationId?: string }> {
+    this.opened.push({
+      sessionId,
+      ...(options.conversationId ? { conversationId: options.conversationId } : {}),
+      ...(options.settings ? { settings: options.settings } : {}),
+    });
     if (this.openError) throw this.openError;
     if (options.conversationId && this.missing.has(options.conversationId)) {
       throw new BridgeRequestFailed("SESSION_NOT_FOUND", `conversation "${options.conversationId}" not found (cannot resume)`);

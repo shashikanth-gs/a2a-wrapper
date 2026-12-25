@@ -5,7 +5,9 @@ a conversation id only exists after the first message; a `conversation_id` the
 `save_dir` does not hold fails with "... not found in ... (cannot resume)";
 usage is per turn; `ChatResponse.cancel()` halts and the stream raises
 `AntigravityCancelledError`. The prompt picks the behaviour. Everything the
-tests assert about the SDK side is appended to `$FAKE_SDK_LOG`.
+tests assert about the SDK side is appended to `$FAKE_SDK_LOG`. For every
+message, the config its agent was made with is appended to `$FAKE_SDK_CONFIG`
+as one line of JSON.
 """
 
 import asyncio
@@ -197,7 +199,14 @@ class Agent:
       json.dump(self._history, f)
     return len(self._history)
 
+  def _write_config(self, prompt):
+    path = os.environ.get("FAKE_SDK_CONFIG")
+    if path:
+      with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"prompt": prompt, "config": self.config}, default=str) + "\n")
+
   async def chat(self, prompt):
+    self._write_config(prompt)
     if prompt.startswith("slowsend"):
       _log("sending")
       await asyncio.sleep(30)

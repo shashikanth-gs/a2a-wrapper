@@ -54,6 +54,7 @@ export const DEFAULTS: Required<AgentConfig> = {
     enabled: true,
     transport: "a2a",
   },
+  workspace: undefined as unknown as Required<AgentConfig>["workspace"],
   memory: undefined as unknown as Required<AgentConfig>["memory"],
   interactions: undefined as unknown as Required<AgentConfig>["interactions"],
   subAgents: undefined as unknown as Required<AgentConfig>["subAgents"],

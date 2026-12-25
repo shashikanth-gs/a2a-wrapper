@@ -6,8 +6,8 @@
  */
 
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { substituteEnvTokensInRecord, substituteEnvTokensInString, normalizeModel, commonEnvOverrides, parseInteractionMode } from "@a2a-wrapper/core";
+import { dirname, resolve } from "node:path";
+import { applyWorkspaceBlock, substituteEnvTokensInRecord, substituteEnvTokensInString, normalizeModel, commonEnvOverrides, parseInteractionMode } from "@a2a-wrapper/core";
 import { DEFAULTS } from "./defaults.js";
 import type { AgentConfig, McpServerConfig } from "./types.js";
 
@@ -113,7 +113,10 @@ export function resolveConfig(
   let merged = deepMerge({}, DEFAULTS as unknown as Record<string, unknown>);
 
   if (configFilePath) {
-    const fileConfig = loadConfigFile(configFilePath);
+    const fileConfig = applyWorkspaceBlock(loadConfigFile(configFilePath), dirname(resolve(configFilePath)), {
+      name: "antigravity",
+      directoryKey: "workingDirectory",
+    });
     merged = deepMerge(merged, fileConfig as unknown as Record<string, unknown>);
   }
 

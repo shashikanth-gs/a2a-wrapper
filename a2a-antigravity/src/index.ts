@@ -18,6 +18,7 @@ export type {
   BridgeRequest,
   BridgeRunEvent,
   BridgeUsage,
+  SessionSettings,
 } from "./antigravity/bridge-protocol.js";
 export type {
   AgentConfig,

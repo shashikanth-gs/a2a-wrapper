@@ -14,6 +14,7 @@ import type {
   MemoryConfig,
   OtelAntigravityConfig,
   SubAgentsConfig,
+  WorkspaceConfig,
 } from "@a2a-wrapper/core";
 
 // ─── Agent Card Config ──────────────────────────────────────────────────────
@@ -110,7 +111,10 @@ export interface AntigravityConfig {
   conversationId?: string;
   /** JSON schema for structured output: an object, or a string handed to the SDK as it is (no file is read). */
   responseSchema?: Record<string, unknown> | string;
-  /** Skill directory paths to pass to Antigravity. Supports `${ENV_VAR}`. */
+  /**
+   * Skill directory paths to pass to Antigravity as they are: a folder of skill folders, or one skill folder. The skills of
+   * the `workspace` block are added to them. Supports `${ENV_VAR}`.
+   */
   skillsPaths?: string[];
   /** Python executable used for the private bridge. Unset or `python3`: the environment made by `a2a-antigravity setup` when it exists, else `python3` from PATH. */
   pythonPath?: string;
@@ -214,6 +218,16 @@ export interface AgentConfig {
   logging?: LoggingConfig;
   mcp?: Record<string, McpServerConfig>;
   events?: EventsConfig;
+  /**
+   * What the agent works in and what it is given: the folder, base instructions and skills. The same shape for every
+   * wrapper, and added to what the project in the folder has. A string is the path of a JSON file with the block, so that
+   * several agents can share one.
+   */
+  workspace?: string | WorkspaceConfig;
+  /**
+   * The old name for the instructions and skills of {@link workspace}.
+   * @deprecated Use `workspace`.
+   */
   memory?: MemoryConfig;
   /**
    * Whether permission requests and the model's questions go to the A2A client. The default (`mode: "auto"`, no rules):

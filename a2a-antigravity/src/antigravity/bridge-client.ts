@@ -22,6 +22,7 @@ import {
   type BridgeMessage,
   type BridgeRequest,
   type BridgeRunEvent,
+  type SessionSettings,
 } from "./bridge-protocol.js";
 import { logger } from "../utils/logger.js";
 import { hasManagedPython, managedPythonPath } from "./python-setup.js";
@@ -31,8 +32,11 @@ const log = logger.child("bridge-client");
 /** What the provider needs of the bridge to the Antigravity SDK. */
 export interface BridgeLike {
   start(): Promise<void>;
-  /** Open an SDK session (an `Agent`): a new conversation, or `conversationId` resumed. Resolves with the id the SDK already has, if any. */
-  openSession(sessionId: string, options?: { conversationId?: string }): Promise<{ conversationId?: string }>;
+  /**
+   * Open an SDK session (an `Agent`): a new conversation, or `conversationId` resumed. `settings` go on top of the config, for
+   * this session only. Resolves with the id the SDK already has, if any.
+   */
+  openSession(sessionId: string, options?: { conversationId?: string; settings?: SessionSettings }): Promise<{ conversationId?: string }>;
   /** Is this session open in the CURRENT bridge process? (A restarted bridge has none of the earlier ones.) */
   hasSession(sessionId: string): boolean;
   /**
@@ -247,7 +251,7 @@ export class BridgeClient implements BridgeLike {
     });
   }
 
-  async openSession(sessionId: string, options: { conversationId?: string } = {}): Promise<{ conversationId?: string }> {
+  async openSession(sessionId: string, options: { conversationId?: string; settings?: SessionSettings } = {}): Promise<{ conversationId?: string }> {
     await this.start();
     const ack = await this.sendAndWait({
       protocolVersion: BRIDGE_PROTOCOL_VERSION,
@@ -255,7 +259,7 @@ export class BridgeClient implements BridgeLike {
       command: "open_session",
       sessionId,
       ...(options.conversationId ? { conversationId: options.conversationId } : {}),
-      config: this.buildBridgeConfig(),
+      config: this.buildBridgeConfig(options.settings),
     });
     this.sessions.add(sessionId);
     return ack.conversationId ? { conversationId: ack.conversationId } : {};
@@ -393,9 +397,10 @@ export class BridgeClient implements BridgeLike {
     }
   }
 
-  private buildBridgeConfig(): BridgeConfig {
+  private buildBridgeConfig(settings?: SessionSettings): BridgeConfig {
     return {
-      antigravity: this.config.antigravity,
+      antigravity: { ...this.config.antigravity, ...settings?.antigravity },
+      ...(settings?.skillRoots.length ? { skillRoots: settings.skillRoots } : {}),
       mcp: this.config.mcp,
       logLevel: this.config.logging.level,
       ...this.interactionsForBridge(),

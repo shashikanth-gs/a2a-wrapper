@@ -1,5 +1,5 @@
 /**
- * Backend-specific path hooks for shared memory materialization.
+ * Paths of this package and of the workspace.
  */
 
 import { existsSync } from "node:fs";
@@ -7,6 +7,10 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { BackendPaths } from "@a2a-wrapper/core";
 
+/**
+ * Where earlier versions wrote the `memory` block in the workspace.
+ * @deprecated Nothing is written there any more: instructions and skills are handed to the SDK (see `workspace.ts`).
+ */
 export const ANTIGRAVITY_BACKEND_PATHS: BackendPaths = {
   instructionsPath: "AGENTS.md",
   skillsBaseDir: ".antigravity/skills",

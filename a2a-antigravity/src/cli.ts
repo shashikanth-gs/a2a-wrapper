@@ -6,7 +6,7 @@
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { Logger, bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride, parseInteractionMode } from "@a2a-wrapper/core";
+import { Logger, bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride, fetchSkills, parseInteractionMode } from "@a2a-wrapper/core";
 import { resolveConfig } from "./config/loader.js";
 import type { AgentConfig, AntigravityConfig } from "./config/types.js";
 import { createA2AServer } from "./server/index.js";
@@ -44,6 +44,7 @@ Options:
   --interactions <mode>        auto | ask | allow-all  (default: auto = nobody is asked, antigravity.policies decide;
                                ask = permissions and questions go to the A2A client;
                                allow-all = policies allowAll, nobody is ever asked: containers/VMs only)
+  --fetch-skills               Fetch and check what the config's workspace block names, print it and exit
   --help                       Show this help message
   --version                    Show version
 
@@ -98,7 +99,7 @@ function parseSetupArgs(): { python?: string; venvDir?: string; force?: boolean 
   };
 }
 
-function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig> } {
+function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig>; fetchOnly: boolean } {
   const { values } = parseArgs({
     options: {
       "agent-json": { type: "string" },
@@ -120,6 +121,7 @@ function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig> 
       "no-stream-artifacts": { type: "boolean" },
       "log-level": { type: "string" },
       interactions: { type: "string" },
+      "fetch-skills": { type: "boolean" },
       help: { type: "boolean", short: "h" },
       version: { type: "boolean", short: "v" },
     },
@@ -193,7 +195,7 @@ function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig> 
     overrides.logging = { level: values["log-level"] as string };
   }
 
-  return { configPath, overrides };
+  return { configPath, overrides, fetchOnly: values["fetch-skills"] === true };
 }
 
 async function main(): Promise<void> {
@@ -208,7 +210,17 @@ async function main(): Promise<void> {
     return;
   }
 
-  const { configPath, overrides } = parseCliArgs();
+  const { configPath, overrides, fetchOnly } = parseCliArgs();
+  if (fetchOnly) {
+    try {
+      const { workspace, memory } = resolveConfig(configPath, overrides);
+      console.log(await fetchSkills({ workspace, memory, configDir: configPath ? dirname(resolve(configPath)) : process.cwd() }));
+    } catch (err) {
+      console.error((err as Error).message);
+      process.exit(1);
+    }
+    return;
+  }
   if (overrides.antigravity?.pythonPath) {
     process.env["A2A_ANTIGRAVITY_EXPLICIT_PYTHON"] = "1";
   }
