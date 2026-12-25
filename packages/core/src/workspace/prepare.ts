@@ -9,8 +9,8 @@ import path from "node:path";
 import { createLogger } from "../utils/logger.js";
 import type { MemoryConfig } from "../memory/types.js";
 import { effectiveBlock } from "./config.js";
-import { hashEntries, readFolder, sha256, type SkillEntry } from "./files.js";
-import { CommitTree, fetchCommit, withoutCredentials } from "./git.js";
+import { hashContent, isManifest, readFolder, type SkillEntry } from "./files.js";
+import { CommitTree, fetchCommit, parseRepository } from "./git.js";
 import { parseSkillFile } from "./skill-file.js";
 import { defaultStateDir, store } from "./store.js";
 import type { GitSkillSource, PreparedSkill, PreparedWorkspace, SkillSource, WorkspaceConfig } from "./types.js";
@@ -32,27 +32,31 @@ export interface PrepareOptions {
   stateDir?: string;
   /** Do not require the workspace folder to exist: an image is built before its workspace is mounted. */
   allowMissingDirectory?: boolean;
+  /** Create the folder for the deprecated `memory` block, for a wrapper that has always done that. */
+  createForMemory?: boolean;
 }
 
 /** Copy one skill and check it on the way. */
 export async function takeSkill(entries: SkillEntry[], folder: string, source: SkillSource, stateDir: string): Promise<PreparedSkill> {
   const file = entries.find((entry) => entry.path === "SKILL.md");
   if (!file) throw new Error("it has no SKILL.md");
-  const parsed = parseSkillFile(file.content.toString("utf8"), folder);
   // What the operator wrote into the config is the operator's word. What a repository or the project says is not.
-  const removedFields = source.kind === "local" ? [] : parsed.restricted;
-  const original = file.content.toString("utf8");
-  const manifest = parsed.content({ withoutRestricted: source.kind !== "local" });
-  const copy = manifest === original ? entries : entries.map((entry) => (entry === file ? { ...entry, content: Buffer.from(manifest) } : entry));
+  const trusted = source.kind === "local";
+  const parsed = parseSkillFile(file.content.toString("utf8"), folder, { fillIn: source.kind === "project" });
+  const copy = entries
+    // Some agents look for skills inside of skills. Nobody configured those, and nobody checked them.
+    .filter((entry) => trusted || entry === file || !isManifest(entry.path))
+    .map((entry) => (entry === file ? { ...entry, content: Buffer.from(parsed.content({ trusted })) } : entry));
+  if (source.kind === "git" && copy.length !== entries.length) log.warn(`skill "${parsed.name}": other SKILL.md files inside it are left out. Name their folders in "path" to use them`);
   return {
     name: parsed.name,
     description: parsed.description,
     dir: await store(stateDir, "skills", parsed.name, copy),
     source,
-    hash: hashEntries(entries),
-    manifestHash: sha256(original.replace(/\r\n/g, "\n")),
+    hash: hashContent(entries),
     hasScripts: entries.some((entry) => entry.executable || entry.path.startsWith("scripts/")),
-    removedFields,
+    ...(trusted && parsed.allowedTools !== undefined ? { allowedTools: parsed.allowedTools } : {}),
+    removedFields: trusted ? [] : parsed.restricted,
   };
 }
 
@@ -94,7 +98,7 @@ function insideRepository(value: string): string {
 }
 
 async function gitSkills(source: GitSkillSource, stateDir: string): Promise<PreparedSkill[]> {
-  const url = withoutCredentials(source.git);
+  const { url } = parseRepository(source.git);
   const cached = await fetchCommit(source, stateDir);
   const tree = await CommitTree.open(cached);
   const at = `${url} at ${cached.commit.slice(0, 12)}`;
@@ -137,6 +141,12 @@ async function readInstructions(value: NonNullable<WorkspaceConfig["instructions
   return text;
 }
 
+/** Say what was left out of a skill that is not the operator's own. */
+export function reportRemoved(skill: PreparedSkill): void {
+  if (skill.removedFields.length === 0) return;
+  log.warn(`skill "${skill.name}": ${skill.removedFields.join(" and ")} in its SKILL.md left out, because the skill is not from your config folder`, { from: describeSource(skill.source) });
+}
+
 /** One line for the log: where a skill came from, exact enough to get the same one again. */
 export function describeSource(source: SkillSource): string {
   if (source.kind !== "git") return source.path;
@@ -170,8 +180,7 @@ export async function prepareWorkspace(options: PrepareOptions): Promise<Prepare
   const directory = configured ? path.resolve(configured) : undefined;
   if (directory !== undefined && !options.allowMissingDirectory && !(await isDirectory(directory))) {
     if (!deprecated) throw new Error(`the workspace folder "${directory}" does not exist`);
-    // The old block has always created it.
-    await fs.mkdir(directory, { recursive: true });
+    if (options.createForMemory) await fs.mkdir(directory, { recursive: true });
   }
 
   const stateDir = path.resolve(options.stateDir ?? defaultStateDir());
@@ -194,9 +203,7 @@ export async function prepareWorkspace(options: PrepareOptions): Promise<Prepare
   }
   for (const skill of skills) {
     log.info(`skill "${skill.name}" from ${describeSource(skill.source)}`);
-    if (skill.removedFields.length > 0) {
-      log.warn(`skill "${skill.name}": ${skill.removedFields.join(" and ")} in its SKILL.md left out, because it is not your own file`);
-    }
+    reportRemoved(skill);
   }
   return {
     ...(directory !== undefined ? { directory } : {}),

@@ -19,8 +19,10 @@ export type SkillReport = { loaded: LoadedSkill[] } | { unavailable: string };
  *
  * @param expected a configured skill and the name the agent uses for it, and the folder it was given when the agent
  *   reports folders: a skill of that name from somewhere else is then not the configured one
+ * @param options.strict false for the deprecated `memory` block (`PreparedWorkspace.includeProject`): a missing skill is then a
+ *   warning, as it always was
  */
-export function confirmSkills(expected: Array<{ skill: PreparedSkill; name?: string; dir?: string }>, report: SkillReport): void {
+export function confirmSkills(expected: Array<{ skill: PreparedSkill; name?: string; dir?: string }>, report: SkillReport, { strict = true }: { strict?: boolean } = {}): void {
   if ("unavailable" in report) {
     if (expected.length > 0) log.warn(`could not check which skills the agent loaded: ${report.unavailable}`, { configured: expected.map((e) => e.skill.name) });
     return;
@@ -34,7 +36,11 @@ export function confirmSkills(expected: Array<{ skill: PreparedSkill; name?: str
       missing.push(`"${skill.name}" was loaded from ${other.path} instead of ${dir}`);
     }
   }
-  if (missing.length > 0) throw new Error(`the agent does not have every configured skill: ${missing.join("; ")}`);
+  if (missing.length > 0) {
+    const problem = `the agent does not have every configured skill: ${missing.join("; ")}`;
+    if (strict) throw new Error(problem);
+    log.warn(problem);
+  }
   const names = new Set(expected.map((e) => e.name ?? e.skill.name));
   const own = report.loaded.filter((loaded) => !names.has(loaded.name));
   log.info("skills loaded", {

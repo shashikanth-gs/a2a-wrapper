@@ -2,6 +2,9 @@
  * The project's own instruction files and skills. Most agents read them by themselves; this is for a wrapper whose agent
  * does not, or not in the way the wrapper runs it.
  *
+ * The project is the Git repository the workspace is in, so a workspace that is a folder inside of one has the files of the
+ * folders above it too, as agents see it.
+ *
  * @module workspace/project
  */
 
@@ -10,31 +13,61 @@ import path from "node:path";
 import { createLogger } from "../utils/logger.js";
 import { isInside, readFolder } from "./files.js";
 import { isPlacedSkill, nameClash } from "./placement.js";
-import { findSkillFolders, takeSkill } from "./prepare.js";
+import { findSkillFolders, reportRemoved, takeSkill } from "./prepare.js";
 import type { PreparedSkill, PreparedWorkspace } from "./types.js";
 
 const log = createLogger("a2a-core").child("workspace");
 
+/** The project is read again and again. What is wrong with it is said once. */
+const said = new Set<string>();
+export function once(key: string, say: () => void): void {
+  if (said.has(key)) return;
+  said.add(key);
+  say();
+}
+
+/** The workspace and the folders above it up to the root of its Git repository. The workspace first; alone when there is none. */
+export async function projectFolders(workspaceDir: string): Promise<string[]> {
+  const start = await fs.realpath(workspaceDir).catch(() => undefined);
+  if (start === undefined) return [];
+  const folders: string[] = [];
+  for (let dir = start; ; dir = path.dirname(dir)) {
+    folders.push(dir);
+    if (await fs.access(path.join(dir, ".git")).then(() => true, () => false)) return folders;
+    if (path.dirname(dir) === dir) return [start];
+  }
+}
+
+export interface ProjectInstructions {
+  /** The file, relative to the workspace. */
+  file: string;
+  text: string;
+}
+
 /**
- * The text of the project's instruction files that exist, in the given order. Read it when a session starts, not once: the
- * project changes while the server runs. A file that is really a link out of the workspace is not read.
+ * The text of the project's instruction files that exist: from the root of the repository down to the workspace, and in each
+ * folder in the given order. Read it when a session starts, not once: the project changes while the server runs. A file that
+ * is really a link out of the project is not read.
  */
-export async function readProjectInstructions(workspaceDir: string, files: string[]): Promise<Array<{ file: string; text: string }>> {
-  const root = await fs.realpath(workspaceDir).catch(() => undefined);
-  if (root === undefined) return [];
-  const out: Array<{ file: string; text: string }> = [];
+export async function readProjectInstructions(workspaceDir: string, files: string[]): Promise<ProjectInstructions[]> {
+  const folders = await projectFolders(workspaceDir);
+  const root = folders.at(-1);
+  const out: ProjectInstructions[] = [];
   const seen = new Set<string>();
-  for (const file of files) {
-    const real = await fs.realpath(path.join(root, file)).catch(() => undefined);
-    // Projects often link one of these files to the other.
-    if (real === undefined || seen.has(real)) continue;
-    seen.add(real);
-    if (!isInside(root, real)) {
-      log.warn(`${file} in the workspace is a link to a place outside it, and is not read`);
-      continue;
+  for (const folder of folders.reverse()) {
+    for (const file of files) {
+      const full = path.join(folder, file);
+      const real = await fs.realpath(full).catch(() => undefined);
+      // Projects often link one of these files to the other.
+      if (real === undefined || seen.has(real)) continue;
+      seen.add(real);
+      if (!isInside(root!, real)) {
+        once(full, () => log.warn(`${full} is a link to a place outside the project, and is not read`));
+        continue;
+      }
+      const text = await fs.readFile(real, "utf8").catch(() => "");
+      if (text.trim()) out.push({ file: path.relative(folders.at(-1)!, full).replace(/\\/g, "/"), text: text.replace(/^\uFEFF/, "") });
     }
-    const text = await fs.readFile(real, "utf8").catch(() => "");
-    if (text.trim()) out.push({ file, text: text.replace(/^\uFEFF/, "") });
   }
   return out;
 }
@@ -46,24 +79,27 @@ export function joinInstructions(...parts: Array<string | undefined>): string | 
 }
 
 /**
- * The skills the project has in `folders` (relative to the workspace), without those that a wrapper put there. Earlier
- * folders win when two have the same skill. A broken skill is the project's own business: it is reported and left out.
+ * The skills the project has in `folders` (relative to the workspace and to the folders above it), without those that a
+ * wrapper put there. When two have the same name, the one closer to the workspace counts, then the one in the earlier folder.
+ * A skill that cannot be read is the project's own business: it is reported and left out.
  */
 export async function findProjectSkills(prepared: Pick<PreparedWorkspace, "directory" | "stateDir">, folders: string[]): Promise<PreparedSkill[]> {
   const out: PreparedSkill[] = [];
-  if (!prepared.directory) return out;
-  const root = await fs.realpath(prepared.directory).catch(() => undefined);
-  if (root === undefined) return out;
-  for (const folder of folders) {
-    for (const dir of await findSkillFolders(path.join(root, folder)).catch(() => [])) {
-      try {
-        const real = await fs.realpath(dir);
-        if (!isInside(root, real)) throw new Error("it is a link to a place outside the workspace");
-        if (await isPlacedSkill(dir)) continue;
-        const skill = await takeSkill(await readFolder(dir), path.basename(dir), { kind: "project", path: dir }, prepared.stateDir);
-        if (!out.some((other) => other.name.toLowerCase() === skill.name.toLowerCase())) out.push(skill);
-      } catch (error) {
-        log.warn(`the project's skill "${dir}" is not used: ${(error as Error).message}`);
+  const bases = prepared.directory ? await projectFolders(prepared.directory) : [];
+  for (const base of bases) {
+    for (const folder of folders) {
+      for (const dir of await findSkillFolders(path.join(base, folder)).catch(() => [])) {
+        try {
+          if (!isInside(bases.at(-1)!, await fs.realpath(dir))) throw new Error("it is a link to a place outside the project");
+          if (await isPlacedSkill(dir)) continue;
+          const skill = await takeSkill(await readFolder(dir), path.basename(dir), { kind: "project", path: dir }, prepared.stateDir);
+          if (out.some((other) => other.name.toLowerCase() === skill.name.toLowerCase())) continue;
+          once(`${dir}\0${skill.hash}`, () => reportRemoved(skill));
+          out.push(skill);
+        } catch (error) {
+          const problem = (error as Error).message;
+          once(`${dir}\0${problem}`, () => log.warn(`the wrapper cannot read the project's skill "${dir}": ${problem}`));
+        }
       }
     }
   }
@@ -78,7 +114,7 @@ export function besideConfigured(configured: PreparedSkill[], project: PreparedS
   return project.filter((skill) => {
     const same = configured.find((other) => other.name.toLowerCase() === skill.name.toLowerCase());
     if (!same) return true;
-    if (same.manifestHash !== skill.manifestHash) throw nameClash(skill.name, skill.source.path);
+    if (same.hash !== skill.hash) throw nameClash(skill.name, skill.source.path);
     return false;
   });
 }

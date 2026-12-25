@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { applyWorkspaceBlock, assembleSkills, prepareWorkspace } from "../../workspace/index.js";
@@ -102,6 +102,15 @@ describe("the workspace block", () => {
     await expect(prepareWorkspace({ ...s, workspace: { skills: ["loop"] } })).rejects.toThrow(/link to a folder it is in/);
   });
 
+  it("reads a folder as Kubernetes mounts it: links to a hidden folder next to them", async () => {
+    const s = setup({ "a/..2027_01_01/SKILL.md": skillMd("a"), "a/..2027_01_01/docs/x.md": "x", "a/SKILL.md": skillMd("a") });
+    link(path.join(s.configDir, "a/..2027_01_01"), path.join(s.configDir, "a/..data"));
+    link(path.join(s.configDir, "a/..data/docs"), path.join(s.configDir, "a/docs"));
+    const [skill] = (await prepareWorkspace({ ...s, workspace: { skills: ["a"] } }))!.skills;
+    expect(readdirSync(skill.dir).sort()).toEqual(["SKILL.md", "docs"]);
+    expect(read(skill.dir, "docs/x.md")).toBe("x");
+  });
+
   it("refuses a skill with too many files", async () => {
     const files: Record<string, string> = { "big/SKILL.md": skillMd("big") };
     for (let i = 0; i < 1000; i++) files[`big/f/${i}`] = "";
@@ -145,7 +154,9 @@ describe("the deprecated memory block", () => {
     const s = setup({ "i.md": "Hi.", "a/SKILL.md": skillMd("a"), "bad/SKILL.md": "x" });
     const directory = path.join(s.configDir, "not-there");
     const prepared = (await prepareWorkspace({ ...s, memory: { instructions: "i.md", skills: ["a", "gone", "bad"] }, directory }))!;
-    expect(existsSync(directory)).toBe(true); // as it always did
+    expect(existsSync(directory)).toBe(false);
+    await prepareWorkspace({ ...s, memory: {}, directory, createForMemory: true });
+    expect(existsSync(directory)).toBe(true); // what some wrappers have always done
     expect(prepared).toMatchObject({ instructions: "Hi.", includeProject: false, skills: [{ name: "a" }] });
     expect((await prepareWorkspace({ ...s, memory: { instructions: "gone.md" } }))!.instructions).toBeUndefined();
   });
@@ -175,6 +186,7 @@ describe("applyWorkspaceBlock, for config loaders", () => {
     const dir = tempDir();
     expect(() => applyWorkspaceBlock({ agent: { cwd: "/other" }, workspace: { directory: "ws" } }, dir, section)).toThrow(/"workspace\.directory" .* and "agent\.cwd" .* different folders/);
     expect(() => applyWorkspaceBlock({ agent: { cwd: path.join(dir, "ws") }, workspace: { directory: "ws" } }, dir, section)).not.toThrow();
+    if (process.platform === "win32") expect(() => applyWorkspaceBlock({ agent: { cwd: path.join(dir, "ws").toUpperCase() }, workspace: { directory: "ws" } }, dir, section)).not.toThrow();
   });
 
   it("refuses both blocks", () => {

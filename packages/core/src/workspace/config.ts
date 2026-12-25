@@ -78,7 +78,7 @@ export function resolveWorkspaceConfig(value: unknown, configDir: string): Works
           : {
             git: substituteEnvTokensInString(skill.git),
             ...(skill.ref !== undefined ? { ref: substituteEnvTokensInString(skill.ref) } : {}),
-            ...(skill.path !== undefined ? { path: skill.path } : {}),
+            ...(skill.path !== undefined ? { path: Array.isArray(skill.path) ? skill.path.map(substituteEnvTokensInString) : substituteEnvTokensInString(skill.path) } : {}),
           }),
       }
       : {}),
@@ -104,7 +104,7 @@ export function applyWorkspaceBlock<T extends object>(fileConfig: T, configDir: 
   const own = isObject(config[section.name]) ? (config[section.name] as Record<string, unknown>) : {};
   const old = own[section.directoryKey];
   // The old setting is read as it always was, relative to where the server was started.
-  if (isText(old) && path.resolve(substituteEnvTokensInString(old)) !== workspace.directory) {
+  if (isText(old) && path.relative(path.resolve(substituteEnvTokensInString(old)), workspace.directory) !== "") {
     throw new Error(`"workspace.directory" (${workspace.directory}) and "${section.name}.${section.directoryKey}" (${old}) name different folders. Keep only "workspace.directory".`);
   }
   return { ...config, workspace, [section.name]: { ...own, [section.directoryKey]: workspace.directory } } as T;

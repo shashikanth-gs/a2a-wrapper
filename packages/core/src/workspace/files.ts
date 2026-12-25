@@ -34,26 +34,23 @@ export class Budget {
   }
 }
 
+/** A file name as Windows and macOS compare it: without case, and without dots and spaces at the end. */
+export const plainName = (name: string): string => name.toLowerCase().replace(/[. ]+$/, "");
+
 /** Not part of a skill: version control, and files the operating system leaves behind. */
 export function isIgnored(name: string): boolean {
-  return name === ".git" || name === ".DS_Store" || name === "Thumbs.db";
+  return [".git", "git~1", ".ds_store", "thumbs.db"].includes(plainName(name));
 }
 
 /** Whether `child` is `parent` or inside it. Both absolute. */
 export function isInside(parent: string, child: string): boolean {
   const rel = path.relative(parent, child);
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
-}
-
-interface ReadOptions {
-  /** Leave these paths out. */
-  skip?: (relative: string) => boolean;
-  /** Do not apply the limits: a folder the wrapper made itself, which can hold many skills. */
-  unlimited?: boolean;
+  // A name may start with two dots without leading out: Kubernetes mounts files that way.
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }
 
 /** Read a skill folder completely. A link is followed only when it stays inside the folder. */
-export async function readFolder(dir: string, { skip = () => false, unlimited = false }: ReadOptions = {}): Promise<SkillEntry[]> {
+export async function readFolder(dir: string): Promise<SkillEntry[]> {
   const root = await fs.realpath(dir);
   const budget = new Budget();
   const out: SkillEntry[] = [];
@@ -61,7 +58,9 @@ export async function readFolder(dir: string, { skip = () => false, unlimited = 
     const here = path.join(root, relative);
     for (const entry of await fs.readdir(here, { withFileTypes: true })) {
       const rel = relative ? `${relative}/${entry.name}` : entry.name;
-      if (isIgnored(entry.name) || skip(rel)) continue;
+      if (isIgnored(entry.name)) continue;
+      // The folders behind the links of a Kubernetes volume. The links themselves are read.
+      if (relative === "" && entry.name.startsWith("..")) continue;
       const full = path.join(here, entry.name);
       const real = entry.isSymbolicLink() ? await fs.realpath(full).catch(() => undefined) : full;
       if (real === undefined) throw new Error(`"${rel}" is a link to something that does not exist`);
@@ -71,7 +70,7 @@ export async function readFolder(dir: string, { skip = () => false, unlimited = 
         if (ancestors.includes(real)) throw new Error(`"${rel}" is a link to a folder it is in`);
         await walk(rel, [...ancestors, real]);
       } else if (stat.isFile()) {
-        if (!unlimited) budget.add(stat.size);
+        budget.add(stat.size);
         out.push({ path: rel, content: await fs.readFile(real), executable: (stat.mode & 0o111) !== 0 && process.platform !== "win32" });
       } else {
         throw new Error(`"${rel}" is neither a file nor a folder`);
@@ -79,8 +78,10 @@ export async function readFolder(dir: string, { skip = () => false, unlimited = 
     }
   };
   await walk("", [root]);
-  return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return sortEntries(out);
 }
+
+export const sortEntries = <T extends { path: string }>(entries: T[]): T[] => entries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 
 export function sha256(content: string | Buffer): string {
   return createHash("sha256").update(content).digest("hex");
@@ -93,8 +94,15 @@ export function hashEntries(entries: SkillEntry[]): string {
   return hash.digest("hex");
 }
 
+/** The same for two copies of a skill that differ only in the line ends of their text files, as Git makes them on Windows. */
+export function hashContent(entries: SkillEntry[]): string {
+  return hashEntries(entries.map((entry) => entry.content.includes(0) || !entry.content.includes("\r\n")
+    ? entry
+    : { ...entry, content: Buffer.from(entry.content.toString("latin1").replace(/\r\n/g, "\n"), "latin1") }));
+}
+
 /** Write files into a new folder. */
-export async function writeEntries(dir: string, entries: SkillEntry[]): Promise<void> {
+async function writeEntries(dir: string, entries: SkillEntry[]): Promise<void> {
   await fs.mkdir(dir, { recursive: true });
   for (const entry of entries) {
     const target = path.join(dir, ...entry.path.split("/"));
@@ -104,19 +112,71 @@ export async function writeEntries(dir: string, entries: SkillEntry[]): Promise<
   }
 }
 
-/** A folder that is still being written. Hidden, so that no agent takes it for a skill. */
+/**
+ * Whether the folder still has these files as they were written. More files are fine: a script leaves its cache next to
+ * itself, maybe while another agent runs it. Only a further `SKILL.md` is not, because agents would take it for a skill.
+ */
+export async function isIntact(dir: string, entries: SkillEntry[]): Promise<boolean> {
+  const known = new Set(entries.map((entry) => entry.path));
+  try {
+    for (const entry of entries) {
+      if (!(await fs.readFile(path.join(dir, ...entry.path.split("/")))).equals(entry.content)) return false;
+    }
+    const files = await fs.readdir(dir, { recursive: true });
+    return !files.some((file) => isManifest(file) && !known.has(file.replace(/\\/g, "/")));
+  } catch {
+    return false;
+  }
+}
+
+/** Whether a path names a `SKILL.md`, in any case. */
+export const isManifest = (file: string): boolean => plainName(file.split(/[\\/]/).pop()!) === "skill.md";
+
+/** A folder that is still being written, or on its way out. Hidden, so that no agent takes it for a skill. */
 export const TEMP_PREFIX = ".a2a-wrapper-tmp-";
 
-/** Replace `dir` as a whole: the files are complete in a sibling folder before they get the name. */
+/**
+ * Replace `dir` as a whole. The files are complete before they get the name, and the old folder keeps everything until then:
+ * when it cannot be moved because a program works in it (Windows), nothing has happened.
+ */
 export async function replaceFolder(dir: string, entries: SkillEntry[]): Promise<void> {
-  const temp = path.join(path.dirname(dir), TEMP_PREFIX + randomUUID());
+  const fresh = path.join(path.dirname(dir), TEMP_PREFIX + randomUUID());
   try {
-    await writeEntries(temp, entries);
-    await fs.rm(dir, { recursive: true, force: true });
-    await rename(temp, dir);
+    await writeEntries(fresh, entries);
+    const old = await setAside(dir);
+    try {
+      await rename(fresh, dir);
+    } catch (error) {
+      if (old) await rename(old, dir);
+      throw error;
+    }
+    if (old) await discard(old);
   } finally {
-    await fs.rm(temp, { recursive: true, force: true });
+    await discard(fresh);
   }
+}
+
+/** Take a folder away: all of it, or, when a program works in it, nothing of it (then this throws). */
+export async function removeFolder(dir: string): Promise<void> {
+  const old = await setAside(dir);
+  if (old) await discard(old);
+}
+
+/** Give a folder a temporary name. Returns it, or nothing when there is no such folder. */
+async function setAside(dir: string): Promise<string | undefined> {
+  const aside = path.join(path.dirname(dir), TEMP_PREFIX + randomUUID());
+  try {
+    await rename(dir, aside);
+    return aside;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
+/** Delete what has a temporary name. What cannot be deleted now is deleted at a later start. */
+export async function discard(dir: string): Promise<void> {
+  await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
 }
 
 /** `fs.rename`, again for a moment when Windows still holds the folder (a virus scanner, an indexer). */
@@ -125,44 +185,75 @@ async function rename(from: string, to: string): Promise<void> {
     try {
       return await fs.rename(from, to);
     } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (attempt >= 20 || (code !== "EPERM" && code !== "EACCES" && code !== "EBUSY")) throw error;
+      if (attempt >= 20 || !isBusy(error)) throw error;
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
   }
 }
+
+const codeOf = (error: unknown): string | undefined => (error as NodeJS.ErrnoException | undefined)?.code;
+/** Windows says one of these when a program has the file or folder open. */
+export const isBusy = (error: unknown): boolean => ["EPERM", "EACCES", "EBUSY"].includes(codeOf(error) ?? "");
+/** The place cannot be written to. */
+export const isReadOnly = (error: unknown): boolean => ["EROFS", "EACCES", "EPERM"].includes(codeOf(error) ?? "");
+
+export class LockTimeoutError extends Error {}
+
+const STALE_MS = 60_000;
 
 /**
  * Run `work` while holding a lock folder, so that several servers can share one directory. A lock that was not refreshed
  * for a minute was left behind by a process that died, and is taken over.
  */
 export async function withLock<T>(lock: string, work: () => Promise<T>, timeoutMs = 120_000): Promise<T> {
-  const STALE_MS = 60_000;
   await fs.mkdir(path.dirname(lock), { recursive: true });
+  // Says whose lock it is. A process that was asleep for longer than a minute may have lost it to another one.
+  const owner = path.join(lock, randomUUID());
   const deadline = Date.now() + timeoutMs;
   for (let refused = 0; ;) {
     try {
       await fs.mkdir(lock);
+      await fs.writeFile(owner, "");
       break;
     } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
+      const code = codeOf(error);
       // Windows answers EPERM for a moment while another process is removing the folder. Longer means: not allowed.
-      if (code !== "EEXIST" && !(code === "EPERM" && process.platform === "win32" && ++refused < 20)) throw error;
-      const age = await fs.stat(lock).then((s) => Date.now() - s.mtimeMs, () => 0);
-      if (age > STALE_MS) {
-        await fs.rm(lock, { recursive: true, force: true });
-        continue;
-      }
-      if (Date.now() > deadline) throw new Error(`another process holds the lock ${lock}`);
-      await new Promise((resolve) => setTimeout(resolve, 50 + Math.random() * 100));
+      if (code !== "EEXIST" && code !== "ENOENT" && !(code === "EPERM" && process.platform === "win32" && ++refused < 20)) throw error;
+      if (Date.now() > deadline) throw new LockTimeoutError(`another process holds the lock ${lock}`);
+      if (!(await isStale(lock)) || !(await takeOver(lock))) await new Promise((resolve) => setTimeout(resolve, 50 + Math.random() * 100));
     }
   }
-  const refresh = setInterval(() => void fs.utimes(lock, new Date(), new Date()).catch(() => {}), STALE_MS / 4);
+  const mine = () => fs.access(owner).then(() => true, () => false);
+  const refresh = setInterval(() => void mine().then((yes) => (yes ? fs.utimes(lock, new Date(), new Date()) : undefined)).catch(() => {}), STALE_MS / 4);
   refresh.unref();
   try {
     return await work();
   } finally {
     clearInterval(refresh);
+    if (await mine()) await fs.rm(lock, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
+  }
+}
+
+const isStale = (lock: string): Promise<boolean> => fs.stat(lock).then((s) => Date.now() - s.mtimeMs > STALE_MS, () => false);
+
+/**
+ * Remove a stale lock. One process at a time, and only after looking again: another one may have done it already, and the
+ * lock that is there now is then a new one.
+ */
+async function takeOver(lock: string): Promise<boolean> {
+  const guard = `${lock}.takeover`;
+  try {
+    await fs.mkdir(guard);
+  } catch {
+    // Left by a process that died in here.
+    if (await isStale(guard)) await fs.rmdir(guard).catch(() => {});
+    return false;
+  }
+  try {
+    if (!(await isStale(lock))) return false;
     await fs.rm(lock, { recursive: true, force: true });
+    return true;
+  } finally {
+    await fs.rmdir(guard).catch(() => {});
   }
 }

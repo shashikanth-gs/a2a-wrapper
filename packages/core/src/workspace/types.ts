@@ -61,13 +61,13 @@ export interface PreparedSkill {
   /** Absolute path of the skill's folder. */
   dir: string;
   source: SkillSource;
-  /** Hash over all files of the skill as they came from the source. */
+  /** Over all files of the skill as they came from the source: tells the same skill from a different one with the same name. */
   hash: string;
-  /** Hash of its `SKILL.md` alone: tells the same skill from a different one with the same name. */
-  manifestHash: string;
   /** The skill ships files the agent may want to run (a `scripts` folder or an executable file). */
   hasScripts: boolean;
-  /** Frontmatter fields left out of the copy because the source is not the operator's own (see `RESTRICTED_FIELDS`). */
+  /** What the skill may do without being asked (`allowed-tools`), for a skill whose word counts: the operator's own. */
+  allowedTools?: string;
+  /** Frontmatter fields left out of the copy because the source is not the operator's own (`allowed-tools`, `hooks`). */
   removedFields: string[];
 }
 
@@ -79,8 +79,9 @@ export interface PreparedWorkspace {
   instructions?: string;
   skills: PreparedSkill[];
   /**
-   * Whether the wrapper has to see to it that the project's own instruction files and skills are active. False only for
-   * the deprecated `memory` block, which never did that.
+   * True for the `workspace` block: the wrapper sees to it that the project's own instruction files and skills are active,
+   * and does not start without something that is configured. False for the deprecated `memory` block, which does neither
+   * and replaces its own copies in the workspace without asking, as it always did.
    */
   includeProject: boolean;
   /** The folder the wrapper keeps its copies in. */

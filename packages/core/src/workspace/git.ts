@@ -13,7 +13,7 @@ import { spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { createLogger } from "../utils/logger.js";
-import { Budget, isIgnored, sha256, withLock, type SkillEntry } from "./files.js";
+import { Budget, isIgnored, isReadOnly, sha256, sortEntries, withLock, type SkillEntry } from "./files.js";
 import type { GitSkillSource } from "./types.js";
 
 const log = createLogger("a2a-core").child("workspace");
@@ -21,15 +21,47 @@ const log = createLogger("a2a-core").child("workspace");
 const FETCH_TIMEOUT_MS = 120_000;
 const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
-/** The URL without a user name, password or token in it: for logs, errors and files. */
-export function withoutCredentials(url: string): string {
-  return url.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@]*@/i, (_match, scheme: string) => scheme);
+/** A repository address, taken apart so that nothing secret in it gets into a log, a file or a command line. */
+export interface Repository {
+  /** For git and for people: no user name, password or token for `https`. */
+  url: string;
+  /** What to send as `Authorization`, from the user name and password in the address. */
+  authorization?: string;
+  /** Texts to take out of whatever git says. */
+  secrets: string[];
 }
 
-/** Refuse what is not a plain repository address. Git itself has transports that run a command (`ext::`). */
-export function assertRepositoryUrl(url: string): void {
-  const ok = /^(?:https|ssh|file):\/\/[^\s]+$/i.test(url) || /^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[^\s:][^\s]*$/.test(url);
-  if (!ok) throw new Error(`"${withoutCredentials(url)}" is not a repository URL: use https://..., ssh://... or git@host:owner/repo`);
+/** Take an address apart. Refuses what is not a plain one: git itself has transports that run a command (`ext::`). */
+export function parseRepository(address: string): Repository {
+  if (/^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[^\s:][^\s]*$/.test(address) && !address.includes("://")) return { url: address, secrets: [] };
+  const refuse = (): never => {
+    // Up to the last "@" it may be a password, also when the address is written wrongly.
+    throw new Error(`"${address.replace(/^.*@/s, "")}" is not a repository URL: use https://..., ssh://... or git@host:owner/repo`);
+  };
+  if (!/^(?:https|ssh|file):\/\/[^\s]+$/i.test(address)) return refuse();
+  if (/^file:/i.test(address)) return { url: address, secrets: [] };
+  let url: URL;
+  try {
+    url = new URL(address);
+  } catch {
+    return refuse();
+  }
+  if (!url.hostname) return refuse();
+  const decode = (text: string) => { try { return decodeURIComponent(text); } catch { return text; } };
+  const [user, password] = [url.username, url.password];
+  if (/^ssh:/i.test(address)) {
+    // The user name belongs to an ssh address and is no secret.
+    if (!password) return { url: address, secrets: [] };
+    return refuse();
+  }
+  if (!user && !password) return { url: address, secrets: [] };
+  url.username = "";
+  url.password = "";
+  return {
+    url: url.href,
+    authorization: `Basic ${Buffer.from(`${decode(user)}:${decode(password)}`).toString("base64")}`,
+    secrets: [address, `${user}:${password}`, password, decode(password), ...(password ? [] : [user, decode(user)])].filter((secret) => secret.length > 1),
+  };
 }
 
 /** Refuse a `ref` that Git would read as an option or as a refspec. */
@@ -41,26 +73,37 @@ export function assertRef(ref: string): void {
 
 interface GitResult { code: number | null; stdout: Buffer; stderr: string }
 
-function git(args: string[], options: { cwd: string; input?: string; timeoutMs?: number }): Promise<GitResult> {
+interface GitOptions {
+  /** The repository in the cache. Always named: git would otherwise look for one, and could find another above this folder. */
+  dir: string;
+  input?: string;
+  timeoutMs?: number;
+  env?: NodeJS.ProcessEnv;
+}
+
+function git(args: string[], { dir, input, timeoutMs, env: more }: GitOptions): Promise<GitResult> {
   const env: NodeJS.ProcessEnv = { ...process.env };
   // Set when the server is started from a Git hook: they would point every command at that repository.
-  for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR", "GIT_NAMESPACE"]) delete env[name];
+  for (const name of ["GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR", "GIT_NAMESPACE"]) delete env[name];
   Object.assign(env, {
+    GIT_DIR: dir,
     GIT_ALLOW_PROTOCOL: "https:ssh:file",
     // Nobody is there to answer a prompt: fail instead of waiting.
     GIT_TERMINAL_PROMPT: "0",
     GCM_INTERACTIVE: "never",
-    GIT_SSH_COMMAND: process.env["GIT_SSH_COMMAND"] ?? "ssh -o BatchMode=yes",
     LC_ALL: "C",
-  });
+  }, more);
   return new Promise((resolve, reject) => {
-    const child = spawn("git", args, { cwd: options.cwd, env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+    // In a group of its own (not on Windows): git starts programs that have to end with it.
+    const child = spawn("git", args, { cwd: dir, env, windowsHide: true, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"] });
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
-    const timer = options.timeoutMs ? setTimeout(() => {
-      child.kill();
-      reject(new Error(`git did not finish within ${options.timeoutMs! / 1000} seconds`));
-    }, options.timeoutMs) : undefined;
+    let timedOut = false;
+    const timer = timeoutMs ? setTimeout(() => {
+      timedOut = true;
+      if (process.platform === "win32") spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" }).on("error", () => child.kill());
+      else try { process.kill(-child.pid!, "SIGKILL"); } catch { child.kill("SIGKILL"); }
+    }, timeoutMs) : undefined;
     child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk));
     child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk));
     child.on("error", (error: NodeJS.ErrnoException) => {
@@ -69,17 +112,35 @@ function git(args: string[], options: { cwd: string; input?: string; timeoutMs?:
     });
     child.on("close", (code) => {
       clearTimeout(timer);
-      resolve({ code, stdout: Buffer.concat(stdout), stderr: Buffer.concat(stderr).toString("utf8") });
+      // Only now: the caller may clean up after it.
+      if (timedOut) reject(new Error(`git did not finish within ${timeoutMs! / 1000} seconds`));
+      else resolve({ code, stdout: Buffer.concat(stdout), stderr: Buffer.concat(stderr).toString("utf8") });
     });
     child.stdin.on("error", () => {});
-    child.stdin.end(options.input ?? "");
+    child.stdin.end(input ?? "");
   });
 }
 
-async function run(args: string[], cwd: string, input?: string): Promise<Buffer> {
-  const result = await git(args, { cwd, input });
+async function run(args: string[], dir: string, input?: string): Promise<Buffer> {
+  const result = await git(args, { dir, input });
   if (result.code !== 0) throw new Error(`git ${args[0]} failed: ${result.stderr.trim()}`);
   return result.stdout;
+}
+
+/** What a fetch needs in its environment: the credentials, which other users could read on a command line, and no questions from ssh. */
+export async function accessEnv(repository: Repository, dir: string): Promise<NodeJS.ProcessEnv> {
+  const env: NodeJS.ProcessEnv = {};
+  if (repository.authorization) {
+    const n = Number(process.env["GIT_CONFIG_COUNT"]) || 0;
+    env["GIT_CONFIG_COUNT"] = String(n + 1);
+    env[`GIT_CONFIG_KEY_${n}`] = `http.${new URL(repository.url).origin}/.extraHeader`;
+    env[`GIT_CONFIG_VALUE_${n}`] = `Authorization: ${repository.authorization}`;
+  }
+  // Only when the user has no ssh setup of their own, which this would replace.
+  if (!process.env["GIT_SSH_COMMAND"] && !process.env["GIT_SSH"] && (await git(["config", "--get", "core.sshCommand"], { dir })).code !== 0) {
+    env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes";
+  }
+  return env;
 }
 
 /** A commit in the cache. */
@@ -90,56 +151,69 @@ export interface CachedCommit {
 }
 
 /**
- * Get the commit a source names into the cache. A commit id that is already there needs no network. Everything else is
- * looked up; when that fails and an earlier start fetched the same ref, that commit is used with a warning.
+ * Get the commit a source names into the cache. A commit id that is already there needs no network and writes nothing.
+ * Everything else is looked up; when that fails and an earlier start fetched the same ref, that commit is used with a warning.
  */
 export async function fetchCommit(source: Pick<GitSkillSource, "git" | "ref">, stateDir: string): Promise<CachedCommit> {
-  const { git: url, ref } = source;
-  assertRepositoryUrl(url);
+  const { ref } = source;
+  const remote = parseRepository(source.git);
   if (ref !== undefined) assertRef(ref);
-  const shown = withoutCredentials(url);
-  const label = ref === undefined ? `the default branch of ${shown}` : `"${ref}" of ${shown}`;
-  const repository = path.join(stateDir, "git", sha256(shown).slice(0, 20));
+  const label = ref === undefined ? `the default branch of ${remote.url}` : `"${ref}" of ${remote.url}`;
+  const repository = path.join(stateDir, "git", sha256(remote.url).slice(0, 20));
+  const has = async (commit: string) => (await exists(repository)) && (await git(["cat-file", "-e", `${commit}^{commit}`], { dir: repository })).code === 0;
+  if (ref !== undefined && COMMIT.test(ref) && (await has(ref))) return { repository, commit: ref };
 
-  return withLock(`${repository}.lock`, async () => {
-    if (!(await exists(path.join(repository, "HEAD")))) {
-      await fs.mkdir(repository, { recursive: true });
-      await run(["init", "--bare", "--quiet"], repository);
-    }
-    const has = async (commit: string) => (await git(["cat-file", "-e", `${commit}^{commit}`], { cwd: repository })).code === 0;
-    if (ref !== undefined && COMMIT.test(ref) && (await has(ref))) return { repository, commit: ref };
-
-    // Remembers what each ref was, for a start without a network. Kept as Git refs, so the commits are not pruned either.
-    const remembered = `refs/a2a/${sha256(ref ?? "").slice(0, 20)}`;
-    let problem: string;
-    try {
-      const fetched = await git(["fetch", "--quiet", "--depth", "1", "--no-tags", "--no-recurse-submodules", "--end-of-options", url, ref ?? "HEAD"],
-        { cwd: repository, timeoutMs: FETCH_TIMEOUT_MS });
-      if (fetched.code === 0) {
-        const commit = (await run(["rev-parse", "--verify", "FETCH_HEAD^{commit}"], repository)).toString("utf8").trim();
-        await run(["update-ref", remembered, commit], repository);
-        return { repository, commit };
-      }
-      problem = fetched.stderr.trim().split("\n").filter(Boolean).slice(0, 3).join(" ").replaceAll(url, shown);
-      if (/couldn't find remote ref|not our ref|no such remote ref/i.test(problem)) {
-        // The repository answered: the ref is wrong or gone. An older copy would hide that.
-        const hint = ref !== undefined && /^[0-9a-f]{7,39}$/.test(ref) ? " A commit has to be given in full (40 characters)." : "";
-        throw new RefNotFoundError(`${label} does not exist.${hint}`);
-      }
-    } catch (error) {
-      if (error instanceof RefNotFoundError) throw error;
-      problem = (error as Error).message.replaceAll(url, shown);
-    }
-
-    const earlier = await git(["rev-parse", "--verify", "--quiet", `${remembered}^{commit}`], { cwd: repository });
-    if (earlier.code === 0) {
-      const commit = earlier.stdout.toString("utf8").trim();
-      log.warn(`could not fetch ${label}; using the copy from an earlier start`, { commit, problem });
-      return { repository, commit };
-    }
-    throw new Error(`could not fetch ${label}: ${problem}`);
+  // Remembers what each ref was, for a start without a network. Kept as Git refs, so the commits are not pruned either.
+  const remembered = `refs/a2a/${sha256(ref ?? "").slice(0, 20)}`;
+  let problem: string;
+  try {
     // Longer than a fetch may take: another server may be fetching the same repository.
-  }, FETCH_TIMEOUT_MS + 60_000);
+    return await withLock(`${repository}.lock`, () => fetch(remote, ref, repository, remembered, label), FETCH_TIMEOUT_MS + 60_000);
+  } catch (error) {
+    if (error instanceof RefNotFoundError) throw error;
+    problem = clean((error as Error).message, remote);
+    if (isReadOnly(error)) problem += `. The folder ${stateDir} has to be writable for that; A2A_WRAPPER_HOME names another one`;
+  }
+  const earlier = (await exists(repository)) ? await git(["rev-parse", "--verify", "--quiet", `${remembered}^{commit}`], { dir: repository }) : undefined;
+  if (earlier?.code === 0) {
+    const commit = earlier.stdout.toString("utf8").trim();
+    log.warn(`could not fetch ${label}; using the copy from an earlier start`, { commit, problem });
+    return { repository, commit };
+  }
+  throw new Error(`could not fetch ${label}: ${problem}`);
+}
+
+/** The part of {@link fetchCommit} that writes. Runs under the lock of the repository. */
+async function fetch(remote: Repository, ref: string | undefined, repository: string, remembered: string, label: string): Promise<CachedCommit> {
+  // A damaged one (a crash while it was made) is made again: everything in it can be fetched.
+  if (!(await exists(repository)) || (await git(["rev-parse", "--git-dir"], { dir: repository })).code !== 0) {
+    await fs.rm(repository, { recursive: true, force: true });
+    await fs.mkdir(repository, { recursive: true });
+    await run(["init", "--bare", "--quiet"], repository);
+  }
+  // Left by a git that was killed. No other one works here: we hold the lock.
+  for (const file of await fs.readdir(repository, { recursive: true })) {
+    if (file.endsWith(".lock")) await fs.rm(path.join(repository, file), { force: true });
+  }
+
+  const result = await git(["fetch", "--quiet", "--depth", "1", "--no-tags", "--no-recurse-submodules", "--end-of-options", remote.url, ref ?? "HEAD"],
+    { dir: repository, timeoutMs: FETCH_TIMEOUT_MS, env: await accessEnv(remote, repository) });
+  if (result.code !== 0) {
+    if (/couldn't find remote ref|not our ref|no such remote ref/i.test(result.stderr)) {
+      // The repository answered: the ref is wrong or gone. An older copy would hide that.
+      const hint = ref !== undefined && /^[0-9a-f]{7,39}$/.test(ref) ? " A commit has to be given in full (40 characters)." : "";
+      throw new RefNotFoundError(`${label} does not exist.${hint}`);
+    }
+    throw new Error(result.stderr.trim().split("\n").filter(Boolean).slice(0, 3).join(" "));
+  }
+  const commit = (await run(["rev-parse", "--verify", "FETCH_HEAD^{commit}"], repository)).toString("utf8").trim();
+  await run(["update-ref", remembered, commit], repository);
+  return { repository, commit };
+}
+
+/** A message without what is secret in the address. */
+function clean(message: string, remote: Repository): string {
+  return [...remote.secrets].sort((a, b) => b.length - a.length).reduce((text, secret) => text.replaceAll(secret, "***"), message);
 }
 
 class RefNotFoundError extends Error {}
@@ -205,16 +279,14 @@ export class CommitTree {
       files.push({ path: relative, entry });
     }
     const contents = await this.blobs(files.map((f) => f.entry.object));
-    return files
-      .map(({ path: relative, entry }, i) => ({ path: relative, content: contents[i], executable: entry.mode === "100755" }))
-      .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    return sortEntries(files.map(({ path: relative, entry }, i) => ({ path: relative, content: contents[i], executable: entry.mode === "100755" })));
   }
 
   /** The files a link stands for: a file or a folder inside the same skill. */
   private async follow(link: TreeEntry, prefix: string, relative: string): Promise<Array<{ path: string; entry: TreeEntry }>> {
     const [content] = await this.blobs([link.object]);
     const target = path.posix.normalize(path.posix.join(path.posix.dirname(link.path), content.toString("utf8")));
-    if (path.posix.isAbsolute(content.toString("utf8")) || !`${target}/`.startsWith(prefix) || target.startsWith("..")) {
+    if (path.posix.isAbsolute(content.toString("utf8")) || !`${target}/`.startsWith(prefix) || target === ".." || target.startsWith("../")) {
       throw new Error(`"${relative}" is a link to a place outside the skill`);
     }
     const file = this.entries.get(target);

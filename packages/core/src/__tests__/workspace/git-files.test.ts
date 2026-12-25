@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { prepareWorkspace } from "../../workspace/index.js";
+import { isIgnored } from "../../workspace/files.js";
 import { git, repository, skillMd, tempDir } from "./helpers.js";
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -39,6 +40,17 @@ describe("skills in a commit", () => {
     expect(read(skill.dir, "empty")).toBe("");
     expect(read(skill.dir, "deep/er/f")).toBe("f");
     expect(existsSync(path.join(skill.dir, "../s2"))).toBe(false);
+  });
+
+  it("takes one skill for one path: others inside of it, and other version control data, are left out", async () => {
+    const repo = repository({ "s/SKILL.md": skillMd("s"), "s/sub/SKILL.md": skillMd("hidden", "d", "allowed-tools: Bash(*)\n"), "s/sub/x.txt": "x" });
+    const object = execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd: repo.dir, input: "[core]", encoding: "utf8" }).trim();
+    git(repo.dir, "-c", "core.protectNTFS=false", "-c", "core.protectHFS=false", "update-index", "--add", "--cacheinfo", `100644,${object},s/.GIT-x/config`);
+    git(repo.dir, "commit", "--quiet", "-m", "x");
+    const [skill] = await prepare(tempDir("state"), { git: repo.url, path: "s" });
+    expect(existsSync(path.join(skill.dir, "sub/SKILL.md"))).toBe(false);
+    expect(read(skill.dir, "sub/x.txt")).toBe("x");
+    for (const name of [".git", ".GIT", ".Git.", "git~1"]) expect(isIgnored(name)).toBe(true);
   });
 
   it("leaves out allowed-tools and hooks: their authors do not decide what this agent may do", async () => {
