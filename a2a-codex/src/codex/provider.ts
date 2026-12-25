@@ -22,7 +22,7 @@ import {
   SessionNotFoundError,
   bootstrapSubAgents,
   logAllowAll,
-  materializeMemory,
+  prepareWorkspace,
   type AbortOutcome,
   type AbortReason,
   type CoreRequest,
@@ -30,6 +30,7 @@ import {
   type EventTransport,
   type EventTransportFn,
   type OrphanInfo,
+  type PreparedWorkspace,
   type ProviderExecutor,
   type ProviderInfo,
   type SessionProbe,
@@ -40,7 +41,6 @@ import {
 
 import type { AgentConfig, McpStdioServerConfig } from "../config/types.js";
 import { logger } from "../utils/logger.js";
-import { CODEX_BACKEND_PATHS } from "./backend-paths.js";
 import { applyAllowAll, describeAllowAll, isAllowAll } from "./allow-all.js";
 import { createCodexClient } from "./client-factory.js";
 import type { CodexClientLike, CodexThreadLike } from "./client-factory.js";
@@ -56,6 +56,7 @@ import {
   writableDirs,
 } from "./thread-store.js";
 import { CodexTurn, failureCode } from "./turn.js";
+import { assertInstructionsFit, confirmWorkspaceSkills, placeWorkspaceSkills, withWorkspace } from "./workspace.js";
 
 const log = logger.child("provider");
 const { version: PACKAGE_VERSION } = createRequire(import.meta.url)("../../package.json") as { version: string };
@@ -76,6 +77,8 @@ export interface CodexProviderOptions {
 export class CodexProvider implements ProviderExecutor {
   private readonly config: Required<AgentConfig>;
   private client: CodexClientLike | null = null;
+  /** The `workspace` block after core is done with it. */
+  private prepared: PreparedWorkspace | undefined;
   /** For a resume that must drop directories saved with the thread; built when first needed. */
   private resetClient: CodexClientLike | null = null;
   /** taskId to the turn running for it (abort). */
@@ -127,27 +130,23 @@ export class CodexProvider implements ProviderExecutor {
   }
 
   private async doInitialize(): Promise<void> {
-    // 1. Validate configuration
+    // 1. The `workspace` block (or the old `memory`): core reads the instructions and gets the skills.
+    this.prepared = await prepareWorkspace({
+      workspace: this.config.workspace,
+      memory: this.config.memory,
+      configDir: this.config.configDir,
+      directory: this.config.codex.workingDirectory,
+    });
+    if (!this.config.codex.workingDirectory && this.prepared?.directory) this.config.codex.workingDirectory = this.prepared.directory;
+
+    // 1b. Validate configuration
     this.validateConfig();
 
-    // 1b. Resolve `codex.model`: an explicit name is kept; "auto" (the default) picks the account's first listed model so a
+    // 2. Resolve `codex.model`: an explicit name is kept; "auto" (the default) picks the account's first listed model so a
     //     stale desktop-app default in ~/.codex/config.toml is never inherited.
     this.config.codex.model = await resolveCodexModel(this.config.codex.model, {
       codexPath: this.config.codex.codexPathOverride,
     });
-
-    // 2. Memory materialization (before backend client setup)
-    if (this.config.memory) {
-      const workspaceDir = this.config.codex.workingDirectory;
-      if (workspaceDir) {
-        await materializeMemory({
-          memoryConfig: this.config.memory,
-          configDir: this.config.configDir ?? process.cwd(),
-          workspaceDir,
-          paths: CODEX_BACKEND_PATHS,
-        });
-      }
-    }
 
     // 3. Validate user-supplied MCP servers BEFORE the bridge entry is merged, so the internally generated reserved
     //    "a2a-subagents" key is not rejected while user-supplied conflicts still are.
@@ -169,8 +168,16 @@ export class CodexProvider implements ProviderExecutor {
       };
     }
 
-    // 5. Construct the Codex client (MCP config baked in here)
-    this.client = this.createClient(this.config);
+    // 5. Construct the Codex client (MCP config and the block's instructions baked in here), and see that Codex has the skills.
+    const client = this.createClient(this.config);
+    if (this.prepared) {
+      const config = withWorkspace(this.config, this.prepared);
+      if (this.prepared.instructions !== undefined) assertInstructionsFit(config);
+      await confirmWorkspaceSkills(client, config, this.prepared, await placeWorkspaceSkills(config, this.prepared));
+    } else {
+      await placeWorkspaceSkills(this.config, undefined);
+    }
+    this.client = client;
     log.info("Codex client constructed", {
       workingDirectory: this.config.codex.workingDirectory,
       sandboxMode: this.config.codex.sandboxMode,
@@ -259,7 +266,8 @@ export class CodexProvider implements ProviderExecutor {
   }
 
   private createClient(config: Required<AgentConfig>): CodexClientLike {
-    return this.options.clientFactory ? this.options.clientFactory(config) : createCodexClient(config);
+    const given = withWorkspace(config, this.prepared);
+    return this.options.clientFactory ? this.options.clientFactory(given) : createCodexClient(given);
   }
 
   /**

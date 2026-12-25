@@ -10,8 +10,8 @@
  */
 
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { substituteEnvTokensInString, substituteEnvTokensInRecord, commonEnvOverrides, parseInteractionMode } from "@a2a-wrapper/core";
+import { dirname, resolve } from "node:path";
+import { applyWorkspaceBlock, substituteEnvTokensInString, substituteEnvTokensInRecord, commonEnvOverrides, parseInteractionMode } from "@a2a-wrapper/core";
 import { assertAllowAllCompatible } from "../codex/allow-all.js";
 import { DEFAULTS } from "./defaults.js";
 import type { AgentConfig, McpServerConfig } from "./types.js";
@@ -117,7 +117,10 @@ export function resolveConfig(
   let written: Record<string, unknown> = {};
 
   if (configFilePath) {
-    const fileConfig = loadConfigFile(configFilePath);
+    const fileConfig = applyWorkspaceBlock(loadConfigFile(configFilePath), dirname(resolve(configFilePath)), {
+      name: "codex",
+      directoryKey: "workingDirectory",
+    });
     merged = deepMerge(merged, fileConfig as unknown as Record<string, unknown>);
     written = deepMerge(written, fileConfig as unknown as Record<string, unknown>);
   }

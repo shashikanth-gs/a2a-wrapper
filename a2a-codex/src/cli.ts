@@ -19,7 +19,7 @@ import { parseArgs } from "node:util";
 import { dirname, resolve } from "node:path";
 import { resolveConfig } from "./config/loader.js";
 import type { AgentConfig, CodexConfig } from "./config/types.js";
-import { bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride, parseInteractionMode } from "@a2a-wrapper/core";
+import { bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride, fetchSkills, parseInteractionMode } from "@a2a-wrapper/core";
 import { createA2AServer } from "./server/index.js";
 import { logger, LogLevel } from "./utils/logger.js";
 
@@ -52,6 +52,7 @@ Options:
   --interactions <mode>        auto | allow-all  (default: auto = codex.sandboxMode decides; ask = same as auto, Codex never asks;
                                allow-all = danger-full-access, approvalPolicy never, network on: containers/VMs only)
   --log-level <level>          Log level: debug | info | warn | error  (default: info)
+  --fetch-skills               Fetch and check what the "workspace" block names, print it and exit (no server)
   --help                       Show this help message
   --version                    Show version
 
@@ -73,7 +74,7 @@ Examples:
 
 // ─── Argument Parsing ─────────────────────────────────────────────────────────
 
-function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig> } {
+function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig>; fetchOnly: boolean } {
   const { values } = parseArgs({
     options: {
       "agent-json":          { type: "string" },
@@ -91,6 +92,7 @@ function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig> 
       "no-stream-artifacts": { type: "boolean" },
       interactions:          { type: "string" },
       "log-level":           { type: "string" },
+      "fetch-skills":        { type: "boolean" },
       help:                  { type: "boolean", short: "h" },
       version:               { type: "boolean", short: "v" },
     },
@@ -158,13 +160,13 @@ function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig> 
     overrides.logging = { level: values["log-level"] as string };
   }
 
-  return { configPath, overrides };
+  return { configPath, overrides, fetchOnly: values["fetch-skills"] === true };
 }
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
 
 async function main(): Promise<void> {
-  const { configPath, overrides } = parseCliArgs();
+  const { configPath, overrides, fetchOnly } = parseCliArgs();
 
   const config = resolveConfig(configPath, overrides);
 
@@ -175,6 +177,16 @@ async function main(): Promise<void> {
   // Apply log level
   const levelStr = config.logging?.level ?? "info";
   logger.setLevel(Logger.parseLevel(levelStr));
+
+  if (fetchOnly) {
+    try {
+      console.log(await fetchSkills({ workspace: config.workspace, memory: config.memory, configDir: config.configDir }));
+    } catch (e) {
+      console.error((e as Error).message);
+      process.exitCode = 1;
+    }
+    return;
+  }
 
   if (!configPath) {
     log.info("No --config provided — running with built-in defaults. Pass --config <path> to load a custom agent.");
