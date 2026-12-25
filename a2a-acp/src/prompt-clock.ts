@@ -2,7 +2,7 @@ import { PromptTimeoutError } from "@a2a-wrapper/core";
 
 /**
  * The prompt limit of one turn. It does not run while a person is deciding on a permission request, and starts again
- * in full once the last request is answered, like the prompt timer of the other wrappers: waiting for a person is not
+ * in full once the last request is answered, like the prompt timer of the native wrappers: waiting for a person is not
  * the agent being slow. Core expires an unanswered request on its own.
  */
 export class PromptClock {

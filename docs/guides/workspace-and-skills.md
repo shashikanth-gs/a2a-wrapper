@@ -1,6 +1,6 @@
 # Workspace, instructions and skills
 
-The `workspace` block says which folder an agent works in, which base instructions it gets and which skills it has. The block is the same for every wrapper. Each wrapper passes the result to its agent in the way that agent supports.
+The `workspace` block says which folder an agent works in, which base instructions it gets and which skills it has. The block is the same for every wrapper and the ACP bridge. Each of them passes the result to its agent in the way that agent supports.
 
 ```json
 {

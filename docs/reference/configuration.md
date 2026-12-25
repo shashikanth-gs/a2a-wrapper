@@ -1,6 +1,6 @@
 # Configuration reference
 
-The endpoints and defaults below cover all wrappers. The config sections, environment variables and CLI flags that follow apply to the native wrappers. Backend-specific keys are in each native wrapper's README ([a2a-copilot](../../a2a-copilot/README.md), [a2a-claude](../../a2a-claude/README.md), [a2a-opencode](../../a2a-opencode/README.md), [a2a-codex](../../a2a-codex/README.md), [a2a-antigravity](../../a2a-antigravity/README.md)), and each native package ships a JSON schema in `schemas/agent-config.schema.json`. See [ACP provider](#acp-provider) for `a2a-acp` settings.
+The endpoints and defaults below cover the native wrappers and the ACP bridge. The config sections, environment variables and CLI flags that follow apply to the native wrappers. Backend-specific keys are in each native wrapper's README ([a2a-copilot](../../a2a-copilot/README.md), [a2a-claude](../../a2a-claude/README.md), [a2a-opencode](../../a2a-opencode/README.md), [a2a-codex](../../a2a-codex/README.md), [a2a-antigravity](../../a2a-antigravity/README.md)), and each native package ships a JSON schema in `schemas/agent-config.schema.json`. See [ACP bridge](#acp-bridge) for `a2a-acp` settings.
 
 ## Endpoints
 
@@ -18,9 +18,9 @@ The endpoints and defaults below cover all wrappers. The config sections, enviro
 
 ## Defaults
 
-`workspace.directory` names the workspace folder in every wrapper. The last column is the wrapper's own setting for it, which still works; two different folders in one config file are an error.
+`workspace.directory` names the workspace folder in every package. The last column is the package's own setting for it, which still works; two different folders in one config file are an error.
 
-| Wrapper | Port | Bind address | Workspace setting |
+| Package | Port | Bind address | Workspace setting |
 |---|---|---|---|
 | a2a-copilot | 3000 | `0.0.0.0` | `copilot.workspaceDirectory` |
 | a2a-claude | 3030 | `0.0.0.0` | `claude.workingDirectory` |
@@ -57,7 +57,7 @@ flowchart LR
 | `logging` | `level`: `debug`, `info`, `warn`, `error` | core |
 | `mcp` | MCP servers by name. Entry shape depends on the backend. The key `a2a-subagents` is reserved | wrapper |
 | `subAgents` | Other A2A agents as tools. See [Sub-agents](../guides/sub-agents.md) | core |
-| `workspace` | `directory`, `instructions` and `skills`, the same for every wrapper including a2a-acp. Also the path of a JSON file with the block. See [Workspace, instructions and skills](../guides/workspace-and-skills.md) | core |
+| `workspace` | `directory`, `instructions` and `skills`, the same for every wrapper and the ACP bridge. Also the path of a JSON file with the block. See [Workspace, instructions and skills](../guides/workspace-and-skills.md) | core |
 | `memory` | The old name for the instructions and skills of `workspace`. Not in a2a-acp | core |
 | `events` | Sideband events: `enabled`, `transport` (`a2a`, `http`, `both`), `httpUrl`, `httpHeaders`, `httpTimeout` | core |
 | `interactions` | Permission prompts: `mode` (`auto`, `ask`, `allow-all`), `timeoutMs`, `onTimeout`, `autoAnswer` (`match`: `kind`, `action`, `risk`, `tool`, `mcpServer`, `mcpTool`). `ask` is for a2a-copilot, a2a-claude, a2a-opencode and a2a-antigravity; a2a-codex only has `auto` and `allow-all` (`ask` there runs as `auto`, with a warning). `INTERACTIONS_MODE` and `--interactions` set `mode`; an unknown value is refused. The default is `auto`; `allow-all` is for containers and VMs (see the [Security Guide](../guides/security.md#allow-all-no-permissions-at-all)). A rule with an unknown `match` key is refused at start-up. See [Working with a running task](../guides/running-tasks.md#permission-prompts-and-questions) | core |
@@ -114,7 +114,9 @@ Shared by native wrappers:
 
 Each wrapper adds its own: `--model`, a workspace flag (`--workspace`; `--directory` in a2a-opencode), `--interactions <auto|ask|allow-all>` (all five; `auto|allow-all` in a2a-codex), and backend flags such as `--permission-mode` (a2a-claude), `--opencode-url` and `--api-version` (a2a-opencode), `--auth-mode` and the `setup` subcommand (a2a-antigravity). Run `<wrapper> --help` for the list.
 
-## ACP provider
+<a id="acp-provider"></a>
+
+## ACP bridge
 
 `a2a-acp` requires a JSON file. Use a [runnable profile](../../examples/acp/) or specify the following settings.
 
@@ -126,7 +128,7 @@ Each wrapper adds its own: `--model`, a workspace flag (`--workspace`; `--direct
 | `acp.skillsDirectory` | `.agents/skills` | Folder in the workspace where this agent looks for skills, for example `.claude/skills` |
 | `acp.inheritEnv` | `[]` | Additional environment variable names to pass to the child |
 | `acp.initializeTimeoutMs` | 10000 | ACP handshake deadline in milliseconds |
-| `acp.authMethod` | Unset | Id of an authentication method the agent advertises. The wrapper calls ACP `authenticate` with it after the handshake. Unset: the CLI's own sign-in is used |
+| `acp.authMethod` | Unset | Id of an authentication method the agent advertises. The bridge calls ACP `authenticate` with it after the handshake. Unset: the CLI's own sign-in is used |
 | `session.maxContexts` | 4 | Maximum number of owned ACP context processes |
 | `session.idleTimeoutMs` | 300000 | Idle time before an ACP session is retired |
 | `timeouts.sessionTimeoutMs` | 15000 | Deadline for establishing an ACP session |
@@ -139,7 +141,7 @@ Each wrapper adds its own: `--model`, a workspace flag (`--workspace`; `--direct
 
 `agentCard`, `server` and [`workspace`](../guides/workspace-and-skills.md) are also accepted. Use `--agent-json` (or `--config` / `-c`) to select the file. `--port` / `-p` and `--hostname` override its server values. `--check` verifies the handshake without starting an HTTP server. `--fetch-skills` fetches and checks the skills of the `workspace` block and exits. `--help` / `-h` and `--version` / `-v` are available. Unknown CLI flags are errors.
 
-The wrapper starts the child without a shell (on Windows, a `.cmd` shim runs through `cmd.exe`) and passes a limited set of platform variables, including `PATH`, home, temporary-directory, locale, and XDG settings. List any additional credentials required by the CLI by name in `acp.inheritEnv`, and provide their values in the operator environment. Configure model and tool policy in the CLI. The A2A card advertises streaming text. What a client receives for each kind of ACP update is listed in the [package README](../../a2a-acp/README.md#what-an-a2a-client-receives).
+The bridge starts the child without a shell (on Windows, a `.cmd` shim runs through `cmd.exe`) and passes a limited set of platform variables, including `PATH`, home, temporary-directory, locale, and XDG settings. List any additional credentials required by the CLI by name in `acp.inheritEnv`, and provide their values in the operator environment. Configure model and tool policy in the CLI. The A2A card advertises streaming text. What a client receives for each kind of ACP update is listed in the [package README](../../a2a-acp/README.md#what-an-a2a-client-receives).
 
 ## Metadata keys on the wire
 

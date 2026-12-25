@@ -21,7 +21,7 @@ a2a-wrapper/
 ├── a2a-opencode/          # a2a-opencode — OpenCode wrapper
 ├── a2a-codex/             # a2a-codex — OpenAI Codex SDK wrapper
 ├── a2a-antigravity/       # a2a-antigravity — Google Antigravity SDK wrapper
-├── a2a-acp/               # a2a-acp — local ACP agents over stdio
+├── a2a-acp/               # a2a-acp — A2A bridge to local ACP agents
 ├── docs/                  # Docs by reader: getting-started, guides, reference, concepts, design
 ├── examples/              # Runnable multi-agent examples and demo stacks
 ├── scripts/               # Repo checks (check-examples) and smoke scripts
@@ -37,7 +37,7 @@ a2a-wrapper/
 - `a2a-codex/` — A2A wrapper for OpenAI Codex SDK
 - `a2a-antigravity/` — A2A wrapper for Google Antigravity SDK using a private Python subprocess
 
-- `a2a-acp/` — ACP client for local coding agents. The [examples](examples/acp/) show profile setup and live tests.
+- `a2a-acp/` — the ACP bridge. One package for any local coding agent that speaks ACP. The [examples](examples/acp/) show profile setup and live tests.
 
 All packages are managed via [npm workspaces](https://docs.npmjs.com/cli/using-npm/workspaces) and built with [Turborepo](https://turbo.build/).
 
@@ -148,7 +148,7 @@ This creates a markdown file in `.changeset/` — commit it with your PR.
 - Breaking changes → `major`
 - Documentation-only or CI-only changes → no changeset needed
 
-Wrappers depend on an exact `@a2a-wrapper/core` version, and Changesets updates that pin (`updateInternalDependencies: "patch"`), so a core release also releases every wrapper with at least a patch bump.
+Wrappers and the ACP bridge depend on an exact `@a2a-wrapper/core` version, and Changesets updates that pin (`updateInternalDependencies: "patch"`), so a core release also releases all of them with at least a patch bump.
 
 ## Release Process
 

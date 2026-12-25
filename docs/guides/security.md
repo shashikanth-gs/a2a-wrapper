@@ -7,7 +7,7 @@ An `a2a-*` wrapper turns a coding agent — one that can read files, edit files 
 ## The short version
 
 1. **The A2A endpoint has no built-in authentication.** The server is built with `UserBuilder.noAuthentication` (see `packages/core/src/server/factory.ts`). Anyone who can reach the port can send the agent tasks.
-2. **The native wrappers default to `0.0.0.0`** (all interfaces). ACP defaults to `127.0.0.1`. Choose the bind address before starting an agent.
+2. **The native wrappers default to `0.0.0.0`** (all interfaces). The ACP bridge defaults to `127.0.0.1`. Choose the bind address before starting an agent.
 3. **Put the agent in a workspace you can afford to lose** — a scratch clone, a container, or a VM — and keep secrets out of it.
 4. **Use the narrowest permission / sandbox mode that still does the job.**
 5. **The native wrappers run headless by default.** Their default `interactions.mode` is `auto`: there is no permission prompt, and what the agent may do is decided by the backend's own settings (a2a-copilot approves every request; a2a-opencode allows everything). `interactions.mode: "allow-all"` is a deliberate opt-in that goes further and is never the default: see [`allow-all`](#allow-all-no-permissions-at-all).
@@ -37,9 +37,9 @@ Outbound calls are a separate matter: when a wrapper calls *another* A2A agent (
 
 ## 2. What the agent is allowed to do
 
-Each wrapper has its own guardrails. They limit what the *backend* may do inside the workspace; they are not a substitute for network controls.
+The native wrappers and the ACP bridge each have their own guardrails. They limit what the *backend* may do inside the workspace; they are not a substitute for network controls.
 
-| Wrapper | Control | Safe choice | Dangerous choice |
+| Package | Control | Safe choice | Dangerous choice |
 |---|---|---|---|
 | `a2a-claude` | `claude.permissionMode` | `plan` (read-only), or the default `acceptEdits` | `bypassPermissions` (needs `dangerouslyAllowBypassPermissions: true`; logs a warning at startup). Only `acceptEdits`, `dontAsk`, `plan` and `bypassPermissions` are accepted; `default` is accepted only when something can answer (`interactions.mode: "ask"` or `interactions.autoAnswer` rules), and anything else (`auto`) is rejected at startup |
 | `a2a-codex` | `codex.sandboxMode` | `read-only`, or the default `workspace-write` with `networkAccessEnabled: false` (also the default) | `danger-full-access` |
@@ -50,7 +50,7 @@ Each wrapper has its own guardrails. They limit what the *backend* may do inside
 
 `a2a-codex` never asks the A2A client (`interactions.mode: "ask"` has no effect there; it runs as `auto`, with a warning). With `interactions.mode: "ask"` (Claude, Copilot, OpenCode, Antigravity) remember that the endpoint is unauthenticated: whoever can reach it can answer.
 
-`a2a-acp` forwards permission requests emitted by the local CLI. The CLI may allow an action under its own policy without requesting approval. It runs with the operator’s local privileges, and `acp.workingDirectory` sets the starting directory. Keep the endpoint on loopback for local use and configure tool permissions in the CLI. [ACP configuration](../reference/configuration.md#acp-provider)
+`a2a-acp` forwards permission requests emitted by the local CLI. The CLI may allow an action under its own policy without requesting approval. It runs with the operator’s local privileges, and `acp.workingDirectory` sets the starting directory. Keep the endpoint on loopback for local use and configure tool permissions in the CLI. [ACP configuration](../reference/configuration.md#acp-bridge)
 
 ### Denying one thing: `autoAnswer` rules
 
@@ -63,7 +63,7 @@ Each wrapper has its own guardrails. They limit what the *backend* may do inside
 
 ### `allow-all`: no permissions at all
 
-`interactions.mode: "allow-all"` (`--interactions allow-all`, `INTERACTIONS_MODE=allow-all`) turns every permission off in one setting: nobody is ever asked and everything is accepted. **It is not the default** (the default stays `auto`) and it is meant for a container or VM you can throw away. Every wrapper logs a loud warning and one line with the effective access at start-up.
+`interactions.mode: "allow-all"` (`--interactions allow-all`, `INTERACTIONS_MODE=allow-all`) turns every permission off in one setting: nobody is ever asked and everything is accepted. **It is not the default** (the default stays `auto`) and it is meant for a container or VM you can throw away. Every native wrapper logs a loud warning and one line with the effective access at start-up.
 
 | Wrapper | What it gives the agent |
 |---|---|

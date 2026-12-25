@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.1.4
+
+### Patch Changes
+
+- fd2bc37: Security: commands in the workspace repository's `.github/hooks/*.json` no longer run. The Copilot runtime started them at the beginning of a session without a permission request, so `interactions.mode: "ask"` and `autoAnswer` rules did not apply to them. Repository hooks are now off in new sessions, resumed sessions and `/context/build`.
+
 ## 3.1.3
 
 ### Patch Changes

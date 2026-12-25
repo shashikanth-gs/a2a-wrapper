@@ -42,7 +42,7 @@ Shared infrastructure core for [A2A protocol](https://a2a-protocol.org) wrapper 
 
 </details>
 
-> Looking for a ready-made server? The wrappers built on this package are [a2a-copilot](../../a2a-copilot/), [a2a-claude](../../a2a-claude/), [a2a-opencode](../../a2a-opencode/), [a2a-codex](../../a2a-codex/), [a2a-antigravity](../../a2a-antigravity/) and [a2a-acp](../../a2a-acp/) for any local Agent Client Protocol agent.
+> Looking for a ready-made server? The servers built on this package are [a2a-copilot](../../a2a-copilot/), [a2a-claude](../../a2a-claude/), [a2a-opencode](../../a2a-opencode/), [a2a-codex](../../a2a-codex/), [a2a-antigravity](../../a2a-antigravity/) and the [a2a-acp](../../a2a-acp/) bridge for any local Agent Client Protocol agent.
 
 ## Installation
 
@@ -447,7 +447,7 @@ Providers on the run runtime do not need this class: context bindings in the `Ru
 
 ### Workspace
 
-The `workspace` config block: the folder an agent works in, its base instructions and its skills, with one shape for every wrapper. What it means for an operator is in the [guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/workspace-and-skills.md). Core resolves the block and knows nothing about any agent. A wrapper hands the result to its agent and reports what the agent loaded.
+The `workspace` config block: the folder an agent works in, its base instructions and its skills, with one shape for every wrapper and the ACP bridge. What it means for an operator is in the [guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/workspace-and-skills.md). Core resolves the block and knows nothing about any agent. A wrapper hands the result to its agent and reports what the agent loaded.
 
 | Export | Description |
 |---|---|

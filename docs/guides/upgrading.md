@@ -25,7 +25,7 @@ Each package's `CHANGELOG.md` has the complete list of changes. This page is the
 
 ## What is new
 
-- One `workspace` block for the agent's folder, base instructions and skills, for every wrapper. It replaces `memory` ([guide](workspace-and-skills.md#from-memory-to-workspace))
+- One `workspace` block for the agent's folder, base instructions and skills, for every wrapper and the ACP bridge. It replaces `memory` ([guide](workspace-and-skills.md#from-memory-to-workspace))
 - Messages to a running task: `queue`, `steer`, `interrupt` ([guide](running-tasks.md))
 - Permission prompts and questions through the A2A client: the `interactions` section (Copilot, Claude, OpenCode; Antigravity from 1.1.0). `interactions.mode: "allow-all"` (all five, from core 3.1 and the wrapper minors) is the opposite: nobody is ever asked
 - Sessions bound to a `contextId` in a store, and the `runStore` / `taskStore` options ([guide](restarts-and-persistence.md))

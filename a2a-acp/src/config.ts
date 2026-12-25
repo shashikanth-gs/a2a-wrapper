@@ -38,9 +38,9 @@ export interface AcpAgentConfig extends BuildAgentCardInput {
   configDir?: string;
   session?: { maxContexts?: number; idleTimeoutMs?: number };
   timeouts?: { sessionTimeoutMs?: number; promptTimeoutMs?: number; cancelGraceMs?: number };
-  /** As in the other wrappers. The default mode is `ask`. */
+  /** As in the native wrappers. The default mode is `ask`. */
   interactions?: InteractionsConfig;
-  /** Sideband trace events, as in the other wrappers. */
+  /** Sideband trace events, as in the native wrappers. */
   events?: EventsConfig;
   otel?: OtelConfig;
   features?: {
