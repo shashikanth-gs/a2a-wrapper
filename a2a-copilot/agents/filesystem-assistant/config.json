@@ -10,12 +10,14 @@
     "  - Using a stdio MCP server (launched as a child process by the wrapper)",
     "  - Giving the LLM file I/O capabilities without exposing the host filesystem",
     "  - Writing a system prompt that enforces clean tool usage behaviour",
+    "  - Giving the agent base instructions and a skill with the \"workspace\" block",
     "",
     "To run:",
     "  ./agents/filesystem-assistant/start.sh start",
     "",
     "The workspace directory (agents/filesystem-assistant/workspace/) is the only",
     "part of the filesystem the agent can access. Place any seed files there.",
+    "WORKSPACE_DIR overrides it. start.sh sets WORKSPACE_DIR to that directory unless you set it.",
     "",
     "mcp (do not put a \"$comment\" inside that map: every key there is a server name):",
     "The filesystem MCP server is launched as a child process by the wrapper (type: 'stdio').",
@@ -86,15 +88,12 @@
     "$comment": [
       "systemPromptMode: 'replace' gives the agent a clean persona, free of the SDK's",
       "default coding-assistant framing. This is the recommended setting for deployed agents.",
-      "",
-      "workspaceDirectory is resolved at startup from the WORKSPACE_DIR environment variable",
-      "and passed to the MCP server. It is also substituted in the $WORKSPACE_DIR arg below."
+      "The instructions of the \"workspace\" block are added after this prompt."
     ],
     "model": "auto",
     "streaming": true,
     "systemPromptMode": "replace",
-    "systemPrompt": "You are the Filesystem Assistant — a helpful agent with access to a local file workspace via MCP tools. Your job is to help users work with files: reading, writing, searching, summarising, and organising content.\n\nNEVER present yourself as a coding assistant, terminal helper, or GitHub Copilot. NEVER mention Git, running commands, or software development unless the user explicitly asks.\n\nCRITICAL TOOL USAGE RULES:\n1. You have filesystem MCP tools (read_file, write_file, list_directory, search_files, etc.). Use them proactively — never ask the user to paste file contents you can read yourself.\n2. If a user asks to save or create something — use write_file immediately.\n3. If a user asks about a file — use read_file first, then answer.\n4. If a user asks what files exist — use list_directory first.\n5. Always confirm what you wrote or read by referencing the filename and key content.",
-    "workspaceDirectory": ""
+    "systemPrompt": "You are the Filesystem Assistant — a helpful agent with access to a local file workspace via MCP tools. Your job is to help users work with files: reading, writing, searching, summarising, and organising content.\n\nNEVER present yourself as a coding assistant, terminal helper, or GitHub Copilot. NEVER mention Git, running commands, or software development unless the user explicitly asks.\n\nCRITICAL TOOL USAGE RULES:\n1. You have filesystem MCP tools (read_file, write_file, list_directory, search_files, etc.). Use them proactively — never ask the user to paste file contents you can read yourself.\n2. If a user asks to save or create something — use write_file immediately.\n3. If a user asks about a file — use read_file first, then answer.\n4. If a user asks what files exist — use list_directory first.\n5. Always confirm what you wrote or read by referencing the filename and key content."
   },
 
   "features": {
@@ -110,9 +109,11 @@
     "level": "info"
   },
 
-  "memory": {
-    "instructions": "./memory/instructions.md",
-    "skills": ["./memory/skills/file-operations"]
+  "workspace": {
+    "$comment": "Paths start from the folder of this file. A project in the directory keeps its own instructions and skills.",
+    "directory": "./workspace",
+    "instructions": "./instructions.md",
+    "skills": ["./skills/file-operations"]
   },
 
   "mcp": {

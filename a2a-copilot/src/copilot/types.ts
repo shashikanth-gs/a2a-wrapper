@@ -29,8 +29,18 @@ export interface CopilotSession {
   abort(): Promise<void>;
   /** Release SDK-side resources. Session data on disk is preserved for `resumeSession`. */
   disconnect(): Promise<void>;
-  /** Experimental RPC surface; used to clear the native message queue on cancel when present. */
-  rpc?: { queue?: { clear?: () => Promise<unknown> } };
+  /**
+   * Experimental RPC surface, used when present: to clear the native message queue on cancel, and to see which skills the
+   * session has.
+   */
+  rpc?: {
+    queue?: { clear?: () => Promise<unknown> };
+    skills?: {
+      list?: () => Promise<{ skills: Array<{ name: string; path?: string; enabled?: boolean }> }>;
+      /** Reads the folders again, and says which skills it could not use. */
+      reload?: () => Promise<{ errors?: string[] }>;
+    };
+  };
 }
 
 export interface CopilotClientLike {
@@ -38,6 +48,8 @@ export interface CopilotClientLike {
   stop(): Promise<unknown>;
   createSession(options: Record<string, unknown>): Promise<CopilotSession>;
   resumeSession(sessionId: string, options: Record<string, unknown>): Promise<CopilotSession>;
+  /** Remove a session and its data on disk. */
+  deleteSession?(sessionId: string): Promise<void>;
   /** `undefined` when the runtime has no such session. */
   getSessionMetadata?(sessionId: string): Promise<unknown | undefined>;
 }

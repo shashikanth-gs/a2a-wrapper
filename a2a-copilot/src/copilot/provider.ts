@@ -22,15 +22,15 @@ import {
   RunObservability,
   SESSION_NOT_FOUND,
   SessionNotFoundError,
-  WELL_KNOWN_PATHS,
   bootstrapSubAgents,
+  confirmSkills,
   logAllowAll,
   matchAutoAnswer,
   resolveInteractionPolicy,
   type InteractionMode,
   buildCopilotTelemetryOptions,
   createCopilotTraceContextProvider,
-  materializeMemory,
+  prepareWorkspace,
   shouldPropagateCopilotTraceContext,
   type AbortOutcome,
   type AbortReason,
@@ -40,6 +40,8 @@ import {
   type EventTransport,
   type EventTransportFn,
   type OrphanInfo,
+  type PreparedSkill,
+  type PreparedWorkspace,
   type ProviderExecutor,
   type ProviderInfo,
   type SessionProbe,
@@ -63,7 +65,8 @@ import {
   type CopilotUserInputRequest,
 } from "./interactions.js";
 import { McpEvidenceHooks } from "./mcp-hooks.js";
-import { buildByokOptions, buildMcpServers, buildSessionOptions, resumeRoutingOptions, sessionHooks } from "./session-options.js";
+import { buildByokOptions, buildMcpServers, buildSessionOptions, replacesSystemMessage, resumeRoutingOptions, sessionHooks, type SessionWorkspace } from "./session-options.js";
+import { loadedSkills, readProjectSkills, readProjectText, refusesScripts } from "./workspace.js";
 import { parseCliUrl } from "./cli-url.js";
 import { CopilotTurn, describeFailure } from "./turn.js";
 import type { CopilotClientLike, CopilotSession } from "./types.js";
@@ -110,6 +113,10 @@ export class CopilotProvider implements ProviderExecutor {
   private cleanupTimer: ReturnType<typeof setInterval> | null = null;
   private initializing: Promise<void> | null = null;
   private initialized = false;
+  /** The config's `workspace` block, resolved. Unset without one. */
+  private prepared?: PreparedWorkspace;
+  /** The project's own skills that sessions get next to the configured ones, as last seen. */
+  private projectSkills: PreparedSkill[] = [];
   /** Optional custom event transport supplied via programmatic API. */
   public customTransport?: EventTransport | EventTransportFn;
 
@@ -161,16 +168,19 @@ export class CopilotProvider implements ProviderExecutor {
   }
 
   private async doInitialize(): Promise<void> {
-    // Memory materialization (before backend client setup)
-    if (this.config.memory) {
-      const workspaceDir = this.config.copilot.workspaceDirectory;
-      if (workspaceDir) {
-        await materializeMemory({
-          memoryConfig: this.config.memory,
-          configDir: this.config.configDir ?? process.cwd(),
-          workspaceDir,
-          paths: WELL_KNOWN_PATHS.copilot,
-        });
+    // The workspace block (and `memory`, its old name), before anything reads the workspace folder.
+    this.prepared = await prepareWorkspace({
+      workspace: this.config.workspace,
+      memory: this.config.memory,
+      configDir: this.config.configDir,
+      directory: this.config.copilot.workspaceDirectory,
+    });
+    if (this.prepared) {
+      if (this.prepared.directory) this.config.copilot = { ...this.config.copilot, workspaceDirectory: this.prepared.directory };
+      this.projectSkills = await readProjectSkills(this.prepared);
+      const withScripts = [...this.prepared.skills, ...this.projectSkills].filter((skill) => skill.hasScripts).map((skill) => skill.name);
+      if (withScripts.length > 0 && refusesScripts(this.config.interactions)) {
+        log.warn("a rule in interactions.autoAnswer declines shell commands, so the scripts of these skills will not run. Change that rule to allow them", { skills: withScripts });
       }
     }
 
@@ -212,6 +222,7 @@ export class CopilotProvider implements ProviderExecutor {
       throw new Error(`Failed to start GitHub Copilot CLI: ${msg}`);
     }
     log.info("Copilot client started", { cliUrl: this.config.copilot.cliUrl || "(auto-managed)" });
+    await this.confirmConfiguredSkills(this.client);
 
     this.startCleanup();
     log.info("Provider initialized", {
@@ -228,6 +239,52 @@ export class CopilotProvider implements ProviderExecutor {
           : "every permission request is approved (shell, file writes, URLs, MCP tools); ask_user is not offered",
       );
     }
+  }
+
+  /** Does Copilot have every configured skill? If not, the start fails: the server must not run without them. */
+  private async confirmConfiguredSkills(client: CopilotClientLike): Promise<void> {
+    const { prepared } = this;
+    if (!prepared || prepared.skills.length === 0) return;
+    const { cliUrl, workspaceDirectory } = this.config.copilot;
+    const { report, problems } = await loadedSkills(client, this.skillDirectories(prepared), workspaceDirectory);
+    try {
+      confirmSkills(prepared.skills.map((skill) => ({ skill, dir: skill.dir })), report);
+    } catch (e) {
+      this.client = null;
+      await client.stop().catch(() => {});
+      const reasons = problems.filter((problem) => prepared.skills.some((skill) => problem.includes(skill.dir)));
+      const why = reasons.length > 0 ? `. Copilot says: ${reasons.join("; ")}` : "";
+      const where = cliUrl
+        ? `. The Copilot server at ${cliUrl} reads the skills itself, so it has to see the folder ${prepared.stateDir} of this machine under the same path`
+        : "";
+      throw new Error((e as Error).message + why + where);
+    }
+    if (problems.length > 0) log.warn("Copilot does not accept some of the project's skills", { problems });
+  }
+
+  /**
+   * What the `workspace` block adds to a session. Looked up for each one, because the project changes while the server runs.
+   * A name clash that comes up then must not take a running agent down: it goes on with the project's skills as they were.
+   */
+  private async sessionWorkspace(): Promise<SessionWorkspace | undefined> {
+    const { prepared } = this;
+    if (!prepared) return undefined;
+    try {
+      this.projectSkills = await readProjectSkills(prepared);
+    } catch (e) {
+      log.warn("The project's skills were not updated", { error: (e as Error).message });
+    }
+    const ofProject = replacesSystemMessage(this.config.copilot) ? await readProjectText(prepared) : undefined;
+    return {
+      ...(prepared.instructions !== undefined ? { instructions: prepared.instructions } : {}),
+      ...(ofProject !== undefined ? { projectInstructions: ofProject } : {}),
+      skillDirectories: this.skillDirectories(prepared),
+    };
+  }
+
+  /** The configured skills first, then the project's. */
+  private skillDirectories(prepared: PreparedWorkspace): string[] {
+    return [...prepared.skills, ...this.projectSkills].map((skill) => skill.dir);
   }
 
   /**
@@ -344,11 +401,15 @@ export class CopilotProvider implements ProviderExecutor {
       hasRules,
       lastUsed: Date.now(),
     };
-    const opts = buildSessionOptions(this.config);
+    const opts = buildSessionOptions(this.config, await this.sessionWorkspace());
     if (how === "resume") {
       const routing = resumeRoutingOptions(this.config.copilot);
       if (routing.github) opts.github = { ...(opts.github as object), ...routing.github };
       if (routing.inference) opts.inference = { ...(opts.inference as object), ...routing.inference };
+    } else if (this.prepared?.includeProject) {
+      // The runtime reads the project's instruction files once and keeps them for every later session. A new conversation
+      // gets them as they are now, like the project's skills.
+      opts.instructions = { refreshCustomInstructions: true };
     }
     opts.hooks = sessionHooks(entry.hooks.getHooks());
     opts.permissions = {
@@ -583,6 +644,11 @@ export class CopilotProvider implements ProviderExecutor {
     // Auto-approve MCP tool permissions for headless context building
     opts.permissions = { onRequest: approveAll };
     opts.hooks = sessionHooks();
+
+    // The workspace block as well. This session has no prompt of its own, so Copilot adds the project's instruction files.
+    const { systemMessage, skills } = buildSessionOptions({ ...this.config, copilot: {} }, await this.sessionWorkspace());
+    if (systemMessage) opts.systemMessage = systemMessage;
+    if (skills) opts.skills = skills;
 
     // Custom LLM provider (BYOK) — must be forwarded here too since buildContext creates its own session directly.
     Object.assign(opts, buildByokOptions(copilotCfg));

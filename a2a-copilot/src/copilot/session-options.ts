@@ -1,9 +1,10 @@
 /**
- * Copilot session options built from the agent config: model, streaming, MCP servers, system message, BYOK provider
+ * Copilot session options built from the agent config: model, streaming, MCP servers, system message, skills, BYOK provider
  * and custom agents. Used for `createSession` and `resumeSession` alike, so a resumed session has the same setup.
  */
 
 import type { NamedProviderConfig, SessionOptionsBase } from "@microsoft/copilot-sdk";
+import { joinInstructions } from "@a2a-wrapper/core";
 import type { AgentConfig, McpServerConfig } from "../config/types.js";
 
 /** MCP servers in the shape the Copilot SDK takes, skipping disabled ones. `undefined` when there are none. */
@@ -117,6 +118,33 @@ function replacePreamble(systemPrompt: string): string {
   ].join("\n");
 }
 
+/** What the `workspace` block adds to one session. */
+export interface SessionWorkspace {
+  /** The configured instructions. */
+  instructions?: string;
+  /** The text of the project's own instruction files, for the mode in which Copilot leaves them out. */
+  projectInstructions?: string;
+  /** The folder of each skill: the configured ones, then the project's. */
+  skillDirectories: string[];
+}
+
+/** Does the prompt take the place of Copilot's own system message? The project's instruction files go with that message. */
+export function replacesSystemMessage(copilot: AgentConfig["copilot"] | undefined): boolean {
+  return !!copilot?.systemPrompt && copilot.systemPromptMode === "replace";
+}
+
+/** The operator's prompt first, then the project's text where Copilot does not add it, then the configured instructions. */
+function buildSystemMessage(copilot: NonNullable<AgentConfig["copilot"]>, workspace: SessionWorkspace | undefined): SessionOptionsBase["systemMessage"] {
+  const prompt = copilot.systemPrompt;
+  if (prompt && replacesSystemMessage(copilot)) {
+    const persona = workspace ? joinInstructions(prompt, workspace.projectInstructions, workspace.instructions) : undefined;
+    return { mode: "replace", content: replacePreamble(persona ?? prompt) };
+  }
+  // Append mode: SDK base system message stays; custom prompt is added after.
+  const content = workspace?.instructions ? joinInstructions(prompt, workspace.instructions) : prompt;
+  return content ? { mode: "append", content } : undefined;
+}
+
 /**
  * The `hooks` option for every session the wrapper opens. The runtime runs the commands in the workspace's
  * `.github/hooks/*.json` by itself, without a permission request, so `interactions` cannot stop them: only
@@ -128,9 +156,9 @@ export function sessionHooks(handlers?: NonNullable<SessionOptionsBase["hooks"]>
 
 /**
  * Session options from config. The caller adds what depends on the session itself: `hooks`, `permissions` and, where the
- * operator asks to be asked, `interaction`.
+ * operator asks to be asked, `interaction`. `workspace` is what the config's `workspace` block comes to for this session.
  */
-export function buildSessionOptions(config: Required<AgentConfig>): Record<string, unknown> {
+export function buildSessionOptions(config: Required<AgentConfig>, workspace?: SessionWorkspace): Record<string, unknown> {
   const copilotCfg = config.copilot;
   // Typed against the SDK so that a renamed or moved option fails the typecheck; the SDK type stays out of the .d.ts.
   const opts: SessionOptionsBase = {};
@@ -144,15 +172,10 @@ export function buildSessionOptions(config: Required<AgentConfig>): Record<strin
   // Working directory for tool operations
   if (copilotCfg.workspaceDirectory) opts.workingDirectory = copilotCfg.workspaceDirectory;
 
-  // System message
-  if (copilotCfg.systemPrompt) {
-    const mode = copilotCfg.systemPromptMode ?? "append";
-    opts.systemMessage =
-      mode === "replace"
-        ? { mode: "replace", content: replacePreamble(copilotCfg.systemPrompt) }
-        : // Append mode: SDK base system message stays; custom prompt is added after.
-          { mode: "append", content: copilotCfg.systemPrompt };
-  }
+  const systemMessage = buildSystemMessage(copilotCfg, workspace);
+  if (systemMessage) opts.systemMessage = systemMessage;
+
+  if (workspace && workspace.skillDirectories.length > 0) opts.skills = { directories: workspace.skillDirectories };
 
   // Custom LLM provider (BYOK). When absent, the SDK uses the default GitHub Copilot API.
   Object.assign(opts, buildByokOptions(copilotCfg));

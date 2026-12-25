@@ -19,7 +19,7 @@ import { parseArgs } from "node:util";
 import { dirname, resolve } from "node:path";
 import { resolveConfig } from "./config/loader.js";
 import type { AgentConfig } from "./config/types.js";
-import { bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride, parseInteractionMode } from "@a2a-wrapper/core";
+import { bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride, parseInteractionMode, fetchSkills } from "@a2a-wrapper/core";
 import { createA2AServer } from "./server/index.js";
 import { logger, LogLevel } from "./utils/logger.js";
 
@@ -45,7 +45,7 @@ Options:
                               language server (typically http://localhost:4321)
   --model <model>             LLM model                      (default: auto = Copilot chooses)
                               Examples: gpt-4.1, gpt-4.1, claude-sonnet-4.5
-  --workspace <path>          Workspace directory for context files
+  --workspace <path>          The folder the agent works in   (overrides workspace.directory)
   --agent-name <name>         Agent display name             (default: "Copilot A2A Agent")
   --agent-description <desc>  Agent description
   --stream-artifacts          Stream artifact chunks (spec-correct, streaming clients)
@@ -54,6 +54,8 @@ Options:
                               ask = permission requests and questions go to the A2A client;
                               allow-all = no permissions at all, nobody is ever asked: containers/VMs only)
   --log-level <level>         Log level: debug | info | warn | error  (default: info)
+  --fetch-skills              Fetch and check the instructions and skills of the config's "workspace" block, print them
+                              and exit. For building an image that starts without a network
   --help                      Show this help message
   --version                   Show version
 
@@ -65,7 +67,7 @@ Examples:
 `);
 }
 
-function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig> } {
+function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig>; fetchOnly: boolean } {
   const { values } = parseArgs({
     options: {
       "agent-json":          { type: "string" },
@@ -82,6 +84,7 @@ function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig> 
       "no-stream-artifacts": { type: "boolean" },
       "log-level":           { type: "string" },
       interactions:          { type: "string" },
+      "fetch-skills":        { type: "boolean" },
       help:                  { type: "boolean", short: "h" },
       version:               { type: "boolean", short: "v" },
     },
@@ -149,21 +152,34 @@ function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig> 
     overrides.logging = { level: values["log-level"] as string } as AgentConfig["logging"];
   }
 
-  return { configPath, overrides };
+  return { configPath, overrides, fetchOnly: values["fetch-skills"] === true };
 }
 
 // ─── Main ─────────────────────────────────────────────────────────────────
 
-async function main() {
-  const { configPath, overrides } = parseCliArgs();
-
-  // Resolve config: defaults ← file ← env ← CLI overrides
+/** The config as the server uses it: defaults ← file ← env ← CLI overrides, and the folder its relative paths start from. */
+function loadConfig(configPath: string | undefined, overrides: Partial<AgentConfig>): Required<AgentConfig> {
   const config = resolveConfig(configPath, overrides);
+  config.configDir = configPath ? dirname(resolve(configPath)) : process.cwd();
+  return config;
+}
 
-  // Inject configDir for memory path resolution
-  config.configDir = configPath
-    ? dirname(resolve(configPath))
-    : process.cwd();
+/** `--fetch-skills`: no server and no agent, so the message alone says what is wrong. */
+async function runFetchSkills(configPath: string | undefined, overrides: Partial<AgentConfig>): Promise<void> {
+  try {
+    const { workspace, memory, configDir } = loadConfig(configPath, overrides);
+    console.log(await fetchSkills({ workspace, memory, configDir }));
+  } catch (err) {
+    console.error((err as Error).message);
+    process.exitCode = 1;
+  }
+}
+
+async function main() {
+  const { configPath, overrides, fetchOnly } = parseCliArgs();
+  if (fetchOnly) return runFetchSkills(configPath, overrides);
+
+  const config = loadConfig(configPath, overrides);
 
   // Apply log level
   const levelStr = config.logging?.level ?? "info";

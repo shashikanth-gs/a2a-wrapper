@@ -10,8 +10,8 @@
  */
 
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { substituteEnvTokensInString, substituteEnvTokensInRecord, isAutoModel, AUTO_MODEL, commonEnvOverrides, parseInteractionMode } from "@a2a-wrapper/core";
+import { dirname, resolve } from "node:path";
+import { substituteEnvTokensInString, substituteEnvTokensInRecord, isAutoModel, AUTO_MODEL, commonEnvOverrides, parseInteractionMode, applyWorkspaceBlock } from "@a2a-wrapper/core";
 import { DEFAULTS } from "./defaults.js";
 import type { AgentConfig, McpServerConfig } from "./types.js";
 
@@ -159,7 +159,11 @@ export function resolveConfig(
 
   // Layer 1: JSON file
   if (configFilePath) {
-    const fileConfig = loadConfigFile(configFilePath);
+    // The folder of a `workspace` block becomes `copilot.workspaceDirectory` here, so that the layers below still override it.
+    const fileConfig = applyWorkspaceBlock(loadConfigFile(configFilePath), dirname(resolve(configFilePath)), {
+      name: "copilot",
+      directoryKey: "workspaceDirectory",
+    });
     merged = deepMerge(merged, fileConfig as unknown as Record<string, unknown>);
   }
 
