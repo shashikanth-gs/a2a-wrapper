@@ -5,7 +5,7 @@
   },
   "acp": {
     "command": "copilot",
-    "args": ["--acp", "--stdio", "--no-auto-update", "--no-custom-instructions", "--disable-builtin-mcps", "--no-remote"],
+    "args": ["--acp", "--stdio", "--no-auto-update", "--disable-builtin-mcps"],
     "workingDirectory": "/absolute/path/to/workspace",
     "inheritEnv": []
   }

@@ -1,14 +1,23 @@
-import { isAbsolute } from "node:path";
+import { dirname, isAbsolute, resolve } from "node:path";
 import { stat } from "node:fs/promises";
 import {
-  loadConfigFile,
-  type BuildAgentCardInput, type EventsConfig, type InteractionsConfig, type OtelConfig,
+  applyWorkspaceBlock, loadConfigFile,
+  type BuildAgentCardInput, type EventsConfig, type InteractionsConfig, type MemoryConfig, type OtelConfig, type WorkspaceConfig,
 } from "@a2a-wrapper/core";
+
+/** Where most ACP agents look for the skills of a project. */
+export const DEFAULT_SKILLS_DIRECTORY = ".agents/skills";
 
 export interface AcpLaunchConfig {
   command: string;
   args?: readonly string[];
-  workingDirectory: string;
+  /** The folder the agent works in, as an absolute path. Not needed when `workspace.directory` names it. */
+  workingDirectory?: string;
+  /**
+   * The folder in the workspace where this agent looks for skills, for example `.claude/skills` for Claude. A setting,
+   * because the agent behind `command` is not known. Default: `.agents/skills`.
+   */
+  skillsDirectory?: string;
   inheritEnv?: readonly string[];
   initializeTimeoutMs?: number;
   /** Call ACP `authenticate` with this advertised method id after the handshake. Unset: the agent's own CLI sign-in is used. */
@@ -17,6 +26,19 @@ export interface AcpLaunchConfig {
 
 export interface AcpAgentConfig extends BuildAgentCardInput {
   acp: AcpLaunchConfig;
+  /**
+   * What the agent works in and what it is given: the folder, base instructions and skills. The same shape for every
+   * wrapper, and added to what the project in the folder has. A string is the path of a JSON file with the block, so that
+   * several agents can share one.
+   */
+  workspace?: string | WorkspaceConfig;
+  /**
+   * The old name for the instructions and skills of {@link workspace}.
+   * @deprecated Use `workspace`.
+   */
+  memory?: MemoryConfig;
+  /** The folder of the config file, where relative paths in `workspace` and `memory` start. Set by {@link loadAgentConfig}. */
+  configDir?: string;
   session?: { maxContexts?: number; idleTimeoutMs?: number };
   timeouts?: { sessionTimeoutMs?: number; promptTimeoutMs?: number; cancelGraceMs?: number };
   /** As in the other wrappers. The default mode is `ask`. */
@@ -42,9 +64,13 @@ const defaults: BuildAgentCardInput = {
 };
 
 export function loadAgentConfig(file: string): AcpAgentConfig {
-  const config = loadConfigFile<AcpAgentConfig>(file);
+  const configDir = dirname(resolve(file));
+  const config = applyWorkspaceBlock(loadConfigFile<AcpAgentConfig>(file), configDir, { name: "acp", directoryKey: "workingDirectory" });
   return {
     acp: config.acp,
+    ...(config.workspace !== undefined ? { workspace: config.workspace } : {}),
+    ...(config.memory !== undefined ? { memory: config.memory } : {}),
+    configDir,
     session: config.session,
     timeouts: config.timeouts,
     ...(config.interactions ? { interactions: config.interactions } : {}),
@@ -60,6 +86,13 @@ function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((entry) => typeof entry === "string" && !entry.includes("\0"));
 }
 
+/** A relative path to a folder below the one it starts from, written with either kind of slash. */
+function isPathBelow(value: unknown): value is string {
+  if (typeof value !== "string" || value.includes("\0") || /^(?:[\\/]|[A-Za-z]:)/.test(value)) return false;
+  const segments = value.split(/[\\/]+/).filter((segment) => segment.trim() && segment !== ".");
+  return segments.length > 0 && !segments.includes("..");
+}
+
 export async function validateLaunchConfig(config: AcpLaunchConfig): Promise<void> {
   if (!config || typeof config.command !== "string" || !config.command.trim() || config.command.includes("\0")) {
     throw new TypeError("acp.command must name an executable.");
@@ -70,6 +103,9 @@ export async function validateLaunchConfig(config: AcpLaunchConfig): Promise<voi
   if (typeof config.workingDirectory !== "string" || !isAbsolute(config.workingDirectory) ||
       !(await stat(config.workingDirectory).catch(() => undefined))?.isDirectory()) {
     throw new TypeError("acp.workingDirectory must be an existing absolute directory.");
+  }
+  if (config.skillsDirectory !== undefined && !isPathBelow(config.skillsDirectory)) {
+    throw new TypeError("acp.skillsDirectory must be a relative path to a folder in the workspace, such as .claude/skills.");
   }
   if (config.inheritEnv !== undefined && (!isStringArray(config.inheritEnv) ||
       config.inheritEnv.some((name) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)))) {

@@ -16,7 +16,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   await provider?.shutdown();
   provider = undefined;
-  await rm(cwd, { recursive: true, force: true });
+  await rm(cwd, { recursive: true, force: true, maxRetries: 10 });
 });
 
 function start(mode = "default", options: Partial<AcpAgentConfig> = {}, abortTimeoutMs = 2_500) {

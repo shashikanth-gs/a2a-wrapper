@@ -178,6 +178,19 @@ Answer reads without asking, deny anything that deletes, and ask about the rest:
 
 `action` is the kind the agent gives its tool call, so use rules as a convenience and keep the real limits in the agent's own policy.
 
+Give the agent base instructions and skills, next to what the project has. Paths start from the folder of `agent.json` ([guide](../../docs/guides/workspace-and-skills.md)):
+
+```json
+{
+  "workspace": {
+    "instructions": "./instructions.md",
+    "skills": ["./skills/code-review", { "git": "https://github.com/anthropics/skills", "path": "skills/pdf" }]
+  }
+}
+```
+
+Kiro reads no `AGENTS.md`, steering files or skills from a workspace it runs as untrusted, and the Kiro profile here does that. See [Kiro and skills](../../a2a-acp/README.md#kiro-and-skills).
+
 Pass an API key through to the agent (the name only; the value stays in your environment):
 
 ```json

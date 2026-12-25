@@ -10,15 +10,15 @@ Start with the [runnable examples](../examples/acp/) for **Copilot CLI**, **Kiro
 
 You need Node 20 or later and an ACP agent. This uses OpenCode; the command and arguments for the others are in the [examples](../examples/acp/).
 
-Save this as `agent.json`, with `workingDirectory` set to the absolute path of the folder the agent should work in:
+Save this as `agent.json`, with `directory` set to the folder the agent should work in:
 
 ```json
 {
   "agentCard": { "name": "OpenCode", "description": "OpenCode over A2A" },
+  "workspace": { "directory": "/path/to/your/project" },
   "acp": {
     "command": "opencode",
-    "args": ["acp"],
-    "workingDirectory": "/absolute/path/to/your/project"
+    "args": ["acp"]
   }
 }
 ```
@@ -42,17 +42,73 @@ curl -s http://127.0.0.1:3050/a2a/jsonrpc -H 'content-type: application/json' -d
 
 The check verifies the handshake and exits without creating a session or sending a prompt. Sign in using the agent's own CLI when required. A successful handshake can still be followed by an authentication error at session creation or prompt execution.
 
-The [Copilot CLI sample](agents/copilot/config.json) shows the configuration for an installed agent. Replace the example workspace path before running it.
+The [Copilot CLI sample](agents/copilot/config.json) shows the configuration for an installed agent. Replace the example workspace path before running it. The samples name the folder with `acp.workingDirectory`, an absolute path. `workspace.directory` does the same and can be relative to the config file.
 
 For OpenCode, use the [OpenCode sample](agents/opencode/config.json) with a model configured in the workspace. Supply the names of any extra launch variables in `inheritEnv` and keep their values in the operator's environment. The wrapper launches the configured executable directly. On Windows, a CLI installed with npm (a `.cmd` shim) works by name or by path.
 
-For Kiro, install the standalone CLI and run `kiro-cli login` before starting the wrapper. The ACP handshake can succeed even when session creation still requires CLI sign-in. Use the [Kiro CLI sample](agents/kiro/config.json) for the tested V3 harness and untrusted workspace mode, which disables hooks during the smoke test. [Kiro ACP documentation](https://kiro.dev/docs/cli/acp/)
+For Kiro, install the standalone CLI and run `kiro-cli login` before starting the wrapper. The ACP handshake can succeed even when session creation still requires CLI sign-in. Use the [Kiro CLI sample](agents/kiro/config.json) for the tested V3 harness and untrusted workspace mode, which disables hooks during the smoke test. To use skills with Kiro, see [Kiro and skills](#kiro-and-skills). [Kiro ACP documentation](https://kiro.dev/docs/cli/acp/)
 
 For Antigravity CLI, sign in to `agy` and use the [Antigravity CLI sample](agents/antigravity/config.json). This uses Google's native ACP subprocess. Antigravity's own permission policy can allow sandboxed commands before asking the ACP client, so select an action that requires approval when testing a denial. [Antigravity ACP documentation](https://antigravity.google/docs/cli/acp/) · [Agent permissions](https://antigravity.google/docs/agent-settings/)
 
 The server defaults to `127.0.0.1:3050`. Optional settings include `session.maxContexts` (4), `session.idleTimeoutMs` (300000), `acp.initializeTimeoutMs` (10000), `timeouts.sessionTimeoutMs` (15000), `timeouts.promptTimeoutMs` (600000), and `timeouts.cancelGraceMs` (1500, maximum 2000).
 
 The config also takes `interactions` (default mode `ask`), `events` and `otel`, with the same meaning as in the other wrappers. `acp.authMethod` names an authentication method the agent advertises; the wrapper calls ACP `authenticate` with it before opening a session.
+
+## Workspace, instructions and skills
+
+The `workspace` block names the folder the agent works in, base instructions for it, and skills. It has the same shape in every wrapper; the [guide](../docs/guides/workspace-and-skills.md) describes all of its settings.
+
+```json
+{
+  "workspace": {
+    "directory": "./project",
+    "instructions": "./instructions/base.md",
+    "skills": [
+      "./skills/code-review",
+      { "git": "https://github.com/anthropics/skills", "path": "skills/pdf" }
+    ]
+  }
+}
+```
+
+Paths start from the folder of the config file. The block adds to the project in the folder. The agent reads the project's own `AGENTS.md`, `CLAUDE.md` and skills as it does without the wrapper, and none of these files is changed.
+
+| Part of the block | How the agent gets it |
+| --- | --- |
+| `directory` | The working directory of the agent's process and of its ACP sessions. It must exist |
+| `instructions` | As the ACP `systemPrompt` of each session, if the agent offers that capability. Otherwise in front of the first message of each session, marked as instructions of the operator |
+| `skills` | Copied into `.agents/skills` in the workspace before the agent starts |
+
+Most ACP agents read `.agents/skills`, among them Copilot CLI, OpenCode, Codex, Antigravity CLI and Gemini CLI. For an agent that reads another folder, name it in `acp.skillsDirectory`. This is the setting for Claude:
+
+```jsonc
+{
+  "acp": { "command": "claude-agent-acp", "skillsDirectory": ".claude/skills" }
+}
+```
+
+What to know:
+
+- **The copies stay out of Git.** Each copied skill has its own `.gitignore`, so `git status` does not show it. A skill you take out of the list is removed from the workspace at the next start.
+- **Same name in the project.** If the project has a different skill with the name of a configured one, the server does not start and names both. It looks in `.agents/skills`, `.claude/skills`, `.github/skills`, `.opencode/skills`, `.kiro/skills` and `.gemini/skills`, because many agents read more than one of them.
+- **Several agents in one folder.** Each agent gets its own instructions. Skills in `.agents/skills` are visible to every agent that reads this folder. A copy stays as long as one of the agents needs it. Two agents cannot use different skills with the same name in one folder.
+- **Check.** ACP has no request that lists the loaded skills. Many agents publish them as slash commands. During the first message the log says which configured skills the agent lists, and warns about those it does not list. The server runs in both cases, because some agents never list skills.
+- **Scripts.** Loading a skill does not allow its scripts to run. The agent asks as for any other command, and the request goes to the A2A client. With `interactions.mode` set to `auto` nobody is asked, and the wrapper logs a warning when a skill has scripts.
+- **Instructions in front of the first message** are part of the conversation, so an agent that shortens a long conversation can shorten them too. A slash command works from the second message on.
+- **Changes** to the block apply at the next start of the server.
+- **Skills of the user.** The agent also loads what the user running the server has in their home folder.
+
+`--fetch-skills` fetches and checks everything the block names, prints where each skill came from and exits. The workspace does not have to exist for it, so it can run while an image is built:
+
+```sh
+npx a2a-acp --agent-json agent.json --fetch-skills
+```
+
+`memory` is the old name for the instructions and skills of this block. It still works.
+
+### Kiro and skills
+
+The Kiro sample starts with `--workspace-trust=untrusted`. According to [Kiro's documentation](https://kiro.dev/docs/permissions), Kiro loads no `AGENTS.md`, steering files or skills from an untrusted workspace. The `instructions` of the block still reach it, because they are part of the ACP session. To use the project's files and skills, remove that argument from `acp.args`. Kiro then also runs the hooks and MCP servers of the workspace, so do it only for a project you trust. A custom Kiro agent loads only the skills listed in its `resources`.
 
 ## What an A2A client receives
 

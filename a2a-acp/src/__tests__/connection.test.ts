@@ -18,7 +18,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.unstubAllEnvs();
-  await rm(root, { force: true, recursive: true });
+  await rm(root, { force: true, recursive: true, maxRetries: 10 }); // Windows holds the folder of an ended process for a moment
 });
 
 function launch(mode: string): AcpLaunchConfig {

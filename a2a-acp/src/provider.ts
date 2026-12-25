@@ -5,14 +5,23 @@
  */
 import { methods } from "@agentclientprotocol/sdk";
 import {
-  ABORT_FAILED_OUTCOME, PromptTimeoutError, RunObservability, SessionNotFoundError,
+  ABORT_FAILED_OUTCOME, agentId, besideConfigured, createLogger, findProjectSkills, placeSkills, prepareWorkspace, PromptTimeoutError,
+  RunObservability, SessionNotFoundError,
   type AbortOutcome, type CoreRequest, type CoreTaskRun, type EventTransport, type EventTransportFn,
   type ProviderExecutor, type TaskRunInfo,
 } from "@a2a-wrapper/core";
-import { validateLaunchConfig, type AcpAgentConfig } from "./config.js";
+import { DEFAULT_SKILLS_DIRECTORY, validateLaunchConfig, type AcpAgentConfig } from "./config.js";
 import { promptFrom } from "./input.js";
 import { SessionPool, within, type Session } from "./sessions.js";
 import { createTurn, failureOf, finishOutput, runPrompt, type ActiveTurn } from "./turn.js";
+
+const log = createLogger("acp");
+
+/**
+ * Where agents look for the skills of a project. Many read more than one of these, and would then have two skills under one
+ * name. Which ones this agent reads is not known, so a different skill of the same name in any of them stops the start.
+ */
+const PROJECT_SKILLS = [DEFAULT_SKILLS_DIRECTORY, ".claude/skills", ".github/skills", ".opencode/skills", ".kiro/skills", ".gemini/skills"];
 
 function positive(value: number | undefined, fallback: number, field: string, max = 2_147_483_647): number {
   if (value === undefined) return fallback;
@@ -26,14 +35,17 @@ export interface AcpProviderOptions {
 }
 
 export class AcpProvider implements ProviderExecutor {
+  private readonly config: AcpAgentConfig;
   private readonly sessions: SessionPool;
   /** Contexts whose bound session is gone. Their next completed turn tells the caller the history is not there. */
   private readonly lostSessions = new Set<string>();
   private readonly promptTimeoutMs: number;
   private readonly cancelGraceMs: number;
 
-  constructor(private readonly config: AcpAgentConfig, private readonly options: AcpProviderOptions = {}) {
-    this.sessions = new SessionPool(config, {
+  constructor(config: AcpAgentConfig, private readonly options: AcpProviderOptions = {}) {
+    // A copy, because `initialize` may fill in the working directory.
+    this.config = { ...config, acp: { ...config.acp } };
+    this.sessions = new SessionPool(this.config, {
       maxContexts: positive(config.session?.maxContexts, 4, "session.maxContexts"),
       idleTimeoutMs: positive(config.session?.idleTimeoutMs, 300_000, "session.idleTimeoutMs"),
       sessionTimeoutMs: positive(config.timeouts?.sessionTimeoutMs, 15_000, "timeouts.sessionTimeoutMs"),
@@ -46,8 +58,21 @@ export class AcpProvider implements ProviderExecutor {
     return { id: "acp", displayName: this.config.agentCard.name, inputModes: ["text/plain"], outputModes: ["text/plain"] };
   }
 
-  initialize(): Promise<void> {
-    return validateLaunchConfig(this.config.acp);
+  async initialize(): Promise<void> {
+    const { acp, workspace, memory, configDir, interactions } = this.config;
+    const prepared = await prepareWorkspace({ workspace, memory, configDir, directory: acp.workingDirectory });
+    // A program can name the folder in the block alone. For a config file, the loader has copied it already.
+    if (!acp.workingDirectory && prepared?.directory) acp.workingDirectory = prepared.directory;
+    await validateLaunchConfig(acp);
+    if (prepared && prepared.skills.length > 0) besideConfigured(prepared.skills, await findProjectSkills(prepared, PROJECT_SKILLS));
+    // Also without a block: it may have had one, and then its skills go. A project with nothing of ours is only read.
+    await placeSkills(prepared ?? { directory: acp.workingDirectory, skills: [] }, { folder: acp.skillsDirectory ?? DEFAULT_SKILLS_DIRECTORY, agent: agentId("a2a-acp", this.config) });
+    if (!prepared) return;
+    this.sessions.workspace = prepared;
+    const withScripts = prepared.skills.filter((skill) => skill.hasScripts).map((skill) => skill.name);
+    if (withScripts.length > 0 && interactions?.mode === "auto" && !interactions.autoAnswer?.some((rule) => !("decline" in rule.answer))) {
+      log.warn('these skills have scripts, and interactions.mode "auto" refuses every command the agent asks about. Set it to "ask" or "allow-all", or add a rule to interactions.autoAnswer', { skills: withScripts });
+    }
   }
 
   async run(request: CoreRequest, run: CoreTaskRun): Promise<void> {
