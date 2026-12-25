@@ -58,7 +58,7 @@ flowchart LR
 | `mcp` | MCP servers by name. Entry shape depends on the backend. The key `a2a-subagents` is reserved | wrapper |
 | `subAgents` | Other A2A agents as tools. See [Sub-agents](../guides/sub-agents.md) | core |
 | `workspace` | `directory`, `instructions` and `skills`, the same for every wrapper including a2a-acp. Also the path of a JSON file with the block. See [Workspace, instructions and skills](../guides/workspace-and-skills.md) | core |
-| `memory` | The old name for the instructions and skills of `workspace` | core |
+| `memory` | The old name for the instructions and skills of `workspace`. Not in a2a-acp | core |
 | `events` | Sideband events: `enabled`, `transport` (`a2a`, `http`, `both`), `httpUrl`, `httpHeaders`, `httpTimeout` | core |
 | `interactions` | Permission prompts: `mode` (`auto`, `ask`, `allow-all`), `timeoutMs`, `onTimeout`, `autoAnswer` (`match`: `kind`, `action`, `risk`, `tool`, `mcpServer`, `mcpTool`). `ask` is for a2a-copilot, a2a-claude, a2a-opencode and a2a-antigravity; a2a-codex only has `auto` and `allow-all` (`ask` there runs as `auto`, with a warning). `INTERACTIONS_MODE` and `--interactions` set `mode`; an unknown value is refused. The default is `auto`; `allow-all` is for containers and VMs (see the [Security Guide](../guides/security.md#allow-all-no-permissions-at-all)). A rule with an unknown `match` key is refused at start-up. See [Working with a running task](../guides/running-tasks.md#permission-prompts-and-questions) | core |
 | `otel` | OpenTelemetry. See [Observability](../guides/observability.md) | core |

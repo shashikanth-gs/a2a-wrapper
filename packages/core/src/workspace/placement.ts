@@ -79,17 +79,21 @@ function sameOrigin(a: SkillSource, b: SkillSource): boolean {
   return a.kind === b.kind && a.path === b.path;
 }
 
-/** Create the folder for the skills, one level at a time, and refuse a link that leads out of the workspace. */
-async function openTarget(workspaceDir: string, folder: string): Promise<string> {
+/** One spelling for a folder, whoever wrote it: `./.agents\skills/` is `.agents/skills`. */
+const plainFolder = (folder: string): string => folder.split(/[\\/]+/).filter((s) => s && s !== ".").join("/");
+
+/** Create the folder for the skills, one level at a time, and refuse a link that leads out of the workspace. Says what it made. */
+async function openTarget(workspaceDir: string, folder: string): Promise<{ target: string; made: string[] }> {
   const root = await fs.realpath(workspaceDir);
+  const made: string[] = [];
   let dir = root;
-  for (const segment of folder.split(/[\\/]+/).filter((s) => s && s !== ".")) {
+  for (const segment of folder.split("/")) {
     dir = path.join(dir, segment);
-    await fs.mkdir(dir, { recursive: true });
+    if (await fs.mkdir(dir).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code === "EEXIST") return false; throw error; })) made.unshift(dir);
     const real = await fs.realpath(dir);
     if (!isInside(root, real)) throw new Error(`"${folder}" in the workspace leads outside of it`);
   }
-  return dir;
+  return { target: dir, made };
 }
 
 export interface PlaceOptions {
@@ -120,9 +124,16 @@ type Placeable = Pick<PreparedWorkspace, "directory" | "skills"> & Partial<Pick<
  * Throws, and changes nothing, when the agent would find a different skill under the name of a configured one: of the project,
  * in this folder or one above it, or of another agent.
  */
-export async function placeSkills(prepared: Placeable, options: PlaceOptions): Promise<Map<string, string>> {
+export async function placeSkills(prepared: Placeable, given: PlaceOptions): Promise<Map<string, string>> {
   const { directory, skills } = prepared;
-  const { agent } = options;
+  const { agent } = given;
+  const options: PlaceOptions = {
+    ...given,
+    folder: plainFolder(given.folder),
+    reads: given.reads?.map(plainFolder),
+    mayRead: given.mayRead?.map(plainFolder),
+    ...(given.formerly !== undefined ? { formerly: plainFolder(given.formerly) } : {}),
+  };
   const folders = [options.folder, ...(options.reads ?? []), ...(options.mayRead ?? [])];
   await leaveOldPlace(prepared, options, folders);
   if (!directory) {
@@ -133,8 +144,10 @@ export async function placeSkills(prepared: Placeable, options: PlaceOptions): P
   // A project that needs nothing from us and has nothing of us is only read, never written to.
   if (skills.length === 0 && mine.length === 0) return new Map();
 
+  let made: string[] = [];
   try {
-    const target = skills.length > 0 ? await openTarget(directory, options.folder) : mine[0]!;
+    let target = mine[0]!;
+    if (skills.length > 0) ({ target, made } = await openTarget(directory, options.folder));
     return await withLock(path.join(target, LOCK), async () => {
       const plan = skills.length > 0 ? await makePlan(prepared, options, target) : [];
       for (const dir of new Set([...mine, target])) {
@@ -149,6 +162,8 @@ export async function placeSkills(prepared: Placeable, options: PlaceOptions): P
       return placed;
     });
   } catch (error) {
+    // The folders made for this. Those that are not empty stay: another agent was faster.
+    for (const dir of made) await fs.rmdir(dir).catch(() => {});
     if (isReadOnly(error)) {
       throw new Error(`the skills could not be written to "${options.folder}" in the workspace ${directory}, where this agent looks for them: ${(error as Error).message}`);
     }

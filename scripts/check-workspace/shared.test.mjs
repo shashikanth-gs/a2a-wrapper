@@ -94,7 +94,7 @@ test(`one block for ${Object.keys(AGENTS).join(", ")}: the same file, the same f
 
   assert.deepEqual(placedIn(folder), PLACED.length > 0 ? ["git-skill", "local-skill", "project-agents"] : ["project-agents"]);
   const note = JSON.parse(readText(folder, ".agents/skills/local-skill/.a2a-wrapper.json"));
-  assert.equal(note.agents.length, PLACED.length, `one entry for each agent: ${note.agents}`);
+  assert.equal(Object.keys(note.agents).length, PLACED.length, `one entry for each agent: ${Object.keys(note.agents)}`);
   assert.equal(changes(folder), "");
   await Promise.all(agents.map((agent) => agent.stop()));
   assert.equal(changes(folder), "");

@@ -114,6 +114,8 @@ Paths in that file start from its own folder.
 | [a2a-antigravity](../../a2a-antigravity/README.md) | System instructions | `skills_paths` of the SDK | Nothing | The log lists what was handed over |
 | [a2a-acp](../../a2a-acp/README.md) | ACP `systemPrompt`, or in front of the first message | `.agents/skills`, or `acp.skillsDirectory` | Skills | A warning, for agents that list their skills |
 
+a2a-claude loads two kinds of project files only with `"project"` in `claude.settingSources`: rules with `paths`, and `CLAUDE.md` files in folders below the workspace. That setting also turns on the hooks and settings of the project.
+
 A change to the instructions applies to new conversations. Whether it also reaches a running one depends on the agent.
 
 ## Prepare an image without a network
@@ -128,7 +130,7 @@ Copies are kept in `.a2a-wrapper` in the home folder of the user running the ser
 
 ## From `memory` to `workspace`
 
-`memory` is the old name for the instructions and skills. It still works and logs a hint. To move, rename the block and add the folder:
+`memory` is the old name for the instructions and skills in the native wrappers. It still works and logs a hint. To move, rename the block and add the folder:
 
 ```json
 {
@@ -142,7 +144,7 @@ Copies are kept in `.a2a-wrapper` in the home folder of the user running the ser
 
 These things are different from earlier versions:
 
-- Files such as `CLAUDE.md`, `AGENTS.md`, `.github/copilot-instructions.md` and `.opencode/instructions.md` are no longer written into the workspace. Copies from an earlier version are still there, and the agent may read them as part of the project. Delete them if you did not write them yourself.
+- Files such as `CLAUDE.md`, `AGENTS.md`, `.github/copilot-instructions.md` and `.opencode/instructions.md` are no longer written into the workspace (except by a2a-codex, for `memory` instructions that are too long for its command line). Copies from an earlier version are still there, and the agent may read them as part of the project. Delete them if you did not write them yourself.
 - The same goes for skills an earlier version copied into `.claude/skills`, `.github/skills`, `.agents/skills`, `.opencode/skills` or `.antigravity/skills`. With `workspace` they count as skills of the project, so an old copy that differs from the configured skill stops the start. Delete the folders that have no `.a2a-wrapper.json` and are not the project's own.
 - With `workspace`, a missing file or a broken skill stops the start. With `memory`, it is skipped with a warning, as before.
 - With `workspace`, the project's own instruction files and skills are active for every agent. `memory` does not add them.

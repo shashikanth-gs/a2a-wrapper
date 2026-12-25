@@ -933,7 +933,7 @@ The automated tests run a real bridge subprocess over a fake SDK, and an opt-in 
 | `antigravity.responseSchema` | Passed to the SDK; its structured output becomes the `trace.structured_output` artifact | Not yet |
 | Thought events (`trace.thinking`) | Emitted when the model produces thoughts; `gemini-3.1-flash-lite` produced none | Not yet |
 | MCP over Streamable HTTP | The server entry is passed to the SDK | Not yet |
-| `workspace` block (instructions and skills) | Handed to the SDK as `system_instructions` and `skills_paths`; CI checks the config the SDK receives | Not yet |
+| `workspace` block (instructions and skills) | Handed to the SDK as `system_instructions` and `skills_paths`; CI checks the config the SDK receives | SDK 0.1.24 with a stand-in for Gemini: the instructions, the project's `AGENTS.md` and `GEMINI.md`, and all skills are in the request to the model, each once. The agent reads the files of a skill, in `auto` and in `ask` mode, and is refused other files outside the workspace |
 | A2A `subAgents` (core) | Given to Antigravity as the `a2a-subagents` stdio MCP server | Not yet |
 | Linux and macOS | CI runs `a2a-antigravity setup` on Linux, and builds and starts the Docker image | Setup and start only |
 

@@ -199,6 +199,9 @@ describe("placeSkills when things go wrong", () => {
     const ws = write(tempDir(), { [`${folder}/b/SKILL.md`]: skillMd("b", "theirs") });
     await expect(placeSkills(await agent(ws, { a: "1", b: "ours" }), { folder, agent: "A" })).rejects.toThrow(/called "b"/);
     expect(names(ws)).toEqual(["b"]);
+    // Not even the folder, in a project that had none.
+    await expect(placeSkills(await agent(ws, { a: "1", b: "ours" }), { folder: ".mine/skills", agent: "A", reads: [folder] })).rejects.toThrow(/called "b"/);
+    expect(existsSync(path.join(ws, ".mine"))).toBe(false);
   });
 
   it("notices another skill when only its other files differ", async () => {
@@ -238,6 +241,17 @@ describe("placeSkills when things go wrong", () => {
     expect((await placeSkills(prepared, { folder, agent: "A", reads: [".other/skills"] })).get("a")).toBe(path.join(ws, ".other/skills/a"));
     expect(names(ws)).toEqual([]);
     expect((await placeSkills(prepared, { folder, agent: "A", mayRead: [".other/skills"] })).get("a")).toBe(path.join(ws, folder, "a"));
+  });
+
+  it("knows a folder in every spelling", async () => {
+    const ws = tempDir();
+    const stateDir = tempDir("state");
+    await placeSkills(await agent(ws, { a: "1" }, stateDir), { folder, agent: "A" });
+    const file = path.join(ws, folder, "a/SKILL.md");
+    const before = statSync(file).birthtimeMs;
+    const placed = await placeSkills(await agent(ws, { a: "1" }, stateDir), { folder: "./.agents\\skills/", agent: "A", mayRead: [".agents/skills/"] });
+    expect(placed.get("a")).toBe(path.join(ws, folder, "a"));
+    expect(statSync(file).birthtimeMs).toBe(before);
   });
 
   it("moves along when the workspace or the folder for skills changes", async () => {
