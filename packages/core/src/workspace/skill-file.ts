@@ -31,8 +31,10 @@ export interface SkillFile {
    * only readable with some goodwill. Without `trusted`, the frontmatter is always written again from its plain data and has
    * no restricted field. The author's own YAML is never passed on then: parsers disagree about aliases, merge keys and line
    * ends, so what this one does not see, the agent's might.
+   *
+   * With `as`, under that name.
    */
-  content(options: { trusted: boolean }): string;
+  content(options: { trusted: boolean; as?: string }): string;
 }
 
 /** One path segment on every platform. The specification is narrower (lower case, digits, hyphens). */
@@ -108,10 +110,10 @@ export function parseSkillFile(content: string, folder: string, { fillIn = false
     description,
     restricted,
     ...(tools !== undefined && tools !== null ? { allowedTools: Array.isArray(tools) ? tools.join(" ") : String(tools) } : {}),
-    content: ({ trusted }) => {
-      if (trusted && proper) return content;
+    content: ({ trusted, as }) => {
+      if (trusted && proper && as === undefined) return content;
       const { name: _name, description: _description, ...others } = fields;
-      const lines = Object.entries({ name, description, ...others })
+      const lines = Object.entries({ name: as ?? name, description, ...others })
         .filter(([key]) => trusted || restrictedField(key) === undefined)
         .filter(([key, value]) => value !== undefined && /^[A-Za-z][\w-]*$/.test(key))
         .map(([key, value]) => `${key}: ${toYaml(value)}`);

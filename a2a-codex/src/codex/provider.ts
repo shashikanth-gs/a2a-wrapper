@@ -56,7 +56,7 @@ import {
   writableDirs,
 } from "./thread-store.js";
 import { CodexTurn, failureCode } from "./turn.js";
-import { confirmWorkspaceSkills, fitInstructions, placeWorkspaceSkills, withWorkspace } from "./workspace.js";
+import { confirmWorkspaceSkills, fitInstructions, hideSkills, othersSkills, placeWorkspaceSkills, withWorkspace } from "./workspace.js";
 
 const log = logger.child("provider");
 const { version: PACKAGE_VERSION } = createRequire(import.meta.url)("../../package.json") as { version: string };
@@ -81,6 +81,8 @@ export class CodexProvider implements ProviderExecutor {
   private prepared: PreparedWorkspace | undefined;
   /** For a resume that must drop directories saved with the thread; built when first needed. */
   private resetClient: CodexClientLike | null = null;
+  /** The skills of other agents that the clients were told to leave out. */
+  private hidden: string[] = [];
   /** taskId to the turn running for it (abort). */
   private readonly turns = new Map<string, CodexTurn>();
   private initializing: Promise<void> | null = null;
@@ -170,9 +172,12 @@ export class CodexProvider implements ProviderExecutor {
 
     // 5. Construct the Codex client (MCP config and the block's instructions baked in here), and see that Codex has the skills.
     if (this.prepared?.instructions !== undefined) this.prepared = await fitInstructions(this.config, this.prepared);
-    const client = this.createClient(this.config);
+    this.hidden = [];
+    let client = this.createClient(this.config);
     const placed = await placeWorkspaceSkills(this.config, this.prepared);
-    if (this.prepared) await confirmWorkspaceSkills(client, withWorkspace(this.config, this.prepared), this.prepared, placed);
+    this.hidden = await othersSkills(this.config, this.prepared);
+    if (this.hidden.length > 0) client = this.createClient(this.config);
+    if (this.prepared) await confirmWorkspaceSkills(client, hideSkills(withWorkspace(this.config, this.prepared), this.hidden), this.prepared, placed);
     this.client = client;
     log.info("Codex client constructed", {
       workingDirectory: this.config.codex.workingDirectory,
@@ -209,6 +214,7 @@ export class CodexProvider implements ProviderExecutor {
     }
     run.progress("Processing request...");
 
+    await this.hideOthersSkills();
     const opened = this.openThread(req);
     if (opened === "not-found") {
       // Reported before anything was published: core forgets the binding and runs this turn again on a fresh thread.
@@ -261,8 +267,17 @@ export class CodexProvider implements ProviderExecutor {
     return { thread: client.startThread(options), dirs: writableDirs(this.config) };
   }
 
+  /** Other agents put skills into the workspace, and take them out, while this server runs. Each turn is a new Codex process. */
+  private async hideOthersSkills(): Promise<void> {
+    const dirs = await othersSkills(this.config, this.prepared);
+    if (!this.client || dirs.join("\n") === this.hidden.join("\n")) return;
+    this.hidden = dirs;
+    this.client = this.createClient(this.config);
+    this.resetClient = null;
+  }
+
   private createClient(config: Required<AgentConfig>): CodexClientLike {
-    const given = withWorkspace(config, this.prepared);
+    const given = hideSkills(withWorkspace(config, this.prepared), this.hidden);
     return this.options.clientFactory ? this.options.clientFactory(given) : createCodexClient(given);
   }
 
@@ -373,6 +388,7 @@ export class CodexProvider implements ProviderExecutor {
       "Explore this repository. Describe its purpose, major modules, entry points, " +
         "build commands, test commands, runtime dependencies, and key architectural constraints. Be concise.";
 
+    await this.hideOthersSkills();
     // Use a read-only thread so context building never modifies the workspace
     const thread = this.client!.startThread({
       workingDirectory: codex.workingDirectory || undefined,

@@ -4,22 +4,26 @@
  * - The instructions become Codex's `developer_instructions`, after the operator's own. The project's `AGENTS.md` is read by
  *   Codex itself, next to them. (Only for the deprecated `memory` block, too long ones are written into it.)
  * - The skills go into `<workspace>/.agents/skills`, next to the project's: `codex exec` has no setting for another folder.
+ *   Those that are there for other agents are switched off for this one, with `skills.config`.
  * - What Codex loaded is asked of `codex app-server`, started for this one question with the program and the settings of the
  *   turns. It needs no login and calls no model.
  */
 
 import { spawn } from "node:child_process";
 import { realpath } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import {
   agentId,
   confirmSkills,
   joinInstructions,
   materializeMemory,
+  nameInWorkspace,
   placeSkills,
+  skillsOfOthers,
   substituteEnvTokensInString,
   type LoadedSkill,
+  type PlaceOptions,
   type PreparedWorkspace,
 } from "@a2a-wrapper/core";
 
@@ -92,12 +96,13 @@ export function windowsLength(argument: string): number {
  * server must not start either.
  */
 export function assertInstructionsFit(config: Required<AgentConfig>, platform: NodeJS.Platform = process.platform): void {
+  assertFits(config, platform, "the instructions are too long for Codex, which gets them on its command line", "Shorten the instructions, or move a part of them into a skill.");
+}
+
+function assertFits(config: Required<AgentConfig>, platform: NodeJS.Platform, problem: string, advice = ""): void {
   const values = configValues(buildCodexSdkConfig(config));
   const refuse = (room: string, needed: number): never => {
-    throw new Error(
-      `the instructions are too long for Codex, which gets them on its command line: ${room}, and this config needs ${needed}. ` +
-        "Shorten the instructions, or move a part of them into a skill.",
-    );
+    throw new Error(`${problem}: ${room}, and this config needs ${needed}. ${advice}`.trim());
   };
   if (platform === "win32") {
     const directories = config.codex.additionalDirectories ?? [];
@@ -137,16 +142,45 @@ export async function fitInstructions(config: Required<AgentConfig>, prepared: P
 
 // ─── Skills ─────────────────────────────────────────────────────────────────
 
+const placeOptions = (config: Required<AgentConfig>): PlaceOptions => ({
+  folder: CODEX_BACKEND_PATHS.skillsBaseDir,
+  agent: agentId("a2a-codex", config),
+  // Codex also loads the project's `.codex/skills`, and would list two different skills under one name.
+  reads: [".codex/skills"],
+  apart: true,
+});
+
+/** The folders of the skills that are in the workspace only for other agents, at this moment. */
+export const othersSkills = (config: Required<AgentConfig>, prepared: PreparedWorkspace | undefined): Promise<string[]> =>
+  skillsOfOthers(prepared?.directory ?? (config.codex.workingDirectory || undefined), placeOptions(config));
+
+/** The config with these skills switched off. They are told on the command line, so with very many of them some stay visible. */
+export function hideSkills(config: Required<AgentConfig>, dirs: string[], platform: NodeJS.Platform = process.platform): Required<AgentConfig> {
+  for (let count = dirs.length; count > 0; count--) {
+    const overrides: Record<string, unknown> = { ...config.codex.configOverrides };
+    // Codex takes one list, and the last one given counts: the operator's own rules have to be in it.
+    const rules = dirs.slice(0, count).map((dir) => ({ path: join(dir, "SKILL.md"), enabled: false }));
+    const skills = isTable(overrides.skills) ? overrides.skills : undefined;
+    if (Array.isArray(overrides["skills.config"])) overrides["skills.config"] = [...(overrides["skills.config"] as unknown[]), ...rules];
+    else overrides.skills = { ...skills, config: [...(Array.isArray(skills?.config) ? skills.config : []), ...rules] };
+    const given = { ...config, codex: { ...config.codex, configOverrides: overrides } };
+    try {
+      assertFits(given, platform, "no room to hide the skills of other agents");
+    } catch {
+      continue;
+    }
+    if (count < dirs.length) log.warn("Codex also sees skills of other agents in this workspace: there is no room on its command line to hide them all", { visible: dirs.slice(count) });
+    return given;
+  }
+  if (dirs.length > 0) log.warn("Codex also sees the skills of other agents in this workspace: there is no room on its command line to hide them", { visible: dirs });
+  return config;
+}
+
 /** Put the skills where Codex looks, and take away what this agent no longer has. Returns the folder of each skill by name. */
 export async function placeWorkspaceSkills(config: Required<AgentConfig>, prepared: PreparedWorkspace | undefined): Promise<Map<string, string>> {
   // No block, or not any more: then what an earlier start put there goes. Nothing is written when there is nothing of ours.
   const workspace = prepared ?? { directory: config.codex.workingDirectory || undefined, skills: [] };
-  return placeSkills(workspace, {
-    folder: CODEX_BACKEND_PATHS.skillsBaseDir,
-    agent: agentId("a2a-codex", config),
-    // Codex also loads the project's `.codex/skills`, and would list two different skills under one name.
-    reads: [".codex/skills"],
-  });
+  return placeSkills(workspace, placeOptions(config));
 }
 
 /**
@@ -163,14 +197,15 @@ export async function confirmWorkspaceSkills(
   placed: Map<string, string>,
   timeoutMs = ANSWER_TIMEOUT_MS,
 ): Promise<void> {
-  // Without those that `memory` had to leave to another agent, which core has logged.
-  const skills = prepared.skills.filter((skill) => placed.has(skill.name));
-  if (skills.length === 0) return;
-  const withScripts = skills.filter((skill) => skill.hasScripts).map((skill) => skill.name);
+  if (prepared.skills.length === 0) return;
+  const withScripts = prepared.skills.filter((skill) => skill.hasScripts).map((skill) => skill.name);
   // On Windows Codex refuses to run them ("blocked by policy") until its sandbox is set up, except with full access.
   const askSandbox = process.platform === "win32" && withScripts.length > 0 && config.codex.sandboxMode !== "danger-full-access";
   // Compared as real paths: the workspace, or a folder in it, may be a link.
-  const expected = await Promise.all(skills.map(async (skill) => ({ skill, dir: await real(placed.get(skill.name)!) })));
+  const expected = await Promise.all(prepared.skills.map(async (skill) => {
+    const dir = await real(placed.get(skill.name)!);
+    return { skill, dir, name: nameInWorkspace(skill, dir) };
+  }));
 
   let loaded: LoadedSkill[];
   try {
@@ -180,7 +215,7 @@ export async function confirmWorkspaceSkills(
       { method: "skills/list", params: { cwds: [workspace], forceReload: true } },
       ...(askSandbox ? [{ method: "windowsSandbox/readiness" }] : []),
     ], timeoutMs);
-    loaded = await loadedSkills(list!, new Set(placed.keys()));
+    loaded = await loadedSkills(list!, new Set(expected.map(({ name }) => name)));
     const readiness = (sandbox?.result as { status?: string } | undefined)?.status;
     if (readiness !== undefined && readiness !== "ready") {
       log.warn(
@@ -195,9 +230,9 @@ export async function confirmWorkspaceSkills(
     return;
   }
 
-  for (const { skill, dir } of expected) {
-    const others = loaded.filter((other) => other.name === skill.name && other.path !== dir).map((other) => other.path);
-    if (others.length > 0) log.warn(`Codex has more than one skill called "${skill.name}" and shows the model all of them`, { configured: dir, others });
+  for (const { name, dir } of expected) {
+    const others = loaded.filter((other) => other.name === name && other.path !== dir).map((other) => other.path);
+    if (others.length > 0) log.warn(`Codex has more than one skill called "${name}" and shows the model all of them`, { configured: dir, others });
   }
   confirmSkills(expected, { loaded }, { strict: prepared.includeProject });
 }

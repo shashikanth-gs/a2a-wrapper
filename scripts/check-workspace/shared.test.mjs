@@ -100,32 +100,39 @@ test(`one block for ${Object.keys(AGENTS).join(", ")}: the same file, the same f
   assert.equal(changes(folder), "");
 });
 
-test("the old memory block: two agents of one wrapper, with different instructions and a skill of the same name (#180)", async (t) => {
-  await Promise.all(Object.keys(AGENTS).filter((name) => name !== "acp").map((name) => t.test(name, async () => {
-    const folder = project();
-    const agents = [];
-    for (const who of ["one", "two"]) {
-      const dir = write(scratch(name), { "base.md": `INSTRUCTIONS_OF_${who}_END`, "skills/review/SKILL.md": skillMd("review", `SKILL_OF_${who}_END`) });
-      agents.push(await start(name, undefined, { dir, folder, memory: { instructions: "./base.md", skills: ["./skills/review"] } }));
-    }
-    const [one, two] = agents;
-    await Promise.all(agents.map((agent) => agent.ask()));
-    for (const [agent, who, other] of [[one, "one", "two"], [two, "two", "one"]]) {
-      assert.ok(agent.has(`INSTRUCTIONS_OF_${who}_END`), `${who} did not get its instructions`);
-      assert.ok(!agent.has(`INSTRUCTIONS_OF_${other}_END`), `${who} got the instructions of ${other}`);
-    }
-    assert.ok(one.has("SKILL_OF_one_END") && !one.has("SKILL_OF_two_END"), "the first agent lost its skill to the second");
-    if (PLACED.includes(name)) {
-      // There is one place for both, so the second one is told that it goes without.
-      assert.match(two.output(), /another agent in this shared workspace uses a different skill called .{0,2}review/);
-      assert.ok(!two.has("SKILL_OF_two_END"));
-    } else {
-      assert.ok(two.has("SKILL_OF_two_END") && !two.has("SKILL_OF_one_END"), "the second agent did not get its own skill");
-    }
-    assert.equal(changes(folder), "", "the project's files were changed");
-    await Promise.all(agents.map((agent) => agent.stop()));
-  })));
-});
+for (const block of ["memory", "workspace"]) {
+  test(`${block}: two agents of one wrapper, with different instructions and a skill of the same name (#180)`, async (t) => {
+    await Promise.all(Object.keys(AGENTS).filter((name) => name !== "acp").map((name) => t.test(name, async () => {
+      const folder = project();
+      const begin = async (who) => {
+        const dir = write(scratch(name), { "base.md": `INSTRUCTIONS_OF_${who}_END`, "skills/review/SKILL.md": skillMd("review", `SKILL_OF_${who}_END`) });
+        const what = { instructions: "./base.md", skills: ["./skills/review"] };
+        return start(name, block === "workspace" ? { directory: folder, ...what } : undefined, { dir, ...(block === "memory" ? { folder, memory: what } : {}) });
+      };
+      const check = (agent, who, others) => {
+        for (const kind of ["INSTRUCTIONS", "SKILL"]) {
+          assert.ok(agent.has(`${kind}_OF_${who}_END`), `${who} did not get its own ${kind}\n${agent.output()}`);
+          for (const other of others) assert.ok(!agent.has(`${kind}_OF_${other}_END`), `${who} got the ${kind} of ${other}`);
+        }
+      };
+      // The first one is in the middle of a conversation when the second one comes.
+      const one = await begin("one");
+      const { contextId } = await one.ask();
+      const two = await begin("two");
+      await Promise.all([one.ask(contextId), one.ask(), two.ask()]);
+      check(one, "one", ["two"]);
+      check(two, "two", ["one"]);
+      // One that is killed leaves its skill behind. It stops nobody and is shown to nobody.
+      two.child.kill("SIGKILL");
+      const three = await begin("three");
+      await Promise.all([one.ask(contextId), three.ask()]);
+      check(one, "one", ["two", "three"]);
+      check(three, "three", ["one", "two"]);
+      assert.equal(changes(folder), "", "the project's files were changed");
+      await Promise.all([one.stop(), three.stop()]);
+    })));
+  });
+}
 
 test("each agent with instructions and a skill of its own", async () => {
   const folder = project();
@@ -138,8 +145,8 @@ test("each agent with instructions and a skill of its own", async () => {
     assert.ok(agent.has(agent.name === "acp" ? "for-acp" : `SKILL_OF_${agent.name}_END`), `${agent.name} did not get its skill`);
     for (const other of agents) if (other !== agent) assert.ok(!agent.has(`INSTRUCTIONS_OF_${other.name}_END`), `${agent.name} got the instructions of ${other.name}`);
   }
-  // Agents that are handed their skills do not take over what is in the folder for another agent.
-  for (const agent of agents.filter(({ name }) => !PLACED.includes(name))) for (const other of PLACED) assert.ok(!agent.has(`SKILL_OF_${other}_END`), `${agent.name} got the skill of ${other}`);
+  // Nobody takes over what is in the folder for another agent. (An ACP agent is not known, so it cannot be kept from it.)
+  for (const agent of agents.filter(({ name }) => name !== "acp")) for (const other of agents) if (other !== agent) assert.ok(!agent.has(`SKILL_OF_${other.name}_END`), `${agent.name} got the skill of ${other.name}`);
 
   const all = [...PLACED.map((name) => `for-${name}`), "project-agents"].sort();
   assert.deepEqual(placedIn(folder), all);

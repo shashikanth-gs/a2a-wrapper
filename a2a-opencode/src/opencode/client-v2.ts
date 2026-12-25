@@ -20,6 +20,7 @@ import { OpenCode } from "@opencode/client";
 import type { LoadedSkill } from "@a2a-wrapper/core";
 
 import type {
+  PermissionRuleset,
   Session,
   PermissionRequest,
   QuestionRequest,
@@ -331,6 +332,11 @@ export class OpenCodeClientV2 implements OpenCodeBackend {
     )) as Json;
     log.info("Session created", { id: s.id, title: s.title });
     return { id: s.id, title: s.title } as unknown as Session;
+  }
+
+  async sessionPermissions(sessionID: string, permission: PermissionRuleset): Promise<void> {
+    const permissions = toV2Permissions(permission as never) ?? [];
+    await this.call("session.update", () => this.sdk.session.update({ sessionID, permissions } as never));
   }
 
   async sessionGet(sessionID: string, _directory?: string): Promise<Session> {

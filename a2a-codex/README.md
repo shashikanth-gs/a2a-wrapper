@@ -317,7 +317,7 @@ What to know:
 
 - **Check at start.** The wrapper asks Codex which skills it loaded (`skills/list` of `codex app-server`, without a login or a model call). If a configured skill is missing, the server does not start. The log also lists the other skills Codex found, with their folders. If Codex gives no answer, the log has a warning and the server starts.
 - **Skills of the user.** Codex also loads skills from the home folder of the user running the server (`~/.agents/skills` and `$CODEX_HOME/skills`), and the ones it brings along.
-- **Sharing a folder.** Several agents can use one workspace. Each has its own instructions. All of them see the skills in `.agents/skills`, also those of the others. A skill you take out of the config is removed at the next start, unless another agent needs it. The same happens when you delete the whole block.
+- **Sharing a folder.** Several agents can use one workspace. Each has its own instructions and skills, also when two agents have different skills with the same name. The skills of other agents in `.agents/skills` are switched off for each turn (`skills.config`). A skill you take out of the config is removed at the next start, unless another agent needs it. The same happens when you delete the whole block.
 - **Length of the instructions.** Codex gets them on its command line. On Windows there is room for about 30,000 characters in all, where a quote counts as 4 and a line break as 2. On Linux and macOS it is 128 KiB. With longer instructions the server does not start.
 - **Changes.** A running server keeps the instructions and skills it started with. Codex keeps the instructions of a conversation when it resumes it, so changed instructions apply to new conversations.
 - **Skill descriptions.** With skills in the config, the wrapper passes `features.omit_skill_descriptions=false`, so that the model sees what a skill is for and not only its name. A value in `codex.configOverrides.features` wins.
@@ -331,7 +331,7 @@ a2a-codex --config config.json --fetch-skills
 
 ### The old `memory` block
 
-`memory` is the old name for the instructions and skills of this block. It still works. A missing file, or a skill that Codex did not load, is only a warning with it. Its skills overwrite a folder of the same name in `.agents/skills` of the workspace, with a warning. A skill that another agent has put there stays: this agent then goes without its own, and a warning says so. Instructions that are too long for the command line replace the text of `AGENTS.md` in the workspace. Codex reads the first 32 KiB of that file, unless `project_doc_max_bytes` in `codex.configOverrides` is higher.
+`memory` is the old name for the instructions and skills of this block. It still works. A missing file, or a skill that Codex did not load, is only a warning with it. Its skills overwrite a folder of the same name in `.agents/skills` of the workspace, with a warning. Instructions that are too long for the command line replace the text of `AGENTS.md` in the workspace. Codex reads the first 32 KiB of that file, unless `project_doc_max_bytes` in `codex.configOverrides` is higher.
 
 Earlier versions copied the instructions and skills into the workspace. Delete what is left of that:
 

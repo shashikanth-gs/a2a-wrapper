@@ -811,7 +811,7 @@ What to know:
 - **Skills need a server that sees the same folder.** The wrapper copies them on its own machine, and OpenCode reads them on the machine it runs on. When OpenCode runs in a container or on another machine, share the folder between both. Instructions need no shared folder.
 - **Check at start.** The wrapper asks the OpenCode server which skills it has, without calling a model. If a configured skill is missing after 10 seconds, or OpenCode took another skill with that name, the wrapper does not start. The log also lists the other skills OpenCode found, with their folders. If the OpenCode server cannot be reached, the log has a warning and the wrapper starts.
 - **Skills of the user.** OpenCode also loads skills from the home folder of the user running it, and 2.x from every folder above the project. A skill in `~/.config/opencode/skills` wins over one with the same name in `.agents/skills`.
-- **Sharing a folder.** Several agents can use one folder at the same time, also agents of other wrappers. Each has its own instructions. All of them see the skills in `.agents/skills`, also those of the others. A skill you take out of the config is removed at the next start, unless another agent needs it. The same happens when you delete the whole block.
+- **Sharing a folder.** Several agents can use one folder at the same time, also agents of other wrappers. Each has its own instructions and skills, also when two agents have different skills with the same name. Sessions get a rule that denies the skills of other agents in `.agents/skills`. A 1.x server still lists those to the model, but does not let it use them. A skill you take out of the config is removed at the next start, unless another agent needs it. The same happens when you delete the whole block.
 - **Sub-agents.** Agents that OpenCode starts itself for a part of a task get the project's files and all skills, but not `instructions`.
 - **Length of the instructions.** A 2.x session keeps up to 256 KiB. With longer instructions the wrapper does not start.
 - **Changes.** The wrapper reads the instructions and skills when it starts.
@@ -829,7 +829,7 @@ a2a-opencode --config config.json --fetch-skills
 
 `memory` is the old name for the instructions and skills of this block. It still works. A problem with a skill is then a warning and does not stop the start, and a missing project folder is created.
 
-Earlier versions wrote the files of `memory` into the project: `.opencode/instructions.md`, `CLAUDE.md` or `AGENTS.md`, and copies of the skills in `.opencode/skills`, `.claude/skills` or `.agents/skills`. With `memory`, the wrapper keeps such a copy of a skill up to date. A skill that another agent has put into `.agents/skills` stays: this agent then goes without its own of that name, and a warning says so. When you change to `workspace`, delete the files you did not write yourself: OpenCode reads `CLAUDE.md` and `AGENTS.md` as the project's own, and an old copy that differs from the configured skill stops the start.
+Earlier versions wrote the files of `memory` into the project: `.opencode/instructions.md`, `CLAUDE.md` or `AGENTS.md`, and copies of the skills in `.opencode/skills`, `.claude/skills` or `.agents/skills`. With `memory`, the wrapper keeps such a copy of a skill up to date. When you change to `workspace`, delete the files you did not write yourself: OpenCode reads `CLAUDE.md` and `AGENTS.md` as the project's own, and an old copy that differs from the configured skill stops the start.
 
 ## Calling Other A2A Agents
 

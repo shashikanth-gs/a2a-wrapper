@@ -150,6 +150,8 @@ export interface OpenCodeBackend {
 
   // Sessions
   sessionCreate(directory?: string, opts?: SessionCreateOptions): Promise<Session>;
+  /** Give an existing session another ruleset. Not on 1.x, where a session keeps the one it was created with. */
+  sessionPermissions?(sessionID: string, permission: PermissionRuleset): Promise<void>;
   sessionGet(sessionID: string, directory?: string): Promise<Session>;
   /** Stop the session's running work. 1.x: `POST /session/:id/abort`. 2.x: `POST /api/session/:id/interrupt?resume=false` (parked inbox items stay parked). */
   sessionAbort(sessionID: string, directory?: string): Promise<boolean>;

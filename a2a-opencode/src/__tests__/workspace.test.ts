@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { InMemoryRunStore, prepareWorkspace } from "@a2a-wrapper/core";
+import { InMemoryRunStore, placeSkills, prepareWorkspace } from "@a2a-wrapper/core";
 import { resolveConfig } from "../config/loader.js";
 import type { AgentConfig } from "../config/types.js";
 import { OpenCodeApiError, type ServerSkill } from "../opencode/backend.js";
@@ -65,7 +65,8 @@ function readSkills(dir: string, kind: "v1" | "v2"): ServerSkill[] {
       const path = join(dir, place, name, "SKILL.md");
       if (kind === "v2") return { name, path };
       const [, own, description, content] = /^---\nname: (.*)\ndescription: (.*)\n---\n([^]*)$/.exec(readFileSync(path, "utf8"))!;
-      return { name: own!, path, description, content };
+      const plain = (value: string) => (value.startsWith('"') ? (JSON.parse(value) as string) : value);
+      return { name: plain(own!), path, description: plain(description!), content };
     }));
 }
 
@@ -423,10 +424,10 @@ describe("the check of the skills", () => {
     const other = join(folder({ "a/SKILL.md": skillMd("a", "of the user") }), "a", "SKILL.md");
     const skillList = vi.fn(async (): Promise<SkillAnswer> => ({ skills: [{ name: "a", path: other }], complete: true }));
     skillList.mockResolvedValueOnce({ skills: [{ name: "a", path: join(ws, ".agents/skills/a/SKILL.md") }], complete: false });
-    await expect(confirmWorkspaceSkills({ kind: "v2", skillList } as never, placed, ws, 300)).rejects.toThrow(/was loaded from/);
+    await expect(confirmWorkspaceSkills({ kind: "v2", skillList } as never, placed, ws, { readyMs: 300 })).rejects.toThrow(/was loaded from/);
     // A server that never says it is done is judged by what it has at the end.
     const never = async (): Promise<SkillAnswer> => ({ skills: [{ name: "a" }], complete: false });
-    await confirmWorkspaceSkills({ kind: "v2", skillList: never } as never, placed, ws, 0);
+    await confirmWorkspaceSkills({ kind: "v2", skillList: never } as never, placed, ws, { readyMs: 0 });
   });
 
   it("makes a 1.x server read the folder again, once and only when a skill is missing", async () => {
@@ -439,7 +440,7 @@ describe("the check of the skills", () => {
     expect(skillReload).toHaveBeenCalledTimes(1);
     skillReload.mockImplementation(async () => {});
     read = false;
-    await expect(confirmWorkspaceSkills(client, placed, ws, 500)).rejects.toThrow(/"a" was not loaded/);
+    await expect(confirmWorkspaceSkills(client, placed, ws, { readyMs: 500 })).rejects.toThrow(/"a" was not loaded/);
     expect(skillReload).toHaveBeenCalledTimes(2);
   });
 
@@ -457,10 +458,10 @@ describe("the check of the skills", () => {
     const placed = await place();
     const other = join(folder({ "a/SKILL.md": skillMd("a", "of the user") }), "a", "SKILL.md");
     const client = (path: string) => ({ kind: "v2", skillList: async () => ({ skills: [{ name: "a", path }], complete: true }) }) as never;
-    const error = await confirmWorkspaceSkills(client(other), placed, ws, 0).catch((e: Error) => e.message);
+    const error = await confirmWorkspaceSkills(client(other), placed, ws, { readyMs: 0 }).catch((e: Error) => e.message);
     expect(error).toContain(`"a" was loaded from ${other} instead of ${join(ws, ".agents", "skills", "a")}`);
     expect(error).not.toContain("has to see that same folder");
-    await confirmWorkspaceSkills(client("/srv/other-machine/.agents/skills/a/SKILL.md"), placed, ws, 0);
+    await confirmWorkspaceSkills(client("/srv/other-machine/.agents/skills/a/SKILL.md"), placed, ws, { readyMs: 0 });
   });
 });
 
@@ -632,5 +633,77 @@ describe("the old memory block", () => {
     ctx.config.opencode.projectDirectory = "";
     await provider(new Server()).initialize();
     expect(warn.mock.calls.map(String).join("\n")).toMatch(/the skills of "memory" are not used: skills need a workspace folder/);
+  });
+});
+
+describe("the skills of other agents in the project (#180)", () => {
+  const denied = (rules: unknown) => ((rules ?? []) as Array<{ permission: string; pattern: string; action: string }>).filter((r) => r.permission === "skill").map((r) => `${r.action} ${r.pattern}`);
+  const createdWith = (backend: FakeBackend, id: string) => denied(backend.sessions.get(id)?.opts?.permission);
+  const other = async (skills: Record<string, string>) => {
+    const dir = folder(Object.fromEntries(Object.entries(skills).map(([name, text]) => [`${name}/SKILL.md`, skillMd(name, text)])));
+    const prepared = await prepareWorkspace({ workspace: { directory: ws, skills: Object.keys(skills).map((name) => `./${name}`) }, configDir: dir });
+    await placeSkills(prepared ?? { directory: ws, skills: [] }, { folder: ".agents/skills", agent: "other" });
+  };
+  /** A 2.x server, whose sessions can get other rules later. */
+  class Server2x extends Server {
+    readonly updates: string[][] = [];
+    fail = false;
+    constructor(options: FakeBackendOptions = {}) { super({ ...options, kind: "v2" }); }
+    async sessionPermissions(sessionID: string, permission: unknown): Promise<void> {
+      this.calls.push(`sessionPermissions:${sessionID}`);
+      if (this.fail) throw new Error("no");
+      expect((permission as unknown[]).length).toBeGreaterThan(denied(permission).length); // the other rules are still there
+      this.updates.push(denied(permission));
+    }
+  }
+
+  it("are denied in new sessions, on 1.x and 2.x, and the log does not count them as skills of this agent", async () => {
+    await other({ a: "another a", theirs: "x" });
+    ctx.config.workspace = { skills: ["./skills/a"] };
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    for (const backend of [new Server({ kind: "v1", scripts: [reply("ok")] }), new Server2x({ scripts: [reply("ok")] })]) {
+      const { server, provider } = serve(ctx.config, backend);
+      await streamText(server, "hi");
+      expect(createdWith(backend, "ses_1")).toEqual(["deny a", "deny theirs"]);
+      expect(placedIn(ws)).toEqual(["a", expect.stringMatching(/^a-[0-9a-f]{8}$/), "theirs"]);
+      const line = log.mock.calls.flat().map(String).filter((text) => text.includes("skills loaded")).at(-1)!;
+      expect(line).toMatch(/"configured":\["a"\]/);
+      expect(line).not.toMatch(/theirs/);
+      await provider.shutdown();
+    }
+  });
+
+  it("on 2.x a session that goes on gets the change, once, also after a restart", async () => {
+    const runStore = new InMemoryRunStore();
+    const backend = new Server2x({ scripts: [reply("ok")] });
+    const first = serve(ctx.config, backend, { runStore });
+    await streamText(first.server, "one", "ctx-a");
+    expect(createdWith(backend, "ses_1")).toEqual([]);
+    await other({ theirs: "x" });
+    await streamText(first.server, "two", "ctx-a");
+    await streamText(first.server, "three", "ctx-a");
+    await first.server.registry.drain();
+    expect(backend.updates).toEqual([["deny theirs"]]);
+    const second = serve(ctx.config, backend, { runStore });
+    await streamText(second.server, "four", "ctx-a");
+    expect(backend.updates).toHaveLength(1);
+    await other({});
+    await streamText(second.server, "five", "ctx-a");
+    expect(backend.updates).toEqual([["deny theirs"], []]);
+    expect(backend.calls.filter((call) => call === "sessionCreate")).toHaveLength(1);
+  });
+
+  it("a server that refuses the change does not stop the turn, and is asked again", async () => {
+    const backend = new Server2x({ scripts: [reply("ok")] });
+    const { server } = serve(ctx.config, backend);
+    await streamText(server, "one", "ctx-a");
+    await other({ theirs: "x" });
+    backend.fail = true;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect((await streamText(server, "two", "ctx-a")).events.length).toBeGreaterThan(0);
+    expect(warn.mock.calls.flat().join("\n")).toMatch(/Could not hide the skills of other agents/);
+    backend.fail = false;
+    await streamText(server, "three", "ctx-a");
+    expect(backend.updates).toEqual([["deny theirs"]]);
   });
 });

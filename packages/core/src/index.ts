@@ -154,6 +154,8 @@ export {
   findProjectSkills,
   besideConfigured,
   placeSkills,
+  skillsOfOthers,
+  nameInWorkspace,
   agentId,
   confirmSkills,
 } from "./workspace/index.js";

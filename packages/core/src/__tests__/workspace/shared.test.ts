@@ -5,9 +5,11 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, sym
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
-  agentId, besideConfigured, confirmSkills, findProjectSkills, joinInstructions, placeSkills, prepareWorkspace, readProjectInstructions, type PreparedWorkspace,
+  agentId, besideConfigured, confirmSkills, findProjectSkills, joinInstructions, nameInWorkspace, placeSkills, prepareWorkspace, readProjectInstructions, skillsOfOthers,
+  type PreparedWorkspace,
 } from "../../workspace/index.js";
 import { withLock } from "../../workspace/files.js";
+import { parseSkillFile } from "../../workspace/skill-file.js";
 import { git, repository, skillMd, tempDir, write } from "./helpers.js";
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -315,34 +317,113 @@ describe("placeSkills when things go wrong", () => {
     expect(read(other, ".old/skills/a/SKILL.md")).toBe(skillMd("a", "edited"));
     expect(read(other, ".other/skills/a/SKILL.md")).toBe(skillMd("a", "the project's"));
   });
+});
 
-  it("the old memory block does not take the skill of another agent away (#180)", async () => {
-    const memory = async (text: string, more: Record<string, string> = {}) => {
-      const configDir = write(tempDir("config"), { "a/SKILL.md": skillMd("a", text), ...Object.fromEntries(Object.entries(more).map(([name, t]) => [`${name}/SKILL.md`, skillMd(name, t)])) });
-      return (await prepareWorkspace({ configDir, stateDir: tempDir("state"), directory: ws, memory: { skills: ["a", ...Object.keys(more)] } }))!;
-    };
+describe("agents that are kept from seeing each other's skills (#180)", () => {
+  const as = (agent: string) => ({ folder, agent, apart: true });
+  const hiddenFrom = async (ws: string, agent: string) => (await skillsOfOthers(ws, { folder, agent })).map((dir) => path.basename(dir));
+  const apart = /^review-[0-9a-f]{8}$/;
+
+  /** The same skills in the `workspace` block, or in `memory`. */
+  const blocks: Array<[string, (ws: string, text: string) => Promise<PreparedWorkspace>]> = [
+    ["workspace", (ws, text) => agent(ws, { review: text })],
+    ["memory", async (ws, text) => {
+      const configDir = write(tempDir("config"), { "review/SKILL.md": skillMd("review", text) });
+      return (await prepareWorkspace({ configDir, stateDir: tempDir("state"), directory: ws, memory: { skills: ["review"] } }))!;
+    }],
+  ];
+
+  it.each(blocks)("each has its own skill of one name, with the %s block", async (_name, prepare) => {
+    const ws = write(tempDir(), { [`${folder}/own/SKILL.md`]: skillMd("own") });
+    const [a, b] = [await prepare(ws, "ONE"), await prepare(ws, "TWO")];
+    const ofA = (await placeSkills(a, as("A"))).get("review")!;
+    const ofB = (await placeSkills(b, as("B"))).get("review")!;
+    expect(path.basename(ofA)).toBe("review");
+    expect(path.basename(ofB)).toMatch(apart);
+    expect(read(ofA, "SKILL.md")).toBe(skillMd("review", "ONE"));
+    // Agents take the name from the folder or from the file, so both say the same.
+    const file = parseSkillFile(read(ofB, "SKILL.md"), "x");
+    expect([file.name, file.description]).toEqual([path.basename(ofB), "TWO"]);
+    expect([nameInWorkspace(a.skills[0]!, ofA), nameInWorkspace(b.skills[0]!, ofB)]).toEqual(["review", path.basename(ofB)]);
+    // Neither is shown the other's. The project's is nobody's to hide.
+    expect([await hiddenFrom(ws, "A"), await hiddenFrom(ws, "B")]).toEqual([[path.basename(ofB)], ["review"]]);
+    expect(await hiddenFrom(ws, "C")).toEqual(["review", path.basename(ofB)]);
+
+    // The next starts change nothing, in either order.
+    const before = names(ws);
+    for (const [prepared, who] of [[b, "B"], [a, "A"], [b, "B"]] as const) await placeSkills(prepared, as(who));
+    expect(names(ws)).toEqual(before);
+    expect([agentsOf(ws, "review"), agentsOf(ws, path.basename(ofB))]).toEqual([["A"], ["B"]]);
+  });
+
+  it("the very same skill is there once, wherever each agent has it from", async () => {
     const ws = tempDir();
-    const warnings: string[] = [];
-    const spies = (["log", "warn", "error"] as const).map((method) => vi.spyOn(console, method).mockImplementation((...args) => void warnings.push(args.join(" "))));
-    const one = await memory("one");
-    await placeSkills(one, { folder, agent: "A" });
-    expect(warnings.filter((line) => line.includes("different skill"))).toEqual([]);
+    await placeSkills(await agent(ws, { review: "ONE" }), as("A"));
+    const second = (await placeSkills(await agent(ws, { review: "TWO" }), as("B"))).get("review");
+    expect((await placeSkills(await agent(ws, { review: "TWO" }), as("C"))).get("review")).toBe(second);
+    expect((await placeSkills(await agent(ws, { review: "ONE" }), as("D"))).get("review")).toBe(path.join(ws, folder, "review"));
+    expect(names(ws)).toHaveLength(2);
+    expect(await hiddenFrom(ws, "C")).toEqual(["review"]);
+  });
 
-    const placed = await placeSkills(await memory("two", { b: "of B" }), { folder, agent: "B" });
-    spies.forEach((spy) => spy.mockRestore());
-    expect(read(ws, folder, "a/SKILL.md")).toBe(skillMd("a", "one"));
-    expect(agentsOf(ws, "a")).toEqual(["A"]);
-    // Its other skills are there, and it is told about the one that is not.
-    expect([...placed.keys()]).toEqual(["b"]);
-    expect(warnings.filter((line) => line.includes("[WARN]") && line.includes('a different skill called "a"') && line.includes("goes without its own"))).toHaveLength(1);
+  it("what a crashed agent left behind stops nobody, and is shown to nobody", async () => {
+    const ws = tempDir();
+    await placeSkills(await agent(ws, { review: "of the crashed one", extra: "of the crashed one" }), as("gone"));
+    const mine = (await placeSkills(await agent(ws, { review: "NEW" }), as("B"))).get("review")!;
+    expect(read(mine, "SKILL.md")).toContain("NEW");
+    expect(await hiddenFrom(ws, "B")).toEqual(["extra", "review"]);
+  });
 
-    // The first agent can go on changing its own, and leaves nothing behind for the second when it goes.
-    write(path.dirname(one.skills[0]!.source.path as string), { "a/SKILL.md": skillMd("a", "one, edited") });
-    await placeSkills(await memory("one, edited"), { folder, agent: "A" });
-    expect(read(ws, folder, "a/SKILL.md")).toBe(skillMd("a", "one, edited"));
-    await placeSkills({ directory: ws, skills: [] }, { folder, agent: "A" });
-    expect((await placeSkills(await memory("two"), { folder, agent: "B" })).has("a")).toBe(true);
-    expect(read(ws, folder, "a/SKILL.md")).toBe(skillMd("a", "two"));
+  it("a new version replaces the agent's old one, and a skill keeps its name when the other agent leaves", async () => {
+    const ws = tempDir();
+    await placeSkills(await agent(ws, { review: "ONE" }), as("A"));
+    const b = await agent(ws, { review: "TWO" });
+    const first = (await placeSkills(b, as("B"))).get("review")!;
+    await placeSkills({ directory: ws, skills: [] }, as("A"));
+    expect(names(ws)).toEqual([path.basename(first)]);
+    // A conversation may know it by this name.
+    expect((await placeSkills(b, as("B"))).get("review")).toBe(first);
+    await placeSkills(await agent(ws, { review: "TWO, edited" }), as("B"));
+    expect(names(ws)).toEqual(["review"]);
+    await placeSkills({ directory: ws, skills: [] }, as("B"));
+    expect(names(ws)).toEqual([]);
+  });
+
+  it("keeps the other files of the skill, and restores what was changed", async () => {
+    const ws = tempDir();
+    const dir = write(tempDir("lib"), { "review/SKILL.md": skillMd("review", "TWO"), "review/scripts/run.sh": "echo 1", "review/more/SKILL.md": "not the skill's own" });
+    await placeSkills(await agent(ws, { review: "ONE" }), as("A"));
+    const b = await agent(ws, [path.join(dir, "review")]);
+    const mine = (await placeSkills(b, as("B"))).get("review")!;
+    expect([read(mine, "scripts/run.sh"), read(mine, "more/SKILL.md")]).toEqual(["echo 1", "not the skill's own"]);
+    writeFileSync(path.join(mine, "SKILL.md"), "changed");
+    await placeSkills(b, as("B"));
+    expect(read(mine, "SKILL.md")).toContain("TWO");
+  });
+
+  it("shortens a long name", async () => {
+    const ws = tempDir();
+    const long = `a${"b".repeat(62)}c`;
+    await placeSkills(await agent(ws, { [long]: "ONE" }), as("A"));
+    const mine = (await placeSkills(await agent(ws, { [long]: "TWO" }), as("B"))).get(long)!;
+    expect(path.basename(mine).length).toBeLessThanOrEqual(64);
+    expect(parseSkillFile(read(mine, "SKILL.md"), "x").name).toBe(path.basename(mine));
+  });
+
+  it("finds the skills of other agents above the workspace too, and nothing without a folder", async () => {
+    const root = tempDir();
+    git(root, "init", "--quiet");
+    const ws = path.join(root, "packages", "one");
+    mkdirSync(ws, { recursive: true });
+    await placeSkills(await agent(root, { above: "x" }), as("A"));
+    expect(await hiddenFrom(ws, "B")).toEqual(["above"]);
+    expect(await skillsOfOthers(undefined, { folder, agent: "B" })).toEqual([]);
+    expect(await skillsOfOthers(path.join(root, "missing"), { folder, agent: "B" })).toEqual([]);
+  });
+
+  it("still refuses a different skill of the project", async () => {
+    const ws = write(tempDir(), { [`${folder}/review/SKILL.md`]: skillMd("review", "the project's") });
+    await expect(agent(ws, { review: "ours" }).then((prepared) => placeSkills(prepared, as("A")))).rejects.toThrow(/project already has a different skill/);
   });
 });
 

@@ -11,7 +11,9 @@ import {
   WELL_KNOWN_PATHS,
   agentId,
   confirmSkills,
+  nameInWorkspace,
   placeSkills,
+  skillsOfOthers,
   type LoadedSkill,
   type PlaceOptions,
   type PreparedSkill,
@@ -59,7 +61,12 @@ const placeOptions = (config: AgentConfig): PlaceOptions => ({
   agent: agentId("a2a-opencode", config),
   reads: OTHER_FOLDERS,
   formerly: formerFolder(config.opencode?.model),
+  apart: true,
 });
+
+/** The names of the skills that are in the project only for other agents, at this moment. A session is told to leave them out. */
+export const othersSkills = async (directory: string | undefined, config: AgentConfig): Promise<string[]> =>
+  [...new Set((await skillsOfOthers(directory, placeOptions(config))).map((dir) => basename(dir)))];
 
 /** Put the configured skills into the project, and take out what an earlier start put there for this agent. */
 export async function placeWorkspaceSkills(prepared: PreparedWorkspace, config: AgentConfig): Promise<Placement> {
@@ -78,9 +85,7 @@ export async function placeWorkspaceSkills(prepared: PreparedWorkspace, config: 
   const before = await skillFolders(directory);
   const placed = await placeSkills({ ...prepared, skills }, placeOptions(config));
   const after = await skillFolders(directory);
-  // Without those that `memory` had to leave to another agent, which core has logged.
-  const mine = skills.filter((skill) => placed.has(skill.name));
-  return { skills: mine.map((skill) => ({ skill, dir: placed.get(skill.name)! })), removed: before.filter((name) => !after.includes(name)), strict };
+  return { skills: skills.map((skill) => ({ skill, dir: placed.get(skill.name)! })), removed: before.filter((name) => !after.includes(name)), strict };
 }
 
 /** The config has no block, or not any more: then what an earlier start put into the project goes. A project without it is only read. */
@@ -99,12 +104,17 @@ const skillFolders = (directory: string | undefined): Promise<string[]> =>
  * Ask the server whether it has the configured skills, as they are now. Throws when it answers and one is missing. Calls no
  * model. When nothing was configured or taken out, the server is not asked.
  */
-export async function confirmWorkspaceSkills(client: OpenCodeBackend, placement: Placement, directory: string | undefined, readyMs = SKILLS_READY_MS): Promise<void> {
+export async function confirmWorkspaceSkills(
+  client: OpenCodeBackend,
+  placement: Placement,
+  directory: string | undefined,
+  { readyMs = SKILLS_READY_MS, hidden = [] }: { readyMs?: number; hidden?: string[] } = {},
+): Promise<void> {
   const { skills, removed, strict } = placement;
   // Only a 1.x server can still have a skill that was taken out: a 2.x server watches the folder.
   if (skills.length === 0 && (removed.length === 0 || !client.skillReload)) return;
   // A 2.x server names a skill after its folder, and a project's folder can be called something else.
-  const expected = skills.map(({ skill, dir }) => ({ skill, dir, name: client.kind === "v2" ? basename(dir) : skill.name }));
+  const expected = skills.map(({ skill, dir }) => ({ skill, dir, name: client.kind === "v2" ? basename(dir) : nameInWorkspace(skill, dir) }));
   if (!client.skillList) return confirmSkills(expected, { unavailable: "this OpenCode client does not list them" });
   let deadline = Date.now() + readyMs;
   let checkText = client.skillReload !== undefined;
@@ -132,7 +142,8 @@ export async function confirmWorkspaceSkills(client: OpenCodeBackend, placement:
     if (expected.length === 0) return;
     const last = Date.now() >= deadline;
     if (answer.complete || last) {
-      const loaded = await identify(answer.skills, expected);
+      // The server lists them all, also those the sessions of this agent will not have.
+      const loaded = (await identify(answer.skills, expected)).filter(({ name }) => !hidden.includes(name));
       try {
         return confirmSkills(expected, { loaded }, { strict: strict || !last });
       } catch (e) {
@@ -151,7 +162,7 @@ const readText = (file: string): Promise<string | undefined> => readFile(file, "
 async function hasOutdated(loaded: ServerSkill[], skills: PlacedSkill[]): Promise<boolean> {
   const plain = (text: string) => text.replace(/\r\n/g, "\n").trim();
   for (const { skill, dir } of skills) {
-    const theirs = loaded.find(({ name }) => name === skill.name);
+    const theirs = loaded.find(({ name }) => name === nameInWorkspace(skill, dir));
     if (!theirs) return true;
     if (theirs.description !== undefined && plain(theirs.description) !== plain(skill.description)) return true;
     const file = await readText(join(dir, "SKILL.md"));

@@ -10,12 +10,12 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PreparedSkill, PreparedWorkspace } from "@a2a-wrapper/core";
+import { createProviderTestServer, placeSkills, prepareWorkspace, type PreparedSkill, type PreparedWorkspace } from "@a2a-wrapper/core";
 import { buildCodexSdkConfig, createCodexClient, type CodexClientLike } from "../codex/client-factory.js";
 import { CodexProvider } from "../codex/provider.js";
-import { assertInstructionsFit, configValues, confirmWorkspaceSkills, windowsLength, withWorkspace } from "../codex/workspace.js";
+import { assertInstructionsFit, configValues, confirmWorkspaceSkills, hideSkills, windowsLength, withWorkspace } from "../codex/workspace.js";
 import { resolveConfig } from "../config/loader.js";
-import { FakeCodex, useWorkspace, type Config } from "./helpers/harness.js";
+import { FakeCodex, T1, T2, streamText, turn, useWorkspace, type Config } from "./helpers/harness.js";
 
 const ctx = useWorkspace("codex-block-");
 let dir: string;
@@ -306,14 +306,14 @@ describe("start", () => {
     expect(readFileSync(join(ctx.ws, placed, "SKILL.md"), "utf8")).toBe(skillMd("a", "changed"));
   });
 
-  it("two agents with the old memory block and a skill of one name both start, and the first one keeps its own (#180)", async () => {
+  it("two agents with the old memory block and a skill of one name both have their own (#180)", async () => {
     write(dir, { "one/SKILL.md": skillMd("a", "ONE"), "two/SKILL.md": skillMd("a", "TWO") });
     const agent = (name: string): Config => ({ ...ctx.config, agentCard: { ...ctx.config.agentCard, name }, memory: { skills: [`./${name}`] } });
     await startWith(agent("one"));
-    const warnings = logged("warn");
     await startWith(agent("two"));
     expect(readFileSync(join(ctx.ws, ".agents/skills/a/SKILL.md"), "utf8")).toBe(skillMd("a", "ONE"));
-    expect(warnings()).toMatch(/another agent in this shared workspace uses a different skill called "a"/);
+    const [other] = readdirSync(join(ctx.ws, ".agents/skills")).filter((name) => /^a-[0-9a-f]{8}$/.test(name));
+    expect(readFileSync(join(ctx.ws, ".agents/skills", other!, "SKILL.md"), "utf8")).toContain("TWO");
   });
 
   it("with the workspace block, an incomplete copy of an earlier version stops the start, and the message says to delete it", async () => {
@@ -415,7 +415,7 @@ describe("asking Codex for its skills", () => {
   it("does not wait for an answer for ever", async () => {
     const warnings = logged("warn");
     const client = codexProgram({ script: "setInterval(() => {}, 1000);" });
-    const skill = { name: "a", dir, hasScripts: false } as PreparedSkill;
+    const skill = { name: "a", hash: "0".repeat(64), dir, hasScripts: false } as PreparedSkill;
     const prepared: PreparedWorkspace = { directory: ctx.ws, skills: [skill], includeProject: true, stateDir: "" };
     await confirmWorkspaceSkills(client, ctx.config, prepared, new Map([["a", dir]]), 500);
     expect(warnings()).toMatch(/Codex did not answer within 0.5 s/);
@@ -431,5 +431,68 @@ describe("asking Codex for its skills", () => {
     ctx.config.codex.sandboxMode = "workspace-write";
     await startWith(ctx.config, codexProgram({ sandbox: "notConfigured" }));
     expect(warnings()).toMatch(/refuse to run the scripts.*"skills":\["a"\]/);
+  });
+});
+
+describe("the skills of other agents in the workspace (#180)", () => {
+  const rulesOf = (config: Config): unknown => (buildCodexSdkConfig(config).skills as { config?: unknown } | undefined)?.config;
+  const off = (name: string) => ({ path: join(ctx.ws, ".agents/skills", name, "SKILL.md"), enabled: false });
+  const other = async (skills: string[]) => {
+    for (const name of skills) write(dir, { [`other/${name}/SKILL.md`]: skillMd(name) });
+    const workspace = { directory: ctx.ws, skills: skills.map((name) => `./other/${name}`) };
+    await placeSkills((await prepareWorkspace({ workspace, configDir: dir })) ?? { directory: ctx.ws, skills: [] }, { folder: ".agents/skills", agent: "other" });
+  };
+
+  it("are switched off for each turn, also those that come while the server runs, and the client is only made again for a change", async () => {
+    write(ctx.ws, { ".agents/skills/projects-own/SKILL.md": skillMd("projects-own") });
+    const client = new FakeCodex([turn(T1, "one"), turn(T1, "two"), turn(T1, "three"), turn(T2, "four")]);
+    const given: Config[] = [];
+    const provider = new CodexProvider(ctx.config, { clientFactory: (c) => (given.push(c), client) });
+    const server = createProviderTestServer(provider);
+    await streamText(server, "one", "ctx-a");
+    expect(given.map(rulesOf)).toEqual([undefined]);
+    await other(["x", "y"]);
+    await streamText(server, "two", "ctx-a");
+    await streamText(server, "three", "ctx-a");
+    expect(given.map(rulesOf)).toEqual([undefined, [off("x"), off("y")]]);
+    expect(client.opened.map(({ how }) => how)).toEqual(["start", "resume", "resume"]);
+    await other([]);
+    await streamText(server, "four", "ctx-b");
+    expect(given.map(rulesOf).at(-1)).toBeUndefined();
+    await provider.shutdown();
+  });
+
+  it("are there at the start already: Codex is asked for the skills without them", async () => {
+    write(dir, { "skills/x/SKILL.md": skillMd("x", "MINE") });
+    await other(["x"]);
+    ctx.config.workspace = { skills: ["./skills/x"] };
+    const client = codexProgram();
+    const given = await startWith(ctx.config, client);
+    expect(rulesOf(given)).toEqual([off("x")]);
+    expect(client.args().some((arg) => arg.startsWith("skills.config=") && arg.includes("enabled = false"))).toBe(true);
+  });
+
+  it("go next to the operator's own rules, in both ways to write them", () => {
+    const mine = { name: "theirs", enabled: false };
+    const [hidden] = [join(ctx.ws, ".agents/skills/x")];
+    ctx.config.codex.configOverrides = { skills: { include_instructions: true, config: [mine] } };
+    expect(buildCodexSdkConfig(hideSkills(ctx.config, [hidden])).skills).toEqual({ include_instructions: true, config: [mine, off("x")] });
+    ctx.config.codex.configOverrides = { "skills.config": [mine] };
+    expect(buildCodexSdkConfig(hideSkills(ctx.config, [hidden]))["skills.config"]).toEqual([mine, off("x")]);
+    expect(ctx.config.codex.configOverrides).toEqual({ "skills.config": [mine] });
+    expect(hideSkills(ctx.config, [])).toBe(ctx.config);
+  });
+
+  it("stay visible when the command line has no room, and the log names them", () => {
+    const warnings = logged("warn");
+    ctx.config.codex.developerInstructions = "x".repeat(29_000);
+    const dirs = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"].map((name) => join(ctx.ws, ".agents/skills", name));
+    const some = rulesOf(hideSkills(ctx.config, dirs, "win32")) as unknown[];
+    expect(some.length).toBeGreaterThan(0);
+    expect(some.length).toBeLessThan(dirs.length);
+    expect(() => assertInstructionsFit(hideSkills(ctx.config, dirs, "win32"), "win32")).not.toThrow();
+    expect(warnings()).toMatch(/also sees skills of other agents/);
+    ctx.config.codex.developerInstructions = "x".repeat(29_890);
+    expect(hideSkills(ctx.config, dirs, "win32")).toBe(ctx.config);
   });
 });

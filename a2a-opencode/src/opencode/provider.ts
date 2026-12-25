@@ -57,10 +57,11 @@ import { MAX_SESSION_INSTRUCTIONS_BYTES, isLocationNotFound } from "./client-v2.
 import { attachAutoReplies, autoReplyPending } from "./auto-replies.js";
 import { EventStreamManager, type ReconnectConfig } from "./event-stream.js";
 import { getMcpStatus, registerMcpServers } from "./mcp-manager.js";
-import { ASK_RULES_VERSION, sessionPermissions } from "./sessions.js";
+import { ASK_RULES_VERSION, sessionPermissions, withoutSkills } from "./sessions.js";
+import type { PermissionRuleset } from "./types.js";
 import { ABORT_IDLE_WAIT_MS, OpenCodeTurn, describeFailure, extractResponseText } from "./turn.js";
 import type { OpenCodeEvent, Part as OpenCodePart } from "./types.js";
-import { confirmWorkspaceSkills, placeWorkspaceSkills, removePlacedSkills, type Placement } from "./workspace.js";
+import { confirmWorkspaceSkills, othersSkills, placeWorkspaceSkills, removePlacedSkills, type Placement } from "./workspace.js";
 import { createDeferred } from "../utils/deferred.js";
 
 const log = logger.child("provider");
@@ -97,6 +98,10 @@ interface OpenedSession {
   reused: boolean;
   /** The server cannot keep the workspace instructions with the session: they go in front of its first message. */
   instructionsInMessage: boolean;
+  /** The skills of other agents this session leaves out. */
+  hiddenSkills: string[];
+  /** They changed since the context was bound to it. */
+  rebind?: boolean;
 }
 
 /** Texts for the agent in front of the first message of a session. */
@@ -284,7 +289,7 @@ export class OpenCodeProvider implements ProviderExecutor {
     // Before the MCP servers are registered: a 1.x server may have to start over with the folder, and forgets them then.
     try {
       this.checkInstructionsSize(client);
-      await confirmWorkspaceSkills(client, placement, this.directory);
+      await confirmWorkspaceSkills(client, placement, this.directory, { hidden: await othersSkills(this.directory, this.config) });
     } catch (e) {
       this.client = null;
       throw e;
@@ -467,22 +472,33 @@ export class OpenCodeProvider implements ProviderExecutor {
     // earlier release, allows tools that must ask (MCP tools, fetches) and its rules cannot be changed afterwards, so a fresh session takes its place.
     const stale = !!ref && askRuleset && req.session?.meta?.["permissions"] !== ASK_RULES_VERSION;
     if (stale) log.info("Not resuming a session created without the current ask rules", { contextId: req.contextId, sessionId: ref });
+    // Other agents put skills into the project, and take them out, while this server runs.
+    const hiddenSkills = await othersSkills(this.directory, this.config);
+    const permissions = (): PermissionRuleset | undefined =>
+      withoutSkills(sessionPermissions({ ask: askRuleset, autoApprove: this.config.features.autoApprovePermissions !== false }), hiddenSkills);
     if (ref && !stale) {
       await client.sessionGet(ref, this.directory); // throws a not-found error for a session the server does not have
       log.debug("Reusing session", { contextId: req.contextId, sessionId: ref });
-      return { sessionId: ref, reused: true, instructionsInMessage: await this.instructionsGoInMessage(ref) };
+      const known = (req.session?.meta?.["hiddenSkills"] ?? []) as string[];
+      let hides = known;
+      if (client.sessionPermissions && known.join() !== hiddenSkills.join()) {
+        try {
+          await client.sessionPermissions(ref, permissions() ?? []);
+          hides = hiddenSkills;
+        } catch (e) {
+          log.warn("Could not hide the skills of other agents from this session", { sessionId: ref, error: (e as Error).message });
+        }
+      }
+      return { sessionId: ref, reused: true, instructionsInMessage: await this.instructionsGoInMessage(ref), hiddenSkills: hides, rebind: hides !== known };
     }
     if (askRuleset) await this.refreshMcpServers();
     const session = await client.sessionCreate(this.directory, {
       title: this.sessionTitle(req.contextId),
-      permission: sessionPermissions({
-        ask: askRuleset,
-        autoApprove: this.config.features.autoApprovePermissions !== false,
-      }),
+      permission: permissions(),
       ...this.sessionDefaults(),
     });
     log.info("Session ready", { sessionId: session.id, contextId: req.contextId });
-    return { sessionId: session.id, reused: false, instructionsInMessage: await this.instructionsGoInMessage(session.id) };
+    return { sessionId: session.id, reused: false, instructionsInMessage: await this.instructionsGoInMessage(session.id), hiddenSkills };
   }
 
   // ─── ProviderExecutor: a turn ─────────────────────────────────────────────
@@ -531,6 +547,7 @@ export class OpenCodeProvider implements ProviderExecutor {
             ...(injectSystemPrompt || sent ? { systemPromptSent: true } : {}),
             ...(withInstructions ? { instructionsSent: true } : {}),
             ...(askRuleset ? { permissions: ASK_RULES_VERSION } : {}),
+            ...(opened.hiddenSkills.length > 0 ? { hiddenSkills: opened.hiddenSkills } : {}),
           },
         });
       } catch (e) {
@@ -538,7 +555,7 @@ export class OpenCodeProvider implements ProviderExecutor {
       }
     };
     // Persist contextId -> session before the first output, so a restart mid-turn can resume it.
-    if (!reused || req.session?.ref !== sessionId || (injectSystemPrompt && !sent)) bind(instructionsSent);
+    if (!reused || req.session?.ref !== sessionId || (injectSystemPrompt && !sent) || opened.rebind) bind(instructionsSent);
 
     const prompt = this.buildPromptBody(this.promptText(req, injectSystemPrompt, injectInstructions));
     log.info("Sending prompt", { taskId: req.taskId, sessionId, len: prompt.parts.map((p) => ("text" in p ? p.text.length : 0)).reduce((a, b) => a + b, 0) });
@@ -751,7 +768,7 @@ export class OpenCodeProvider implements ProviderExecutor {
     const session = await client.sessionCreate(dir, {
       title: "Context Build",
       ...this.sessionDefaults(),
-      permission: [
+      permission: withoutSkills([
         { permission: "read",  pattern: "*", action: "allow" },
         { permission: "edit",  pattern: "*", action: "allow" },
         { permission: "bash",  pattern: "*", action: "allow" },
@@ -761,7 +778,7 @@ export class OpenCodeProvider implements ProviderExecutor {
         { permission: "task",  pattern: "*", action: "allow" },
         { permission: "mcp",   pattern: "*", action: "allow" },
         { permission: "fetch", pattern: "*", action: "allow" },
-      ],
+      ], await othersSkills(this.directory, this.config)),
     });
 
     log.info("Building context", { sessionId: session.id, contextFile });

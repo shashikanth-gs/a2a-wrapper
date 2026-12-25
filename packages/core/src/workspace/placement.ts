@@ -5,6 +5,9 @@
  * ({@link NOTE}) that says which agents need it. What has no note is the project's and is never touched; what other agents
  * need stays when this one no longer does.
  *
+ * An agent that can be told to leave out some skills ({@link PlaceOptions.apart}) is not shown those of the others
+ * ({@link skillsOfOthers}). Then two agents can have different skills with the same name.
+ *
  * @module workspace/placement
  */
 
@@ -12,7 +15,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { createLogger } from "../utils/logger.js";
 import {
-  TEMP_PREFIX, discard, hashContent, hashEntries, isBusy, isInside, isIntact, isReadOnly, plainName, readFolder, removeFolder, replaceFolder, sha256, withLock,
+  TEMP_PREFIX, discard, hashContent, hashEntries, isBusy, isInside, isIntact, isManifest, isReadOnly, plainName, readFolder, removeFolder, replaceFolder, sha256, withLock,
   type SkillEntry,
 } from "./files.js";
 import { projectFolders } from "./project.js";
@@ -38,6 +41,8 @@ interface Note {
   files: string;
   /** Hash of the skill as it came from its source: `PreparedSkill.hash`. */
   skill: string;
+  /** Its own name was taken, so it is here under {@link apartName}. */
+  apart?: true;
 }
 
 async function readNote(dir: string): Promise<Note | undefined> {
@@ -107,6 +112,31 @@ export interface PlaceOptions {
   mayRead?: string[];
   /** Where earlier versions of the wrapper put the skills of the `memory` block, if not into `folder`. */
   formerly?: string;
+  /**
+   * The wrapper keeps {@link skillsOfOthers} from its agent. When another agent has a different skill of the same name, this
+   * agent's own is then put next to it under another name. Without this, the start stops: the agent would see both.
+   */
+  apart?: boolean;
+}
+
+/** The name of a skill whose own is taken. It comes from its content, so agents with the very same skill share it. */
+const apartName = (skill: PreparedSkill): string => `${skill.name.slice(0, 55).replace(/[._-]+$/, "")}-${skill.hash.slice(0, 8)}`;
+
+/** The name an agent finds a configured skill under, in the folder {@link placeSkills} returned for it. */
+export const nameInWorkspace = (skill: PreparedSkill, dir: string): string => (path.basename(dir) === apartName(skill) ? apartName(skill) : skill.name);
+
+/** The folders of the skills that a wrapper put into the workspace, or above it, for other agents only. They come and go. */
+export async function skillsOfOthers(directory: string | undefined, { folder, reads = [], agent }: Pick<PlaceOptions, "folder" | "reads" | "agent">): Promise<string[]> {
+  const out: string[] = [];
+  for (const base of directory ? await projectFolders(directory) : []) {
+    for (const below of new Set([folder, ...reads].map(plainFolder))) {
+      for (const name of (await fs.readdir(path.join(base, below)).catch(() => [])).sort()) {
+        const note = name.startsWith(".") ? undefined : await readNote(path.join(base, below, name));
+        if (note && !(agent in note.agents)) out.push(path.join(base, below, name));
+      }
+    }
+  }
+  return out;
 }
 
 /** A name for an agent that stays the same over restarts. */
@@ -122,8 +152,7 @@ type Placeable = Pick<PreparedWorkspace, "directory" | "skills"> & Partial<Pick<
  * skills and without a block: it removes what is no longer needed, and only reads a project that has nothing of this agent.
  *
  * Throws, and changes nothing, when the agent would find a different skill under the name of a configured one: of the project,
- * in this folder or one above it, or of another agent. The old `memory` block never stopped a start, so with it a skill whose
- * name another agent uses is left out, with a warning: it is then not in the result.
+ * in this folder or one above it, or of another agent (unless {@link PlaceOptions.apart}).
  */
 export async function placeSkills(prepared: Placeable, given: PlaceOptions): Promise<Map<string, string>> {
   const { directory, skills } = prepared;
@@ -211,6 +240,17 @@ interface Step {
   action: "keep" | "write" | "overlay";
   entries: SkillEntry[];
   note?: Note;
+  apart?: true;
+}
+
+/** A skill next to the one that has its name. */
+async function besideOther(skill: PreparedSkill, entries: SkillEntry[], dir: string, there: Found | undefined): Promise<Step> {
+  const name = apartName(skill);
+  if (!there?.note?.apart && (await fs.lstat(dir).then(() => true, () => false))) throw nameClash(name, dir);
+  const renamed = entries.map((entry) => entry.path.includes("/") || !isManifest(entry.path)
+    ? entry
+    : { ...entry, content: Buffer.from(parseSkillFile(entry.content.toString("utf8"), skill.name).content({ trusted: true, as: name })) });
+  return { skill, dir, action: "write", entries: renamed, note: there?.note, apart: true };
 }
 
 /** What to do for each skill. Throws when one cannot be used; nothing has been written then. */
@@ -222,21 +262,20 @@ async function makePlan(prepared: Placeable, options: PlaceOptions, target: stri
   const plan: Step[] = [];
   for (const skill of prepared.skills) {
     const entries = (await readFolder(skill.dir)).filter((entry) => !added(entry.path));
-    let step: Step | undefined = { skill, dir: path.join(target, skill.name), action: "write", entries };
+    let step: Step = { skill, dir: path.join(target, skill.name), action: "write", entries };
+    const beside = path.join(target, apartName(skill));
+    const there = all.find((found) => found.dir === beside);
+    // Once it is there it stays, also when the name is free again: conversations know it by that name.
+    let taken = options.apart === true && there?.note?.apart === true && options.agent in there.note.agents;
     for (const found of all.filter((f) => f.names.includes(skill.name.toLowerCase()))) {
       const here = path.dirname(found.dir) === target && path.basename(found.dir).toLowerCase() === skill.name.toLowerCase();
       if (found.note) {
         const others = Object.entries(found.note.agents).filter(([agent]) => agent !== options.agent);
         const replaces = here && others.every(([, source]) => sameOrigin(source, skill.source));
         if (found.note.skill !== skill.hash && others.length > 0 && !replaces) {
-          const clash = agentClash(skill.name, found.dir, others.map(([agent]) => agent));
-          if (strict) throw clash;
-          // Taking it over would change what the other agent does, while it runs and without a word in its log.
-          log.warn(`${clash.message} Until then this agent goes without its own "${skill.name}" and finds that one.`);
-          step = undefined;
-          break;
-        }
-        if (here) step = { ...step, dir: found.dir, note: found.note };
+          if (!options.apart) throw agentClash(skill.name, found.dir, others.map(([agent]) => agent));
+          taken = true;
+        } else if (here) step = { ...step, dir: found.dir, note: found.note };
         continue;
       }
       const same = hashContent(await readFolder(found.dir).catch(() => [])) === skill.hash;
@@ -247,7 +286,10 @@ async function makePlan(prepared: Placeable, options: PlaceOptions, target: stri
         else log.warn(`the project has a different skill called "${skill.name}" (${found.dir}), and the agent may use that one`);
       } else if (here || (options.reads ?? []).includes(found.folder) || found.folder === options.folder) step = { ...step, dir: found.dir, action: "keep" };
     }
-    if (!step) continue;
+    if (taken) {
+      plan.push(await besideOther(skill, entries, beside, there));
+      continue;
+    }
     // Something of that name without a SKILL.md.
     if (step.action === "write" && !step.note && (await fs.lstat(step.dir).then(() => true, () => false))) {
       if (strict) throw nameClash(skill.name, step.dir);
@@ -260,7 +302,7 @@ async function makePlan(prepared: Placeable, options: PlaceOptions, target: stri
 
 // ─── Writing ────────────────────────────────────────────────────────────────
 
-async function carryOut({ skill, dir, action, entries, note }: Step, agent: string): Promise<void> {
+async function carryOut({ skill, dir, action, entries, note, apart }: Step, agent: string): Promise<void> {
   if (action === "keep") {
     log.info(`the project already has the skill "${skill.name}"; its own copy is used`, { dir });
     return;
@@ -277,7 +319,8 @@ async function carryOut({ skill, dir, action, entries, note }: Step, agent: stri
   }
   const files = hashEntries(entries);
   const agents = { ...note?.agents, [agent]: skill.source };
-  const next: Note = { comment: COMMENT, agents, files, skill: skill.hash };
+  const next: Note = { comment: COMMENT, agents, files, skill: skill.hash, ...(apart ? { apart } : {}) };
+  if (apart) log.info(`another agent in this workspace has a different skill called "${skill.name}", so this agent has its own as "${path.basename(dir)}"`);
   if (note?.files === files && (await isIntact(dir, entries))) {
     if (JSON.stringify(note.agents) !== JSON.stringify(agents) || note.skill !== skill.hash) await writeNote(dir, next);
     return;
