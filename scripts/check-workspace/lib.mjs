@@ -33,7 +33,8 @@ export async function cleanup() {
 export function scratch(name) {
   // Not below the home folder's own `.claude` and friends would be best, but agents only look upwards from a folder that is
   // not a repository of its own, and every project here is one.
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), `a2a-workspace-${name}-`)));
+  // `native`: the long name of a folder. Claude refuses commands with a short one (`RUNNER~1`), which TEMP has on some machines.
+  const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), `a2a-workspace-${name}-`)));
   folders.push(dir);
   return dir;
 }

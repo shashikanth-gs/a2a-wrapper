@@ -70,7 +70,7 @@ const placeOptions = (config: AgentConfig): PlaceOptions => ({
  * folders above the project.
  */
 export const othersSkills = async (directory: string | undefined, config: AgentConfig): Promise<string[]> =>
-  [...new Set((await skillsOfOthers(directory, { ...placeOptions(config), byName: true, above: true })).map((dir) => basename(dir)))];
+  [...new Set((await skillsOfOthers(directory, { ...placeOptions(config), byName: true, above: true })).flatMap(({ names }) => names))];
 
 /** Put the configured skills into the project, and take out what an earlier start put there for this agent. */
 export async function placeWorkspaceSkills(prepared: PreparedWorkspace, config: AgentConfig): Promise<Placement> {

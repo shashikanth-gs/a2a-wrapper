@@ -112,21 +112,26 @@ async function writeEntries(dir: string, entries: SkillEntry[]): Promise<void> {
   }
 }
 
-/**
- * Whether the folder still has these files as they were written. More files are fine: a script leaves its cache next to
- * itself, maybe while another agent runs it. Only a further `SKILL.md` is not, because agents would take it for a skill.
- */
+/** Whether the folder still has these files as they were written, and is {@link hasOnly} them. */
 export async function isIntact(dir: string, entries: SkillEntry[]): Promise<boolean> {
-  const known = new Set(entries.map((entry) => entry.path));
   try {
     for (const entry of entries) {
       if (!(await fs.readFile(path.join(dir, ...entry.path.split("/")))).equals(entry.content)) return false;
     }
-    const files = await fs.readdir(dir, { recursive: true });
-    return !files.some((file) => isManifest(file) && !known.has(file.replace(/\\/g, "/")));
+    return await hasOnly(dir, entries);
   } catch {
     return false;
   }
+}
+
+/**
+ * Whether the folder has no other skill than in these files. More files are fine: a script leaves its cache next to itself,
+ * maybe while another agent runs it. A further `SKILL.md` is not, because agents would take it for a skill.
+ */
+export async function hasOnly(dir: string, entries: SkillEntry[]): Promise<boolean> {
+  const known = new Set(entries.map((entry) => entry.path));
+  const files = await fs.readdir(dir, { recursive: true });
+  return !files.some((file) => isManifest(file) && !known.has(file.replace(/\\/g, "/")));
 }
 
 /** Whether a path names a `SKILL.md`, in any case. */
@@ -206,19 +211,21 @@ const STALE_MS = 60_000;
  * for a minute was left behind by a process that died, and is taken over.
  */
 export async function withLock<T>(lock: string, work: () => Promise<T>, timeoutMs = 120_000): Promise<T> {
+  // A place that is not there is an error of its own, not a lock of somebody.
+  await fs.mkdir(path.dirname(lock), { recursive: true });
   // Says whose lock it is. A process that was asleep for longer than a minute may have lost it to another one.
   const owner = path.join(lock, randomUUID());
   const deadline = Date.now() + timeoutMs;
   for (let refused = 0; ;) {
     try {
-      // Each time: a start that failed takes away the folder it had made, also while others wait here.
-      await fs.mkdir(path.dirname(lock), { recursive: true });
       await fs.mkdir(lock);
       await fs.writeFile(owner, "");
       break;
     } catch (error) {
       const code = codeOf(error);
       // Windows answers EPERM for a moment while another process is removing the folder. Longer means: not allowed.
+      // Somebody took the folder around it away while we waited.
+      if (code === "ENOENT") await fs.mkdir(path.dirname(lock), { recursive: true });
       if (code !== "EEXIST" && code !== "ENOENT" && !(code === "EPERM" && process.platform === "win32" && ++refused < 20)) throw error;
       if (Date.now() > deadline) throw new LockTimeoutError(`another process holds the lock ${lock}`);
       if (!(await isStale(lock)) || !(await takeOver(lock))) await new Promise((resolve) => setTimeout(resolve, 50 + Math.random() * 100));

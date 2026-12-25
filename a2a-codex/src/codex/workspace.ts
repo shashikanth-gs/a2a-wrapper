@@ -10,7 +10,7 @@
  */
 
 import { spawn } from "node:child_process";
-import { readdir, realpath } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import {
@@ -153,15 +153,8 @@ const placeOptions = (config: Required<AgentConfig>): PlaceOptions => ({
 });
 
 /** The folders of the skills that are in the workspace only for other agents, at this moment. */
-export async function othersSkills(config: Required<AgentConfig>, prepared: PreparedWorkspace | undefined): Promise<string[]> {
-  const dirs = await skillsOfOthers(prepared?.directory ?? (config.codex.workingDirectory || undefined), placeOptions(config));
-  // Codex takes a `SKILL.md` further down in a skill for one more skill.
-  const inside = await Promise.all(dirs.map(async (dir) => {
-    const files = await readdir(dir, { recursive: true }).catch(() => []);
-    return files.filter((file) => /[\\/]SKILL\.md$/.test(file)).map((file) => join(dir, dirname(file))).sort();
-  }));
-  return dirs.flatMap((dir, i) => [dir, ...inside[i]!]);
-}
+export const othersSkills = async (config: Required<AgentConfig>, prepared: PreparedWorkspace | undefined): Promise<string[]> =>
+  (await skillsOfOthers(prepared?.directory ?? (config.codex.workingDirectory || undefined), placeOptions(config))).map(({ dir }) => dir);
 
 /** The config with these skills switched off. They are told on the command line, so with very many of them some stay visible. */
 export function hideSkills(config: Required<AgentConfig>, dirs: string[], platform: NodeJS.Platform = process.platform): Required<AgentConfig> {
