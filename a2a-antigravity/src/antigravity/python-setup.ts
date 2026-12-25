@@ -6,10 +6,17 @@ import { spawn } from "node:child_process";
 import { findProgram } from "@a2a-wrapper/core";
 
 /**
- * Python code that fails when the SDK is not installed. With `-c`, Python looks for modules in the current folder first. That
- * can be a project whose files nobody has checked, and any module in it that the SDK imports would run.
+ * With `-c` and `-m`, Python looks for modules in the current folder first. That can be a project whose files nobody has
+ * checked, and any module in it with the right name would run. This takes the folder out again, as `python -P` does from 3.11.
  */
-export const IMPORT_CHECK = "import sys; sys.path[:] = [p for p in sys.path if p]; import google.antigravity; print('google-antigravity ok')";
+const SAFE_PATH = "import sys; sys.path[:] = [p for p in sys.path if p]; ";
+
+/** Python code that fails when the SDK is not installed. */
+export const IMPORT_CHECK = `${SAFE_PATH}import google.antigravity; print('google-antigravity ok')`;
+
+/** What `-m <module> <args>` does, without modules from the current folder. Settings with a relative path stay as they are. */
+export const runModule = (module: string, ...args: string[]): string[] =>
+  ["-c", `${SAFE_PATH}import runpy; runpy.run_module(sys.argv.pop(1), run_name='__main__', alter_sys=True)`, module, ...args];
 
 interface SetupOptions {
   python?: string;
@@ -135,7 +142,7 @@ export async function setupPythonEnvironment(options: SetupOptions = {}): Promis
   if (!existsSync(venvPython)) {
     mkdirSync(dirname(venvDir), { recursive: true });
     console.log(`Creating managed Python environment: ${venvDir}`);
-    await run(runtime.executable, ["-m", "venv", venvDir], {
+    await run(runtime.command, runModule("venv", venvDir), {
       step: "create managed Python virtual environment",
       remediation: [
         "Install Python's venv support for your platform, then rerun `a2a-antigravity setup --force`.",
@@ -148,7 +155,7 @@ export async function setupPythonEnvironment(options: SetupOptions = {}): Promis
   }
 
   console.log("Upgrading pip in managed Python environment...");
-  await run(venvPython, ["-m", "pip", "install", "--upgrade", "pip"], {
+  await run(venvPython, runModule("pip", "install", "--upgrade", "pip"), {
     step: "upgrade pip in managed Python environment",
     remediation: [
       "Check network access to PyPI and any corporate proxy or certificate settings.",
@@ -157,7 +164,7 @@ export async function setupPythonEnvironment(options: SetupOptions = {}): Promis
   });
 
   console.log(`Installing Python requirements from ${REQUIREMENTS_PATH}...`);
-  await run(venvPython, ["-m", "pip", "install", "-r", REQUIREMENTS_PATH], {
+  await run(venvPython, runModule("pip", "install", "-r", REQUIREMENTS_PATH), {
     step: "install Antigravity Python requirements",
     remediation: [
       "Check network access to PyPI and confirm the `google-antigravity` wheel supports this OS, CPU, and Python version.",
@@ -232,7 +239,7 @@ async function resolvePythonRuntime(preferred?: string): Promise<PythonRuntime> 
       const major = Number(majorRaw);
       const minor = Number(minorRaw);
       if (major > 3 || (major === 3 && minor >= 10)) {
-        return { command, executable, version };
+        return { command: program, executable, version };
       }
       const msg = `Skipping Python ${version} at ${executable}; google-antigravity requires Python >= 3.10.`;
       failures.push(msg);
@@ -262,8 +269,7 @@ function run(
   context: { step: string; remediation?: string[] },
 ): Promise<void> {
   return new Promise((resolvePromise, reject) => {
-    // `-m` looks for modules in the current folder first, too: so not in the one `setup` was started in.
-    const child = spawn(command, args, { stdio: "inherit", env: process.env, cwd: PACKAGE_ROOT });
+    const child = spawn(command, args, { stdio: "inherit", env: process.env });
     child.on("error", (err) => {
       reject(new PythonSetupError(
         `Failed to ${context.step}: could not start ${command}: ${err.message}`,
@@ -277,7 +283,7 @@ function run(
         return;
       }
       reject(new PythonSetupError(
-        `Failed to ${context.step}: ${command} ${args.join(" ")} exited with code ${code ?? "null"}${signal ? `, signal ${signal}` : ""}.`,
+        `Failed to ${context.step}: ${command} ${(args.length > 2 ? ["-m", ...args.slice(2)] : args).join(" ")} exited with code ${code ?? "null"}${signal ? `, signal ${signal}` : ""}.`,
         context.remediation,
       ));
     });

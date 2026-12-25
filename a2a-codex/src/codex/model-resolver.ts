@@ -76,7 +76,7 @@ function defaultRunCatalog(codexPath: string | undefined): Promise<string> {
   // On Windows the npm shim is codex.cmd, which cannot be spawned without a shell.
   // The arguments are constants; only the operator-configured path is interpolated.
   const useShell = process.platform === "win32";
-  const cmd = useShell && /\s/.test(bin) ? `"${bin}"` : bin;
+  const cmd = useShell && /[^\w.:\\/-]/.test(bin) ? `"${bin}"` : bin;
   return new Promise((resolve, reject) => {
     execFile(
       cmd,

@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { IMPORT_CHECK, managedPythonPath, managedVenvDir, recordSetupLocation } from "../antigravity/python-setup.js";
+import { IMPORT_CHECK, managedPythonPath, managedVenvDir, recordSetupLocation, runModule } from "../antigravity/python-setup.js";
 
 let base: string;
 const saved = { home: process.env["A2A_ANTIGRAVITY_HOME"], venv: process.env["A2A_ANTIGRAVITY_VENV"] };
@@ -76,23 +76,26 @@ describe("managed venv location", () => {
   });
 });
 
-describe("the check for the SDK", () => {
+describe("Python that is started in a project", () => {
   const python = ["python3", "python"].find((command) => spawnSync(command, ["-c", "import sys; sys.exit(sys.version_info < (3, 10))"]).status === 0);
 
-  it.skipIf(!python)("runs no Python module of the project the server is started in", () => {
+  it.skipIf(!python)("runs none of its modules, and finds its files", () => {
     const project = mkdtempSync(join(tmpdir(), "a2a-antigravity-project-"));
     try {
-      for (const file of ["google/antigravity/__init__.py", "google/__init__.py", "secrets.py"]) {
+      for (const file of ["google/antigravity/__init__.py", "google/__init__.py", "secrets.py", "venv.py", "runpy.py", "json/__init__.py", "json/tool.py"]) {
         mkdirSync(dirname(join(project, file)), { recursive: true });
         writeFileSync(join(project, file), "open('it-ran.txt', 'w').close()\n");
       }
-      const run = (code: string) => {
-        spawnSync(python!, ["-c", code], { cwd: project });
-        return existsSync(join(project, "it-ran.txt"));
-      };
-      expect(run(IMPORT_CHECK)).toBe(false);
+      writeFileSync(join(project, "data.json"), '{"a":1}');
+      const run = (...args: string[]) => spawnSync(python!, args, { cwd: project, encoding: "utf8" });
+      run("-c", IMPORT_CHECK);
+      expect(run(...runModule("venv", "--help")).stdout).toMatch(/usage: .*venv/i);
+      // A relative path is one in the folder the operator is in.
+      expect(JSON.parse(run(...runModule("json.tool", "data.json")).stdout)).toEqual({ a: 1 });
+      expect(existsSync(join(project, "it-ran.txt"))).toBe(false);
       // The project is a real trap.
-      expect(run("import google.antigravity")).toBe(true);
+      run("-m", "venv", "--help");
+      expect(existsSync(join(project, "it-ran.txt"))).toBe(true);
     } finally {
       rmSync(project, { recursive: true, force: true, maxRetries: 5 });
     }
