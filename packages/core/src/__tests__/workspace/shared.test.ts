@@ -264,6 +264,10 @@ describe("placeSkills when things go wrong", () => {
     await placeSkills(await at(two), { folder: ".mine/skills", agent: "A" });
     expect(names(two)).toEqual([]);
     expect(existsSync(path.join(two, ".mine/skills/a/SKILL.md"))).toBe(true);
+    // Without skills there is no place to remember.
+    expect(readdirSync(path.join(stateDir, "agents"))).toHaveLength(1);
+    await placeSkills({ directory: two, skills: [], stateDir }, { folder: ".mine/skills", agent: "A" });
+    expect(readdirSync(path.join(stateDir, "agents"))).toEqual([]);
   });
 
   it("keeps the old copy whole while a program works in it, and goes on when that is done", async () => {

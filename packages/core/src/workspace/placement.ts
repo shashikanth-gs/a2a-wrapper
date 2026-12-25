@@ -363,6 +363,7 @@ async function leaveOldPlace(prepared: Placeable, options: PlaceOptions, folders
 
 async function rememberPlace(prepared: Placeable, options: PlaceOptions): Promise<void> {
   const file = placeFile(prepared, options.agent);
+  if (prepared.skills.length === 0) return void (await fs.rm(file, { force: true }).catch(() => {}));
   const place: Place = { directory: path.resolve(prepared.directory!), folders: [options.folder] };
   // Only a convenience: a read-only folder of the wrapper is fine.
   await fs.mkdir(path.dirname(file), { recursive: true }).then(() => fs.writeFile(file, JSON.stringify(place))).catch(() => {});
