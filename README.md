@@ -37,12 +37,12 @@ One command or one JSON file per agent. A standard [A2A](https://a2a-protocol.or
 
 | Package | Version | Drives | Backend SDK |
 |---|---|---|---|
-| [`a2a-copilot`](a2a-copilot/) | 3.1.3 | GitHub Copilot | `@microsoft/copilot-sdk` 2.0.8 |
+| [`a2a-copilot`](a2a-copilot/) | 3.1.4 | GitHub Copilot | `@microsoft/copilot-sdk` 2.0.8 |
 | [`a2a-claude`](a2a-claude/) | 1.3.0 | Claude | `@anthropic-ai/claude-agent-sdk` 0.3.337 |
 | [`a2a-opencode`](a2a-opencode/) | 2.2.3 | OpenCode | `@opencode-ai/sdk` 1.19.6 |
 | [`a2a-codex`](a2a-codex/) | 2.2.3 | OpenAI Codex | `@openai/codex-sdk` 0.174.0 |
 | [`a2a-antigravity`](a2a-antigravity/) | 1.2.3 | Google Antigravity (Gemini) | `google-antigravity` 0.1.24 |
-| [`a2a-acp`](a2a-acp/) | 0.2.1 | Any local ACP agent (bridge) | `@agentclientprotocol/sdk` 2.15.0 |
+| [`a2a-acp`](a2a-acp/) | 0.2.2 | Any local ACP agent (bridge) | `@agentclientprotocol/sdk` 2.15.0 |
 <!-- at-a-glance:end -->
 
 ## The problem
