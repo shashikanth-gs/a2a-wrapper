@@ -9,9 +9,9 @@ import path from "node:path";
 import { createLogger } from "../utils/logger.js";
 import type { MemoryConfig } from "../memory/types.js";
 import { effectiveBlock } from "./config.js";
-import { hashContent, hashEach, isManifest, readFolder, type SkillEntry } from "./files.js";
+import { hashContent, hashEach, isInside, isManifest, readFolder, type SkillEntry } from "./files.js";
 import { CommitTree, fetchCommit, parseRepository } from "./git.js";
-import { isPlacedSkill } from "./placement.js";
+import { isAdded, isPlacedSkill } from "./placement.js";
 import { parseSkillFile } from "./skill-file.js";
 import { defaultStateDir, store } from "./store.js";
 import type { GitSkillSource, PreparedSkill, PreparedWorkspace, SkillSource, WorkspaceConfig } from "./types.js";
@@ -59,7 +59,7 @@ export async function takeSkill(entries: SkillEntry[], folder: string, source: S
     dir: await store(stateDir, "skills", parsed.name, copy),
     source,
     hash: hashContent(entries),
-    files: hashEach(entries),
+    files: hashEach(entries.filter((entry) => !isAdded(entry.path))),
     hasScripts: entries.some((entry) => entry.executable || entry.path.startsWith("scripts/")),
     ...(trusted && parsed.allowedTools !== undefined ? { allowedTools: parsed.allowedTools } : {}),
     removedFields: trusted ? [] : parsed.restricted,
@@ -80,17 +80,20 @@ export async function findSkillFolders(dir: string): Promise<string[]> {
 const isFile = (file: string): Promise<boolean> => fs.stat(file).then((s) => s.isFile(), () => false);
 const isDirectory = (dir: string): Promise<boolean> => fs.stat(dir).then((s) => s.isDirectory(), () => false);
 
-async function localSkills(dir: string, stateDir: string, deprecated: boolean): Promise<PreparedSkill[]> {
+async function localSkills(dir: string, stateDir: string, deprecated: boolean, workspace: string | undefined): Promise<PreparedSkill[]> {
   if (!(await isDirectory(dir))) throw new Error(`the skill folder "${dir}" does not exist`);
   const found = await findSkillFolders(dir);
-  // The skills folder of a project may have copies in it that wrappers put there, for other agents.
-  const placed = await Promise.all(found.map((folder) => folder !== dir && isPlacedSkill(folder)));
+  // The skills folder of this agent's own project may have copies in it that wrappers put there, for other agents.
+  const real = (file: string) => fs.realpath(file).catch(() => file);
+  const inProject = workspace !== undefined && isInside(await real(workspace), await real(dir));
+  const placed = await Promise.all(found.map((folder) => inProject && folder !== dir && isPlacedSkill(folder)));
   const folders = found.filter((_, i) => !placed[i]);
   // `memory` took a part of the folder and followed its links. What it could use then, it can use now.
   const read = (folder: string) => readFolder(folder).catch((error: unknown) => {
     if (!deprecated || untrustedConfig()) throw error;
     return readFolder(folder, { asReleased: true });
   });
+  if (found.length > 0 && folders.length === 0) throw new Error(`"${dir}" has only skills that a wrapper put there from the config of an agent: name the folder they come from`);
   if (folders.length === 0) throw new Error(`"${dir}" has no SKILL.md, and neither has any folder in it`);
   const out: PreparedSkill[] = [];
   for (const folder of folders) {
@@ -222,7 +225,7 @@ export async function prepareWorkspace(options: PrepareOptions): Promise<Prepare
 
   const skills: PreparedSkill[] = [];
   for (const source of block.skills ?? []) {
-    const found = await orWarn(() => (typeof source === "string" ? localSkills(source, stateDir, deprecated) : gitSkills(source, stateDir)));
+    const found = await orWarn(() => (typeof source === "string" ? localSkills(source, stateDir, deprecated, directory) : gitSkills(source, stateDir)));
     for (const skill of found ?? []) {
       // Compared without case: Windows and macOS would put both into one folder.
       const twin = skills.find((other) => other.name.toLowerCase() === skill.name.toLowerCase());

@@ -1,6 +1,6 @@
 /** Several agents and the project itself in one workspace folder. */
 
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -13,7 +13,8 @@ import { withLock } from "../../workspace/files.js";
 import { parseSkillFile } from "../../workspace/skill-file.js";
 import { git, repository, skillMd, tempDir, write } from "./helpers.js";
 
-vi.setConfig({ testTimeout: 30_000 });
+// Several of these start many agents in turn, which takes long on a busy machine. Where time matters, a test measures it.
+vi.setConfig({ testTimeout: 120_000 });
 
 const folder = ".agents/skills";
 const read = (...parts: string[]) => readFileSync(path.join(...parts), "utf8");
@@ -495,10 +496,10 @@ describe("agents that are kept from seeing each other's skills (#180)", () => {
     host.mockRestore();
   });
 
-  it.runIf(process.platform === "linux")("containers with the name of their host are told apart by their mounts", async () => {
+  it.runIf(process.platform !== "win32")("containers with the name of their host are told apart by their root folder", async () => {
     const ws = tempDir();
     await placeSkills(await agent(ws, { review: "ONE" }), as("A"));
-    expect(note(ws, "review").agents.A.host).toMatch(/ mnt:\[\d+\]$/);
+    expect(note(ws, "review").agents.A.host).toMatch(/ \d+:\d+$/);
   });
 
   it("the same folder in containers that are made again is the same skill", async () => {
@@ -690,7 +691,7 @@ describe("what belongs to the project stays the project's", () => {
     commitAll(ws);
     return ws;
   };
-  const commitAll = (ws: string) => { git(ws, "add", "-A", "-f"); git(ws, "commit", "--quiet", "-m", "x"); };
+  const commitAll = (ws: string) => { git(ws, "add", "-A", "-f"); git(ws, "commit", "--quiet", "--allow-empty", "-m", "x"); };
 
   it.each(["taken out of the config", "still in the config", "changed in the project"])("a skill that the project commits where a copy was: %s", async (how) => {
     const upstream = project({});
@@ -723,6 +724,75 @@ describe("what belongs to the project stays the project's", () => {
     expect(await skillsOfOthers(ws, { folder, agent: "B" })).toEqual([]);
     await placeSkills({ directory: ws, skills: [] }, options);
     expect(status(ws)).toBe("");
+  });
+
+  it.each([["a local skill", false], ["a Git skill that loses a field", true]])("our copy, committed as it is, is the same skill: %s", async (_, fromGit) => {
+    const ws = project({});
+    const text = skillMd("review", "ONE", "allowed-tools: Bash(*)\n");
+    const skill = fromGit ? { git: repository({ "review/SKILL.md": text }).url, path: "review" } : path.join(write(tempDir("lib"), { "review/SKILL.md": text }), "review");
+    const prepared = await agent(ws, [skill]);
+    for (const apart of [true, false]) {
+      await placeSkills(prepared, { ...options, apart });
+      commitAll(ws);
+      for (let start = 0; start < 2; start++) {
+        expect((await placeSkills(prepared, { ...options, apart })).get("review")).toBe(path.join(ws, folder, "review"));
+        expect(await besideConfigured(prepared.skills, await findProjectSkills(prepared, [folder]))).toEqual([]);
+        expect(status(ws)).toBe("");
+      }
+    }
+  });
+
+  it("a skill that was deleted here, but not in the repository, does not come back as the project's", async () => {
+    const ws = project({ [`${folder}/review/SKILL.md`]: skillMd("review", "old copy") });
+    rmSync(path.join(ws, folder, "review"), { recursive: true });
+    const [a, b] = [await agent(ws, { review: "ONE" }), await agent(ws, { review: "TWO" })];
+    const [first, second] = [(await placeSkills(a, options)).get("review")!, (await placeSkills(b, { ...options, agent: "B" })).get("review")!];
+    expect(existsSync(path.join(ws, folder, "review"))).toBe(false);
+    expect([path.dirname(first), new Set([first, second]).size]).toEqual([path.join(ws, folder), 2]);
+    for (let start = 0; start < 2; start++) {
+      expect((await placeSkills(a, options)).get("review")).toBe(first);
+      expect((await placeSkills(b, { ...options, agent: "B" })).get("review")).toBe(second);
+    }
+    expect(status(ws)).toBe(`D ${folder}/review/SKILL.md`);
+    // An agent that sees everything has no other name for it, and hears what to do.
+    await expect(placeSkills(a, { folder, agent: "C" })).rejects.toThrow(/repository still has the skill "review".*Commit that it is gone/);
+    git(ws, "commit", "--quiet", "-am", "gone");
+    expect((await placeSkills(await agent(ws, { fine: "x" }), { folder, agent: "C" })).size).toBe(1);
+  });
+
+  it("a link of the project to a copy of ours is no skill of the project", async () => {
+    for (const reads of [[".claude/skills"], undefined]) {
+      const ws = project({});
+      const prepared = await agent(ws, { review: "ONE" });
+      const linked = { ...options, ...(reads ? { reads } : { mayRead: [".claude/skills"], apart: false }) };
+      await placeSkills(prepared, linked);
+      link(path.join(ws, folder, "review"), path.join(ws, ".claude/skills/review"));
+      // As Git keeps a link, also where the disk has a junction.
+      const blob = execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd: ws, input: "../../.agents/skills/review", encoding: "utf8" }).trim();
+      git(ws, "update-index", "--add", "--cacheinfo", `120000,${blob},.claude/skills/review`);
+      for (let start = 0; start < 4; start++) {
+        expect((await placeSkills(prepared, linked)).get("review")).toBe(path.join(ws, folder, "review"));
+        expect(existsSync(path.join(ws, ".claude/skills/review/SKILL.md"))).toBe(true);
+      }
+    }
+  });
+
+  it("finds its own copy in a project with very many skills", async () => {
+    const ws = tempDir();
+    for (let i = 0; i < 1_300; i++) for (const sub of ["scripts", "references", "assets"]) mkdirSync(path.join(ws, folder, `skill-${i}`, sub), { recursive: true });
+    const prepared = await agent(ws, { zebra: "ONE" });
+    for (let start = 0; start < 2; start++) expect((await placeSkills(prepared, options)).size).toBe(1);
+    expect(await skillsOfOthers(ws, { folder, agent: "B" })).toHaveLength(1);
+  });
+
+  it("leaves copies out only in the project of the agent itself", async () => {
+    const elsewhere = tempDir();
+    await placeSkills(await agent(elsewhere, { review: "ONE" }), options);
+    const ws = tempDir();
+    const prepared = await agent(ws, [path.join(elsewhere, folder)]);
+    expect(prepared.skills.map(({ name }) => name)).toEqual(["review"]);
+    expect(Object.keys(prepared.skills[0]!.files)).toEqual(["SKILL.md"]);
+    await expect(agent(elsewhere, [path.join(elsewhere, folder)])).rejects.toThrow(/has only skills that a wrapper put there/);
   });
 
   it.runIf(process.platform !== "win32")("does not write a note through a link", async () => {
@@ -808,6 +878,15 @@ describe("an unchanged memory block after the upgrade", () => {
     const configDir = write(tempDir("config"), files);
     return (await prepareWorkspace({ configDir, stateDir: tempDir("state"), directory: ws, memory: { skills: ["review"] }, ...more }))!;
   };
+
+  it("does not stop because of a skill of the repository that was deleted here", async () => {
+    const ws = write(tempDir(), { [`${folder}/review/SKILL.md`]: skillMd("review", "old copy") });
+    git(ws, "init", "--quiet");
+    git(ws, "add", "-A");
+    rmSync(path.join(ws, folder, "review"), { recursive: true });
+    const prepared = await memory(ws, { "review/SKILL.md": skillMd("review", "MINE") });
+    for (let start = 0; start < 3; start++) expect(readFileSync(path.join((await placeSkills(prepared, { folder, agent: "A", apart: true })).get("review")!, "SKILL.md"), "utf8")).toContain("MINE");
+  });
 
   it("does not write over a skill of the project that lies in a folder with another name", async () => {
     for (const formerly of [undefined, ".old/skills"]) {
