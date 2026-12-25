@@ -12,6 +12,7 @@ import type {
   MemoryConfig,
   OtelClaudeConfig,
   SubAgentsConfig,
+  WorkspaceConfig,
 } from "@a2a-wrapper/core";
 
 // ─── Agent Card Config ──────────────────────────────────────────────────────
@@ -86,7 +87,7 @@ export type ClaudeOutputFormat = {
  * Fields map 1:1 onto @anthropic-ai/claude-agent-sdk Options (see spec §3.1).
  */
 export interface ClaudeConfig {
-  /** Absolute path to the workspace Claude operates on. Required at runtime. Supports ${ENV_VAR}. */
+  /** Absolute path to the workspace Claude operates on. Required at runtime; `workspace.directory` sets it too. Supports ${ENV_VAR}. */
   workingDirectory?: string;
   /** Model (e.g. "claude-sonnet-5"). Supports ${CLAUDE_MODEL}. SDK default when omitted. */
   model?: string;
@@ -124,7 +125,9 @@ export interface ClaudeConfig {
   customSystemPrompt?: string;
   /**
    * Filesystem settings sources to load. Default [] = full isolation from
-   * host ~/.claude and project settings. Include "project" to load CLAUDE.md.
+   * host ~/.claude and project settings. "project" loads the workspace's
+   * CLAUDE.md, skills and settings, and with them its hooks and environment.
+   * With a `workspace` block, CLAUDE.md and the skills are loaded without it.
    */
   settingSources?: Array<"user" | "project" | "local">;
   /**
@@ -335,6 +338,16 @@ export interface AgentConfig {
    * asks, so it cannot be honoured: use `disallowedTools`) is refused at start-up. For containers and VMs only.
    */
   interactions?: InteractionsConfig;
+  /**
+   * What the agent works in and what it is given: the folder, base instructions and skills. The same shape for every
+   * wrapper, and added to what the project in the folder has. A string is the path of a JSON file with the block, so that
+   * several agents can share one.
+   */
+  workspace?: string | WorkspaceConfig;
+  /**
+   * The old name for the instructions and skills of `workspace`.
+   * @deprecated Use `workspace`.
+   */
   memory?: MemoryConfig;
   subAgents?: SubAgentsConfig;
   /** Optional OpenTelemetry settings (see docs/observability.md). */

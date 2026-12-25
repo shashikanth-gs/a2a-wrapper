@@ -10,6 +10,7 @@
  *   a2a-claude --config agents/example/config.json
  *   a2a-claude --config agents/my-agent/config.json --port 3030
  *   a2a-claude --workspace /path/to/repo --model claude-sonnet-5
+ *   a2a-claude --config agents/my-agent/config.json --fetch-skills
  *
  * Run `a2a-claude --help` for the full flag reference.
  */
@@ -19,7 +20,7 @@ import { parseArgs } from "node:util";
 import { dirname, resolve } from "node:path";
 import { resolveConfig } from "./config/loader.js";
 import type { AgentConfig, ClaudeConfig } from "./config/types.js";
-import { bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride, parseInteractionMode } from "@a2a-wrapper/core";
+import { bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride, fetchSkills, parseInteractionMode } from "@a2a-wrapper/core";
 import { createA2AServer } from "./server/index.js";
 import { logger, LogLevel } from "./utils/logger.js";
 
@@ -52,6 +53,7 @@ Options:
                                ask = permission requests and questions go to the A2A client;
                                allow-all = bypassPermissions, nobody is ever asked: containers/VMs only)
   --log-level <level>          Log level: debug | info | warn | error  (default: info)
+  --fetch-skills               Fetch and check the skills of the config's "workspace" block, print them and exit
   --help                       Show this help message
   --version                    Show version
 
@@ -62,6 +64,7 @@ Environment variables:
   LOG_LEVEL                     Log level override.
   STREAM_ARTIFACTS               Set to "true" to enable streaming artifact chunks.
   INTERACTIONS_MODE             "auto" | "ask" | "allow-all" (same as --interactions).
+  A2A_WRAPPER_HOME              Folder for the wrapper's copies of skills (default: .a2a-wrapper in the home folder).
 
 Examples:
   a2a-claude --config agents/example/config.json
@@ -72,7 +75,7 @@ Examples:
 
 // ─── Argument Parsing ─────────────────────────────────────────────────────────
 
-function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig> } {
+function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig>; fetchOnly: boolean } {
   const { values } = parseArgs({
     options: {
       "agent-json":          { type: "string" },
@@ -90,6 +93,7 @@ function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig> 
       "no-stream-artifacts": { type: "boolean" },
       "log-level":           { type: "string" },
       interactions:          { type: "string" },
+      "fetch-skills":        { type: "boolean" },
       help:                  { type: "boolean", short: "h" },
       version:               { type: "boolean", short: "v" },
     },
@@ -157,19 +161,31 @@ function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig> 
     overrides.logging = { level: values["log-level"] as string };
   }
 
-  return { configPath, overrides };
+  return { configPath, overrides, fetchOnly: values["fetch-skills"] === true };
 }
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
 
+/** `--fetch-skills`: for building an image that then starts without a network. */
+async function printSkills(configPath: string | undefined, overrides: Partial<AgentConfig>): Promise<void> {
+  try {
+    const { workspace, memory } = resolveConfig(configPath, overrides);
+    console.log(await fetchSkills({ workspace, memory, configDir: configDirOf(configPath) }));
+  } catch (err) {
+    console.error((err as Error).message);
+    process.exitCode = 1;
+  }
+}
+
+const configDirOf = (configPath: string | undefined): string => (configPath ? dirname(resolve(configPath)) : process.cwd());
+
 async function main(): Promise<void> {
-  const { configPath, overrides } = parseCliArgs();
+  const { configPath, overrides, fetchOnly } = parseCliArgs();
+  if (fetchOnly) return printSkills(configPath, overrides);
 
   const config = resolveConfig(configPath, overrides);
 
-  config.configDir = configPath
-    ? dirname(resolve(configPath))
-    : process.cwd();
+  config.configDir = configDirOf(configPath);
 
   // Apply log level
   const levelStr = config.logging?.level ?? "info";

@@ -20,6 +20,7 @@ Claude is Anthropic's model family, and the Claude Agent SDK gives it a producti
 - Powered by `@anthropic-ai/claude-agent-sdk` (exact pin `0.3.337`) — `claude-sonnet-5`, `claude-opus-4-8`, and any SDK-compatible model. With no model configured the SDK picks its own default
 - Permission-mode guardrails — headless-safe modes only, with an explicit opt-in for unrestricted access
 - MCP tool support — stdio and Streamable HTTP transports
+- Base instructions and skills from local folders or Git repositories, added to what the project has (see [Workspace, instructions and skills](#workspace-instructions-and-skills))
 - Structured JSON output (`claude.outputFormat`)
 - Multi-turn context continuity — each A2A `contextId` is bound to a persistent Claude session (resumed via the SDK's `resume` option; after a restart only with your own persistent `runStore`, see [What survives a restart](#what-survives-a-restart))
 - Cancellation (AbortController plus `query.interrupt()`), and steering of a running task (`steer`, `queue`, `interrupt`)
@@ -112,6 +113,8 @@ wrapper does not add it to prompts.
 | `--stream-artifacts`, `--no-stream-artifacts` | `STREAM_ARTIFACTS=true` | `features.streamArtifactChunks` |
 | `--interactions <auto\|ask\|allow-all>` | `INTERACTIONS_MODE` | `interactions.mode` |
 | `--log-level <level>` | `LOG_LEVEL` | `logging.level` (`debug`, `info`, `warn`, `error`) |
+| `--fetch-skills` | | Nothing: fetches and checks the skills of the `workspace` block, prints them and exits, see [Fetch skills ahead of time](#fetch-skills-ahead-of-time) |
+| | `A2A_WRAPPER_HOME` | The folder for the wrapper's copies of skills (default: `.a2a-wrapper` in the home folder) |
 | `--help`, `-h` / `--version`, `-v` | | Print usage / the package version |
 
 Notes: unknown flags are ignored without an error. `HOSTNAME` is still read when it holds an IP address or `localhost`; a machine or container name in it (Docker and many shells set one) is ignored. `AGENT_NAME` /
@@ -158,7 +161,7 @@ Most fields map 1:1 onto `@anthropic-ai/claude-agent-sdk` `Options`; `contextFil
 
 | Field | Type | Description |
 |---|---|---|
-| `workingDirectory` | `string` | Path to the workspace Claude operates on (use an absolute path). Required: startup fails when it is unset, does not exist or is not a directory. Supports `${ENV_VAR}`. |
+| `workingDirectory` | `string` | Path to the workspace Claude operates on (use an absolute path). Required: startup fails when it is unset, does not exist or is not a directory. `workspace.directory` sets it too. Supports `${ENV_VAR}`. |
 | `model` | `string` | Model (e.g. `claude-sonnet-5`). Supports `${ENV_VAR}` (the examples use `${CLAUDE_MODEL}`). Omitted, empty, `auto`, `default`, or a `${VAR}` whose variable is unset all mean "SDK default": no model is passed. |
 | `fallbackModel` | `string` | Fallback model when the primary is overloaded/unavailable. |
 | `effort` | `"low" \| "medium" \| "high" \| "xhigh" \| "max"` | Reasoning effort level. Overridable with the `CLAUDE_EFFORT` env var. SDK default when omitted. |
@@ -167,16 +170,16 @@ Most fields map 1:1 onto `@anthropic-ai/claude-agent-sdk` `Options`; `contextFil
 | `permissionMode` | `"acceptEdits" \| "dontAsk" \| "plan" \| "bypassPermissions" \| "default"` | Permission mode. `"default"` is accepted only when `interactions` can answer (mode `ask`, or `autoAnswer` rules); `"auto"` is always rejected — see **Permission modes** below. Default: `"acceptEdits"`. |
 | `allowedTools` | `string[]` | Tools auto-allowed without prompting. |
 | `disallowedTools` | `string[]` | Tools removed from the model's context entirely. |
-| `systemPromptAppend` | `string` | Appended to the `claude_code` preset system prompt. |
-| `customSystemPrompt` | `string` | Full system prompt replacement. Mutually exclusive with `systemPromptAppend`. |
-| `settingSources` | `Array<"user" \| "project" \| "local">` | Filesystem settings sources to load. Default `[]` = full isolation from host `~/.claude` and project settings. Include `"project"` to load workspace `CLAUDE.md`. |
+| `systemPromptAppend` | `string` | Appended to the `claude_code` preset system prompt. `workspace.instructions` come after it. |
+| `customSystemPrompt` | `string` | Full system prompt replacement. Mutually exclusive with `systemPromptAppend`. `workspace.instructions` come after it. |
+| `settingSources` | `Array<"user" \| "project" \| "local">` | Filesystem settings sources to load. Default `[]` = full isolation from host `~/.claude` and project settings. `"project"` loads the workspace's `CLAUDE.md`, skills and settings, hooks included — see **`settingSources` isolation** below. |
 | `marketplaces` | `Record<string, { source: { source: string, ... } }>` | Plugin marketplaces to register, keyed by marketplace id. The SDK fetches and installs the plugins itself — see **Marketplace plugins** below. Every string field in `source` supports `${ENV_VAR}` substitution. |
 | `enabledPlugins` | `Record<string, boolean>` | Plugins to enable, keyed `"<plugin-id>@<marketplace-id>"`. The marketplace id must appear in `marketplaces`. Startup fails if an enabled plugin does not load. |
 | `maxTurns` | `number` | Max conversation turns per query (runaway protection). |
 | `maxBudgetUsd` | `number` | Max budget in USD per query. |
 | `additionalDirectories` | `string[]` | Additional directories Claude can access. Supports `${ENV_VAR}` per entry. |
 | `sandbox` | `object` | Opaque SDK sandbox settings passthrough (OS-level command sandboxing). |
-| `executablePathOverride` | `string` | Override the path to the Claude executable (default: the one bundled with the SDK). Supports `${ENV_VAR}`. With an override, MCP servers are passed on the command line (`mcpServersDelivery: "argv"`) instead of in the initialize request, because an older binary may not support the latter. |
+| `executablePathOverride` | `string` | Override the path to the Claude executable (default: the one bundled with the SDK). Supports `${ENV_VAR}`. With an override, MCP servers and the plugin with the skills are passed on the command line (`mcpServersDelivery` and `pluginDelivery`: `"argv"`) instead of in the initialize request, because an older binary may not support the latter. |
 | `dangerouslyAllowBypassPermissions` | `boolean` | Must be `true` when `permissionMode` is `"bypassPermissions"`. |
 | `contextFile` | `string` | Filename, within `workingDirectory`, of the file that `GET /context` serves and `POST /context/build` writes. Default `"context.md"`. |
 | `contextPrompt` | `string` | Default prompt used when `buildContext()` (`POST /context/build`) is called without an explicit prompt. |
@@ -381,10 +384,7 @@ by the schema. A top-level `"$comment"` key, as the bundled example configs carr
 - **`events`**: where sideband events go. `transport` is `"a2a"` (default: trace artifacts on the task), `"http"` (POST to
   `httpUrl`, with optional `httpHeaders` and `httpTimeout`) or `"both"`; `enabled: false` turns them off. See
   [Sideband Events](#sideband-events) and the [core README](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/packages/core/README.md#event-transport).
-- **`memory`**: `{ "instructions": "<file>", "skills": ["<dir>", ...] }`, copied at startup into the workspace as `CLAUDE.md`
-  and `.claude/skills/` (see the [core README](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/packages/core/README.md#memory-persistence)). An existing `CLAUDE.md` in
-  the workspace is overwritten. The SDK loads `CLAUDE.md` only when `claude.settingSources` includes `"project"`, and the
-  default is `[]`, so set both.
+- **`workspace`**: see [Workspace, instructions and skills](#workspace-instructions-and-skills). `memory` is its old name.
 - **`otel`**: optional OpenTelemetry tracing of the wrapper (`enabled`, `exporter.endpoint`, `serviceName`, `spanNaming`,
   `compat`, `propagation`, ...), described in the [observability guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/observability.md). With `otel.enabled` and
   `otel.exporter.endpoint` the CLI starts an OTLP exporter itself; the `@opentelemetry/*` SDK packages are optional peers
@@ -392,6 +392,83 @@ by the schema. A top-level `"$comment"` key, as the bundled example configs carr
   `propagateTraceContext`) turns on the Claude subprocess's own telemetry by setting `CLAUDE_CODE_ENABLE_TELEMETRY`,
   `OTEL_EXPORTER_OTLP_*`, `OTEL_SERVICE_NAME` and `TRACEPARENT` in its environment. The rest of the
   environment (`ANTHROPIC_API_KEY`, `PATH`, `HOME`, ...) is passed on unchanged.
+
+### Workspace, instructions and skills
+
+The `workspace` block says which folder Claude works in, which base instructions it gets and which skills it has:
+
+```json
+{
+  "workspace": {
+    "directory": "./project",
+    "instructions": "./instructions/base.md",
+    "skills": [
+      "./skills/code-review",
+      { "git": "https://github.com/anthropics/skills", "path": "skills/pdf" }
+    ]
+  }
+}
+```
+
+Relative paths start from the folder of the config file. `instructions` can also be `{ "text": "..." }`. The block is the
+same for every wrapper; the [workspace guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/workspace-and-skills.md)
+describes all of its settings, such as versions of Git skills and one block for several agents.
+
+| Setting | How Claude gets it |
+|---|---|
+| `directory` | As its working directory. It is the same setting as `claude.workingDirectory`, and `WORKSPACE_DIR` and `--workspace` override it |
+| `instructions` | In the system prompt, after `claude.systemPromptAppend` or `claude.customSystemPrompt`. Without `customSystemPrompt`, that is the Claude Code system prompt with your text at its end. Resumed conversations get the current text |
+| `skills` | As a local plugin that the wrapper keeps outside the workspace. Claude lists the skills as `workspace:<name>` |
+
+The wrapper writes nothing into the workspace for this.
+
+#### What the project has stays active
+
+These are read again for every message:
+
+- `CLAUDE.md` and `.claude/CLAUDE.md` with the files they import, and `.claude/rules`. Imports from outside the workspace are left out.
+- `AGENTS.md`, when the project has no `CLAUDE.md`.
+- The skills in `.claude/skills` and `.agents/skills`, also as `workspace:<name>`. Their `allowed-tools` and `hooks` lines are left out.
+
+The hooks, permissions and environment settings of the project's `.claude/settings.json` are not used. To use them, add
+`"project"` to `claude.settingSources`. Claude then loads the project's instruction files, `.claude/skills` and settings by itself, and
+the wrapper adds what your block names and the project's `.agents/skills`.
+
+#### Checks at start
+
+The wrapper asks Claude which skills it has loaded and lists them in the log. No model is called. The server does not start
+when a configured skill is missing, or when the project has a different skill with the same name.
+
+Loading a skill does not allow its scripts to run. With the default `permissionMode` Claude refuses them, and the wrapper logs
+a warning. Allow them with a rule:
+
+```json
+{
+  "claude": { "allowedTools": ["Bash(python *)"] }
+}
+```
+
+#### Several agents in one folder
+
+Any number of agents can work in the same folder, also agents of other wrappers. Each Claude agent has only its own
+instructions and skills, next to those of the project. Skills that another wrapper put into `.agents/skills` for its agent are
+left out.
+
+#### Limits
+
+- With the block, Claude also reads the `CLAUDE.md` of every folder in `claude.additionalDirectories`.
+- `"Skill"` in `claude.disallowedTools` turns all skills off, so a config that has both does not start.
+
+#### Fetch skills ahead of time
+
+`--fetch-skills` fetches and checks everything the block names, prints it and exits with `0`, or prints the error and exits
+with `1`. Run it while you build an image that starts without a network:
+
+```bash
+a2a-claude --config config.json --fetch-skills
+```
+
+`memory` is the old name for `instructions` and `skills`. It still works, without adding the project's own files.
 
 ### Prompt timeout
 
@@ -449,7 +526,7 @@ Setting `permissionMode: "bypassPermissions"` without `dangerouslyAllowBypassPer
 
 ### `settingSources` isolation
 
-`settingSources` defaults to `[]`, meaning the SDK loads **no** host `~/.claude` user settings and **no** project `CLAUDE.md` / `.claude/settings.json` — every session starts from a clean, isolated slate driven entirely by `config.json`. Add `"project"` to `settingSources` to let Claude read the workspace's `CLAUDE.md` and project-level settings (useful when the target repository already documents its own conventions). Add `"user"` to load the host user's `~/.claude` settings — only do this in trusted, single-tenant deployments, since it pulls in configuration outside the agent's config file.
+`settingSources` defaults to `[]`, meaning the SDK loads **no** host `~/.claude` user settings and **no** project `CLAUDE.md` / `.claude/settings.json` — every session starts from a clean, isolated slate driven entirely by `config.json`. A [`workspace` block](#workspace-instructions-and-skills) adds the project's `CLAUDE.md` and skills without changing that. Add `"project"` to `settingSources` to let Claude also use the project-level settings; the hooks in them run commands and their `env` block is applied, so do this only for repositories you trust. Add `"user"` to load the host user's `~/.claude` settings — only do this in trusted, single-tenant deployments, since it pulls in configuration outside the agent's config file.
 
 `strictMcpConfig` is always enabled internally (not user-configurable) — Claude is only allowed to use MCP servers explicitly declared in `config.json`, never ones discovered from ambient settings.
 
@@ -964,7 +1041,6 @@ The following are explicitly out of scope for this release and tracked as future
 
 - hooks configuration
 - native Claude subagents (`agents` option)
-- skills
 - session forking
 - `canUseTool` always-allow rules and persisted permission rules
 - file checkpointing/rewind

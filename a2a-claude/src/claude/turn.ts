@@ -73,6 +73,7 @@ import {
 import { RateLimitTracker, rateLimitMetadata, renderRateLimitMessage } from "./rate-limit-tracker.js";
 import type { RateLimitSnapshot } from "./rate-limit-tracker.js";
 import { resultUsage } from "./usage.js";
+import type { ClaudeWorkspace } from "./workspace.js";
 
 const log = logger.child("turn");
 
@@ -107,6 +108,8 @@ export interface TurnOptions {
   reuse: boolean;
   /** Install `canUseTool`: a person or a rule can answer permission requests and questions. */
   interactive: boolean;
+  /** Set when the config has a `workspace` block. */
+  workspace?: ClaudeWorkspace;
   steerAckMs?: number;
 }
 
@@ -256,8 +259,16 @@ export class ClaudeTurn {
       this.input.push({ type: "user", parent_tool_use_id: null, message: { role: "user", content: prompt } });
       this.startTimer();
 
+      const workspace = this.opts.workspace ? await this.opts.workspace.current() : undefined;
+      // Stopped while the project was read: nothing was sent.
+      if (this.stopReason !== undefined) {
+        this.finishStopped();
+        return;
+      }
+
       const options = buildQueryOptions(this.cfg, {
         resume: resumeRef,
+        workspace,
         abortController: this.abortController,
         model: runOptions.model,
         effort: runOptions.effort,

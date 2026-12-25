@@ -8,9 +8,10 @@
 
 import { query, getSessionInfo } from "@anthropic-ai/claude-agent-sdk";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
-import { buildClaudeOtelEnv } from "@a2a-wrapper/core";
-import type { AgentConfig, ClaudeEffortLevel, ClaudeThinkingConfig } from "../config/types.js";
+import { buildClaudeOtelEnv, joinInstructions } from "@a2a-wrapper/core";
+import type { AgentConfig, ClaudeConfig, ClaudeEffortLevel, ClaudeThinkingConfig } from "../config/types.js";
 import { buildMcpServers } from "./mcp-adapter.js";
+import { readRule, type WorkspaceParts } from "./workspace.js";
 
 // ─── Narrow Interfaces (for testability) ────────────────────────────────────
 
@@ -39,6 +40,10 @@ export interface SDKUserMessageLike {
 
 export interface QueryLike extends AsyncIterable<SDKMessageLike> {
   interrupt(): Promise<unknown>;
+  /** What is in the context, before a message is sent. `summary` answers without an API call. Optional: a client that cannot tell leaves it out. */
+  getContextUsage?(opts: { detail: "summary" }): Promise<{ skills?: { skillFrontmatter: Array<{ name: string; path?: string }> } }>;
+  /** The slash commands, which include the skills a person can start. */
+  supportedCommands?(): Promise<Array<{ name: string }>>;
 }
 
 /** What the SDK passes next to a tool call it wants permission for (the fields this wrapper reads). */
@@ -76,7 +81,10 @@ export interface QueryOptionsLike {
   permissionMode?: string;
   allowedTools?: string[];
   disallowedTools?: string[];
-  systemPrompt?: string | { type: "preset"; preset: "claude_code"; append?: string };
+  systemPrompt?:
+    | string
+    | { type: "preset"; preset: "claude_code"; append?: string; snapshot?: boolean }
+    | { type: "custom"; prompt: string; snapshot?: boolean };
   settingSources?: Array<"user" | "project" | "local">;
   settings?: Record<string, unknown>;
   env?: Record<string, string>;
@@ -91,6 +99,9 @@ export interface QueryOptionsLike {
   includePartialMessages?: boolean;
   mcpServers?: Record<string, unknown>;
   mcpServersDelivery?: "argv" | "initialize";
+  plugins?: Array<{ type: "local"; path: string }>;
+  pluginDelivery?: "argv" | "initialize";
+  skills?: string[] | "all";
   resume?: string;
   abortController?: AbortController;
   /** Set only when a person (or a rule) can answer: see `interactions` in the config. */
@@ -118,13 +129,30 @@ export const VALID_EFFORT_LEVELS: ReadonlySet<string> = new Set<ClaudeEffortLeve
  * complete before the session's init message, which is what makes the startup
  * preflight able to see (and fail on) a plugin that did not load.
  */
-function syncPluginInstallEnv(): Record<string, string> {
+const SYNC_PLUGIN_INSTALL = { CLAUDE_CODE_SYNC_PLUGIN_INSTALL: "1" };
+
+/** Claude reads `CLAUDE.md`, its imports and `.claude/rules` of the additional directories too. */
+const READ_ADDITIONAL_CLAUDE_MD = { CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" };
+
+/** The environment of this process with `more` in it. What the SDK gets as `env` replaces the environment, it is not added. */
+function inheritedEnv(more: Record<string, string>): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined) env[key] = value;
   }
-  env["CLAUDE_CODE_SYNC_PLUGIN_INSTALL"] = "1";
-  return env;
+  return { ...env, ...more };
+}
+
+/** The operator's own prompt setting, then the text of the workspace. */
+function buildSystemPrompt(claude: ClaudeConfig, instructions: string | undefined): QueryOptionsLike["systemPrompt"] {
+  if (instructions === undefined) {
+    if (claude.customSystemPrompt) return claude.customSystemPrompt;
+    return claude.systemPromptAppend ? { type: "preset", preset: "claude_code", append: claude.systemPromptAppend } : undefined;
+  }
+  // Without `snapshot: false` a resumed session keeps the text it was started with.
+  return claude.customSystemPrompt
+    ? { type: "custom", prompt: joinInstructions(claude.customSystemPrompt, instructions)!, snapshot: false }
+    : { type: "preset", preset: "claude_code", append: joinInstructions(claude.systemPromptAppend, instructions), snapshot: false };
 }
 
 /**
@@ -163,16 +191,12 @@ export function buildQueryOptions(
     /** This turn's model and effort (run options), in place of `claude.model` / `claude.effort`. */
     model?: string;
     effort?: ClaudeEffortLevel;
+    /** What the `workspace` block adds. */
+    workspace?: WorkspaceParts;
   },
 ): QueryOptionsLike {
   const claude = config.claude;
-
-  let systemPrompt: QueryOptionsLike["systemPrompt"];
-  if (claude.customSystemPrompt) {
-    systemPrompt = claude.customSystemPrompt;
-  } else if (claude.systemPromptAppend) {
-    systemPrompt = { type: "preset", preset: "claude_code", append: claude.systemPromptAppend };
-  }
+  const { instructions, pluginDir, projectDir } = turn.workspace ?? {};
 
   const mcpServers = buildMcpServers(config.mcp ?? {});
 
@@ -182,9 +206,14 @@ export function buildQueryOptions(
   const marketplaces = claude.marketplaces ?? {};
   const usesMarketplaces = Object.keys(marketplaces).length > 0;
 
-  const baseEnv = usesMarketplaces ? syncPluginInstallEnv() : undefined;
+  const baseEnv = usesMarketplaces || projectDir
+    ? inheritedEnv({ ...(usesMarketplaces ? SYNC_PLUGIN_INSTALL : {}), ...(projectDir ? READ_ADDITIONAL_CLAUDE_MD : {}) })
+    : undefined;
   // Hook F — Claude Code subprocess OTel + TRACEPARENT from active task span.
   const env = buildClaudeOtelEnv(config.otel, baseEnv);
+
+  const allowedTools = [...(claude.allowedTools ?? []), ...(pluginDir ? [readRule(pluginDir)] : [])];
+  const additionalDirectories = [...new Set([...(claude.additionalDirectories ?? []), ...(projectDir ? [projectDir] : [])])];
 
   const model = (turn.model ?? claude.model) || undefined;
   const opts: QueryOptionsLike = {
@@ -196,9 +225,9 @@ export function buildQueryOptions(
     thinking: resolveThinking(claude.thinking, config.features.emitThinkingEvents),
     outputFormat: claude.outputFormat,
     permissionMode: claude.permissionMode ?? "acceptEdits",
-    allowedTools: claude.allowedTools && claude.allowedTools.length > 0 ? claude.allowedTools : undefined,
+    allowedTools: allowedTools.length > 0 ? allowedTools : undefined,
     disallowedTools: claude.disallowedTools && claude.disallowedTools.length > 0 ? claude.disallowedTools : undefined,
-    systemPrompt,
+    systemPrompt: buildSystemPrompt(claude, instructions),
     settingSources: claude.settingSources ?? [],
     settings: usesMarketplaces
       ? {
@@ -209,10 +238,7 @@ export function buildQueryOptions(
     env,
     maxTurns: claude.maxTurns,
     maxBudgetUsd: claude.maxBudgetUsd,
-    additionalDirectories:
-      claude.additionalDirectories && claude.additionalDirectories.length > 0
-        ? claude.additionalDirectories
-        : undefined,
+    additionalDirectories: additionalDirectories.length > 0 ? additionalDirectories : undefined,
     sandbox: claude.sandbox,
     pathToClaudeCodeExecutable: claude.executablePathOverride || undefined,
     allowDangerouslySkipPermissions: claude.dangerouslyAllowBypassPermissions === true ? true : undefined,
@@ -226,6 +252,10 @@ export function buildQueryOptions(
       Object.keys(mcpServers).length > 0
         ? (claude.executablePathOverride ? "argv" : "initialize")
         : undefined,
+    // "all": every skill Claude finds stays available, and what a skill's `allowed-tools` allows counts.
+    ...(pluginDir
+      ? { plugins: [{ type: "local", path: pluginDir }], pluginDelivery: claude.executablePathOverride ? "argv" : "initialize", skills: "all" }
+      : {}),
     resume: turn.resume,
     abortController: turn.abortController,
     ...(turn.canUseTool ? { canUseTool: turn.canUseTool } : {}),
