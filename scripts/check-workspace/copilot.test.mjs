@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { after, describe, test } from "node:test";
+import { after, before, describe, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import {
   cleanup, git, isolatedEnv, modelStub, operator, OURS, project, PROJECT, readText, ROOT, runCommand, scratch, skillMd, startWrapper, write,
@@ -66,6 +66,14 @@ const inOrder = (text, parts) => {
 };
 
 describe("a2a-copilot", { concurrency: 4 }, () => {
+  // The very first start on a machine can take longer than the wrapper waits for Copilot's list of skills. It says so and goes
+  // on without the check, which is right, but the tests below want to see that list.
+  before(async () => {
+    const wrapper = await started({ copilot: { workspaceDirectory: project() } }, scratch("config"));
+    await wrapper.ask();
+    await wrapper.stop();
+  });
+
   for (const mode of ["append", "replace"]) {
     test(`${mode} mode: the model gets ours and the project's, in every turn`, async () => {
       const workspace = project({ files: HOOK });
