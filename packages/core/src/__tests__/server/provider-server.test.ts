@@ -4,7 +4,8 @@ import { createProviderServer, type ProviderServerHandle } from "../../server/fa
 import type { BaseAgentConfig } from "../../config/types.js";
 import type { ProviderExecutor } from "../../model/index.js";
 
-let nextPort = 40500;
+// Below the ports a system gives to any connection (Linux: from 32768): one of those may be taken at any time.
+let nextPort = 20500;
 const makeConfig = (): Required<BaseAgentConfig> =>
   ({
     agentCard: {

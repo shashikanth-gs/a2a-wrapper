@@ -2,6 +2,7 @@
  * Tasks a persistent store kept from an earlier process, and store failures, end to end through `createProviderServer`.
  * "Restart" is a new server object over the same stores.
  */
+import { once } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { DefaultExecutionEventBus, ServerCallContext } from "@a2a-js/sdk/server";
@@ -14,7 +15,8 @@ import type { CoreInteractionRequest, CoreInteractionResult, PendingInteraction,
 import { InMemoryRunStore, type RunStore } from "../../runtime/run-store.js";
 import { InMemoryTaskStore, type TaskRecord, type TaskStore } from "../../runtime/task-store.js";
 
-let nextPort = 40900;
+// Below the ports a system gives to any connection (Linux: from 32768): one of those may be taken at any time.
+let nextPort = 20900;
 const makeConfig = (): Required<BaseAgentConfig> =>
   ({
     agentCard: {
@@ -121,7 +123,7 @@ async function boot(options: ProviderServerOptions, reattach = false) {
   const p = makeProvider(reattach);
   const handle = await createProviderServer(makeConfig(), p.provider, options);
   servers.push(handle);
-  if (!handle.server.listening) await new Promise<void>((r) => handle.server.once("listening", () => r()));
+  if (!handle.server.listening) await once(handle.server, "listening");
   const rpc = async (method: string, params: unknown): Promise<any> =>
     (await request(handle.server).post("/a2a/jsonrpc").set("A2A-Version", "1.0").send({ jsonrpc: "2.0", id: 1, method, params })).body;
   const send = (text: string, extra: Record<string, unknown> = {}, now = false) =>

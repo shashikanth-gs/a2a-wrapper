@@ -10,7 +10,8 @@ import type { CoreInteractionRequest, CoreInteractionResult, ProviderExecutor } 
 import { InMemoryRunStore } from "../../runtime/run-store.js";
 import { InMemoryTaskStore, type TaskRecord, type TaskStore } from "../../runtime/task-store.js";
 
-let nextPort = 40800;
+// Below the ports a system gives to any connection (Linux: from 32768): one of those may be taken at any time.
+let nextPort = 20800;
 const makeConfig = (): Required<BaseAgentConfig> =>
   ({
     agentCard: {
