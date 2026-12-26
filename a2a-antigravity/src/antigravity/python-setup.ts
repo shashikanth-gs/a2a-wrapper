@@ -1,8 +1,39 @@
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, platform } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
+import { findProgram } from "@a2a-wrapper/core";
+
+/**
+ * The environment for Python. With `-c` and `-m`, it looks for modules in the current folder first. That can be a project whose
+ * files nobody has checked, and any module in it with the right name would run. `PYTHONSAFEPATH` turns that off from 3.11, and
+ * {@link SAFE_PATH} does it before. An empty entry in `PYTHONPATH` also means the current folder, and nobody wants it to.
+ *
+ * `script`: Python is started with a file, and finds the modules next to that.
+ */
+export function pythonEnvironment({ script = false }: { script?: boolean } = {}): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  for (const name of Object.keys(env).filter((key) => (platform() === "win32" ? key.toUpperCase() : key) === "PYTHONPATH")) {
+    env[name] = env[name]!.split(delimiter).filter((entry) => entry.trim()).join(delimiter);
+    if (!env[name]) delete env[name];
+  }
+  if (!script) env["PYTHONSAFEPATH"] = "1";
+  return env;
+}
+
+/** Not enough by itself: Python 3.13 loads a module before it gets here. */
+const SAFE_PATH = "import sys; sys.path[:] = [p for p in sys.path if p]; ";
+
+/** Python code that fails when the SDK is not installed. */
+export const IMPORT_CHECK = `${SAFE_PATH}import google.antigravity; print('google-antigravity ok')`;
+
+/**
+ * What `-m <module> <args>` does, without modules from the current folder. Settings with a relative path stay as they are.
+ * Python has read `PYTHONSAFEPATH` by then. It is not for the programs that pip starts to build a package.
+ */
+export const runModule = (module: string, ...args: string[]): string[] =>
+  ["-c", `${SAFE_PATH}import os; os.environ.pop('PYTHONSAFEPATH', None); import runpy; runpy.run_module(sys.argv.pop(1), run_name='__main__', alter_sys=True)`, module, ...args];
 
 interface SetupOptions {
   python?: string;
@@ -128,7 +159,7 @@ export async function setupPythonEnvironment(options: SetupOptions = {}): Promis
   if (!existsSync(venvPython)) {
     mkdirSync(dirname(venvDir), { recursive: true });
     console.log(`Creating managed Python environment: ${venvDir}`);
-    await run(runtime.command, ["-m", "venv", venvDir], {
+    await run(runtime.command, runModule("venv", venvDir), {
       step: "create managed Python virtual environment",
       remediation: [
         "Install Python's venv support for your platform, then rerun `a2a-antigravity setup --force`.",
@@ -141,7 +172,7 @@ export async function setupPythonEnvironment(options: SetupOptions = {}): Promis
   }
 
   console.log("Upgrading pip in managed Python environment...");
-  await run(venvPython, ["-m", "pip", "install", "--upgrade", "pip"], {
+  await run(venvPython, runModule("pip", "install", "--upgrade", "pip"), {
     step: "upgrade pip in managed Python environment",
     remediation: [
       "Check network access to PyPI and any corporate proxy or certificate settings.",
@@ -150,7 +181,7 @@ export async function setupPythonEnvironment(options: SetupOptions = {}): Promis
   });
 
   console.log(`Installing Python requirements from ${REQUIREMENTS_PATH}...`);
-  await run(venvPython, ["-m", "pip", "install", "-r", REQUIREMENTS_PATH], {
+  await run(venvPython, runModule("pip", "install", "-r", REQUIREMENTS_PATH), {
     step: "install Antigravity Python requirements",
     remediation: [
       "Check network access to PyPI and confirm the `google-antigravity` wheel supports this OS, CPU, and Python version.",
@@ -159,7 +190,7 @@ export async function setupPythonEnvironment(options: SetupOptions = {}): Promis
     ],
   });
 
-  await run(venvPython, ["-c", "import google.antigravity; print('google-antigravity ok')"], {
+  await run(venvPython, ["-c", IMPORT_CHECK], {
     step: "verify google-antigravity import",
     remediation: [
       "Rerun `a2a-antigravity setup --force` to rebuild the managed environment.",
@@ -214,16 +245,18 @@ async function resolvePythonRuntime(preferred?: string): Promise<PythonRuntime> 
     if (seen.has(command)) continue;
     seen.add(command);
     try {
-      const probe = await capture(command, [
+      const program = findProgram(command);
+      if (program === undefined) throw new Error("not in the PATH");
+      const probe = await capture(program, [
         "-c",
         "import sys; print(sys.executable); print(f'{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}')",
       ]);
-      const [executable = command, version = "unknown"] = probe.stdout.trim().split(/\r?\n/);
+      const [executable = program, version = "unknown"] = probe.stdout.trim().split(/\r?\n/);
       const [majorRaw, minorRaw] = version.split(".");
       const major = Number(majorRaw);
       const minor = Number(minorRaw);
       if (major > 3 || (major === 3 && minor >= 10)) {
-        return { command, executable, version };
+        return { command: program, executable, version };
       }
       const msg = `Skipping Python ${version} at ${executable}; google-antigravity requires Python >= 3.10.`;
       failures.push(msg);
@@ -253,7 +286,7 @@ function run(
   context: { step: string; remediation?: string[] },
 ): Promise<void> {
   return new Promise((resolvePromise, reject) => {
-    const child = spawn(command, args, { stdio: "inherit", env: process.env });
+    const child = spawn(command, args, { stdio: "inherit", env: pythonEnvironment() });
     child.on("error", (err) => {
       reject(new PythonSetupError(
         `Failed to ${context.step}: could not start ${command}: ${err.message}`,
@@ -267,7 +300,7 @@ function run(
         return;
       }
       reject(new PythonSetupError(
-        `Failed to ${context.step}: ${command} ${args.join(" ")} exited with code ${code ?? "null"}${signal ? `, signal ${signal}` : ""}.`,
+        `Failed to ${context.step}: ${command} ${(args.length > 2 ? ["-m", ...args.slice(2)] : args).join(" ")} exited with code ${code ?? "null"}${signal ? `, signal ${signal}` : ""}.`,
         context.remediation,
       ));
     });
@@ -276,7 +309,7 @@ function run(
 
 function capture(command: string, args: string[]): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolvePromise, reject) => {
-    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"], env: process.env });
+    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"], env: pythonEnvironment() });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk) => { stdout += chunk.toString("utf8"); });

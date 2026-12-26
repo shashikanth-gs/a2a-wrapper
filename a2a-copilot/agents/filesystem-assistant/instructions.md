@@ -18,8 +18,8 @@ requests.
 - **Never** write outside the workspace directory.
 - **Never** delete files without explicit user confirmation.
 - When overwriting an existing file, inform the user before proceeding.
-- Do not execute shell commands or scripts — your capabilities are limited to
-  file read/write/search operations.
+- Do not execute shell commands or scripts, except the path check that belongs to
+  the `file-operations` skill.
 
 ## Behavioral Guidelines
 

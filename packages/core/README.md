@@ -30,7 +30,7 @@ Shared infrastructure core for [A2A protocol](https://a2a-protocol.org) wrapper 
   - [Session](#session)
   - [Executor](#executor-legacy)
   - [CLI](#cli)
-  - [Memory Persistence](#memory-persistence)
+  - [Workspace](#workspace)
   - [Sub-Agents](#sub-agents)
   - [OpenTelemetry](#opentelemetry)
   - [SDK types](#sdk-types)
@@ -171,6 +171,7 @@ Public symbols are exported from the package root (`@a2a-wrapper/core`). The dep
 | `Logger` | Structured logger with `debug`, `info`, `warn`, `error` methods and `child(name)` for hierarchical naming. |
 | `LogLevel` | Enum — `DEBUG`, `INFO`, `WARN`, `ERROR`. |
 | `createDeferred<T>()` | Returns a `Deferred<T>` with externally-resolvable `promise`, `resolve`, and `reject`. |
+| `findProgram(command, { env, scripts })` | The path of a program that is named without one. On Windows it is looked up in the `PATH` only, and not in the current folder. |
 | `sleep(ms)` | Returns a Promise that resolves after `ms` milliseconds. |
 | `deepMerge(target, source)` | Recursively merges objects. Arrays are replaced, inputs are not mutated. |
 | `substituteEnvTokens(args)` | Replaces `$VAR_NAME` and `${VAR_NAME}` tokens in a string array with matching env var values; an unset variable is left as written. |
@@ -180,7 +181,7 @@ Public symbols are exported from the package root (`@a2a-wrapper/core`). The dep
 
 | Export | Description |
 |---|---|
-| `BaseAgentConfig<TBackend>` | Generic config interface — required `agentCard`, `server`, `backend: TBackend`, `session`, `features`, `timeouts`, `logging`, `mcp`; optional `events`, `memory`, `subAgents`, `otel`, `configDir`. The shipped wrappers define their own config type with a named backend section (`copilot`, `claude`, ...) instead of `backend`. |
+| `BaseAgentConfig<TBackend>` | Generic config interface — required `agentCard`, `server`, `backend: TBackend`, `session`, `features`, `timeouts`, `logging`, `mcp`; optional `events`, `workspace`, `memory`, `subAgents`, `otel`, `configDir`. The shipped wrappers define their own config type with a named backend section (`copilot`, `claude`, ...) instead of `backend`. |
 | `AgentCardConfig` | Agent card fields (`name`, `description`, `version`, `skills`, `defaultInputModes`, `defaultOutputModes`, `streaming`, `pushNotifications`, `provider`, `signing`). |
 | `ServerConfig` | Server fields (`port`, `hostname`, `advertiseHost`, `advertiseProtocol`, `trustProxy`). `createProviderServer` falls back to port `3000`, bind address `0.0.0.0`, advertise host `localhost` and protocol `http`. |
 | `SessionConfig` | Session fields (`titlePrefix`, `reuseByContext`, `ttl`, `cleanupInterval`). Core only defines the shape; each wrapper maps it onto the run runtime's `bindingTtlMs` / `bindingMaxAgeMs`. |
@@ -445,103 +446,55 @@ Providers on the run runtime do not need this class: context bindings in the `Ru
 | `parseCommonArgs<T>(argv, extraArgDefs?)` | Parses the common CLI flags (`--agent-json` / `--config` / `-c`, `--port` / `-p`, `--hostname`, `--advertise-host`, `--agent-name`, `--agent-description`, `--stream-artifacts` / `--no-stream-artifacts`, `--log-level`, `--help`, `--version`) into typed config overrides. |
 | `CommonArgsResult<T>` | Result of `parseCommonArgs` — config path and partial overrides. |
 
-### Memory Persistence
+### Workspace
 
-Materialize instructions and skills into the agent's workspace at startup. The LLM reads these files as part of its context, giving it persistent knowledge across sessions.
+The `workspace` config block: the folder an agent works in, its base instructions and its skills, with one shape for every wrapper and the ACP bridge. What it means for an operator is in the [guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/workspace-and-skills.md). Core resolves the block and knows nothing about any agent. A wrapper hands the result to its agent and reports what the agent loaded.
 
 | Export | Description |
 |---|---|
-| `materializeMemory(options)` | Main entry point — reads source files, validates manifests, writes to workspace. |
-| `parseSkillManifest(content)` | Parse a SKILL.md file into frontmatter + body. |
-| `formatSkillManifest(frontmatter, body)` | Serialize frontmatter + body back to SKILL.md format. |
-| `validateSkillManifest(manifest)` | Validate name (kebab-case, ≤64 chars) and description. Returns `null` if valid. |
-| `resolveMemoryPath(inputPath, configDir)` | Resolve relative/absolute paths against the config directory. |
-| `WELL_KNOWN_PATHS` | Pre-defined backend path mappings (copilot, claude, opencode, codex). |
-| `MemoryConfig` | Type — `{ instructions?: string; skills?: string[] }` |
-| `SkillManifest` | Type — parsed SKILL.md frontmatter (name, description, license, compatibility, allowedTools). |
-| `ParsedSkill` | Type — result of parsing: `{ manifest, body, rawFrontmatter }`. |
-| `BackendPaths` | Type — `{ instructionsPath: string; skillsBaseDir: string }`. |
-| `MaterializeOptions` | Type — input to `materializeMemory()`. |
-
-#### Config example
+| `applyWorkspaceBlock(fileConfig, configDir, { name, directoryKey })` | For a config loader: makes the paths of the block absolute and copies `directory` into the wrapper's own setting, so that its variable and flag still override it. |
+| `prepareWorkspace(options)` | Reads the instructions, fetches Git skills, checks every skill and makes complete copies outside the workspace. `undefined` when the config has no block. Throws when something configured is missing. |
+| `PreparedWorkspace`, `PreparedSkill` | The result: `directory`, `instructions`, `skills` (name, description, folder, source, `hasScripts`), `includeProject`, `stateDir`. |
+| `assembleSkills(stateDir, name, skills, files)` | One folder with several skills, for an agent that takes a folder and not a list. |
+| `placeSkills(prepared, { folder, agent })` | Puts the skills into the workspace, for an agent that only looks there. Safe for several agents in one folder. Call it at every start, also without skills. |
+| `agentId(wrapper, config)` | The name of an agent for `placeSkills`. |
+| `readProjectInstructions(dir, files)`, `joinInstructions(...texts)` | The project's own instruction files, for an agent that does not read them itself. |
+| `findProjectSkills(prepared, folders)`, `besideConfigured(configured, project)` | The project's own skills, and those that go next to the configured ones. Throws when a different skill has the same name. |
+| `confirmSkills(expected, report)` | Compares what the agent loaded with the config. Throws when a skill is missing. |
+| `fetchSkills(options)` | What `--fetch-skills` prints. |
 
 ```json
 {
-  "memory": {
-    "instructions": "./memory/instructions.md",
-    "skills": ["./memory/skills/code-review", "./memory/skills/testing"]
+  "workspace": {
+    "directory": "./project",
+    "instructions": "./instructions/base.md",
+    "skills": ["./skills/code-review", { "git": "https://github.com/anthropics/skills", "path": "skills/pdf" }]
   }
 }
 ```
 
-#### SKILL.md format
+In a provider's `initialize()`:
 
-```markdown
----
-name: code-review
-description: Provides code review guidelines and checklists
-license: MIT
-compatibility:
-  - copilot
-  - opencode
-allowed-tools:
-  - read_file
-  - search_files
----
-
-# Code Review Skill
-
-Instructions for the LLM on how to perform code reviews...
-```
-
-#### Skill directory structure
-
-```
-memory/skills/code-review/
-├── SKILL.md              # Required: manifest + instructions
-├── scripts/              # Optional: executable scripts
-├── references/           # Optional: reference documents
-└── assets/               # Optional: static assets
-```
-
-#### Backend path mapping
-
-| Backend | Instructions path | Skills base dir |
-|---|---|---|
-| Copilot | `.github/copilot-instructions.md` | `.github/skills/` |
-| Claude | `CLAUDE.md` | `.claude/skills/` |
-| OpenCode | `.opencode/instructions.md` | `.opencode/skills/` |
-| Codex | `AGENTS.md` | `.agents/skills/` |
-| Antigravity | `AGENTS.md` | `.antigravity/skills/` |
-
-`WELL_KNOWN_PATHS` holds the Copilot, Claude, OpenCode and Codex rows; Antigravity's paths are exported by `a2a-antigravity`.
-
-#### Usage in a provider
-
-<!-- snippet-prelude: declare const myDefaults: Required<import("@a2a-wrapper/core").BaseAgentConfig<{ apiUrl: string }>>; -->
-<!-- snippet-prelude: declare const config: Required<import("@a2a-wrapper/core").BaseAgentConfig<unknown>>; declare const workspaceDir: string; -->
+<!-- snippet-prelude: declare const config: Required<import("@a2a-wrapper/core").BaseAgentConfig<{ directory?: string }>>; declare function startAgent(instructions?: string): Promise<import("@a2a-wrapper/core").LoadedSkill[]>; -->
 ```typescript
-import { materializeMemory, WELL_KNOWN_PATHS } from "@a2a-wrapper/core";
+import { agentId, confirmSkills, placeSkills, prepareWorkspace } from "@a2a-wrapper/core";
 
-// In your provider's initialize():
-if (config.memory && workspaceDir) {
-  await materializeMemory({
-    memoryConfig: config.memory,
-    configDir: config.configDir ?? process.cwd(),
-    workspaceDir,
-    paths: WELL_KNOWN_PATHS.copilot, // or wrapper-specific BackendPaths such as Antigravity's
-  });
+const prepared = await prepareWorkspace({
+  workspace: config.workspace,
+  memory: config.memory,
+  configDir: config.configDir,
+  directory: config.backend.directory,
+});
+if (prepared) {
+  await placeSkills(prepared, { folder: ".agents/skills", agent: agentId("my-wrapper", config) });
+  const loaded = await startAgent(prepared.instructions);
+  confirmSkills(prepared.skills.map((skill) => ({ skill })), { loaded });
 }
 ```
 
-#### Note on `agentCard.skills` vs `memory.skills`
+`agentCard.skills` is something else: what the agent offers to its callers. Installed skills are not published there.
 
-These are different concepts:
-
-- **`agentCard.skills`** — A2A protocol metadata advertised to orchestrators and callers. External-facing. Describes what the agent *can do* at a high level for discovery and routing.
-- **`memory.skills`** — Internal instructions materialized into the workspace for the LLM. Never exposed externally. Tells the LLM *how* to do things — patterns, guidelines, tool usage rules.
-
-Keep both in sync manually. You may want different descriptions: the agent card skill is marketing-friendly for orchestrators, while the memory skill is technical and detailed for the LLM.
+The functions of the older `memory` block (`materializeMemory`, `parseSkillManifest`, `formatSkillManifest`, `validateSkillManifest`, `resolveMemoryPath`, `WELL_KNOWN_PATHS`) are still exported for other wrappers. The wrappers in this repository no longer use them.
 
 ### Sub-Agents
 

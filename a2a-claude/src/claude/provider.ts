@@ -10,6 +10,7 @@
  * - `abort` ends the query: `cancel` at once, `interrupt` after asking the CLI to end the running turn.
  * - Permission requests and `AskUserQuestion` go through `run.ask` when `interactions` can answer them. On the default
  *   policy nobody is asked and `claude.permissionMode` decides, as it always did.
+ * - What the `workspace` block names is handed over with every query ({@link ClaudeWorkspace}), and checked at start.
  * - `probeSession` serves the restart sweep. There is no in-process session handle to `release`: a query's process ends with
  *   its turn and the session lives on disk.
  */
@@ -19,7 +20,7 @@ import { existsSync, statSync } from "node:fs";
 import { readFile as fsReadFile, writeFile as fsWriteFile } from "node:fs/promises";
 import { join, resolve as resolvePath } from "node:path";
 
-import { materializeMemory, bootstrapSubAgents, logAllowAll } from "@a2a-wrapper/core";
+import { bootstrapSubAgents, confirmSkills, logAllowAll, prepareWorkspace } from "@a2a-wrapper/core";
 import type {
   AbortOutcome,
   AbortReason,
@@ -29,6 +30,7 @@ import type {
   EventTransport,
   EventTransportFn,
   OrphanInfo,
+  PreparedSkill,
   ProviderExecutor,
   ProviderInfo,
   SessionProbe,
@@ -40,10 +42,12 @@ import type {
 
 import type { AgentConfig, McpStdioServerConfig } from "../config/types.js";
 import { createClaudeClient, buildQueryOptions, VALID_EFFORT_LEVELS } from "./client-factory.js";
-import type { ClaudeClientLike, SDKMessageLike } from "./client-factory.js";
-import { validateMcpServers, toClaudeMcpEntry } from "./mcp-adapter.js";
 import { CLAUDE_BACKEND_PATHS } from "./backend-paths.js";
+import type { ClaudeClientLike, QueryLike, SDKMessageLike } from "./client-factory.js";
+import { validateMcpServers, toClaudeMcpEntry } from "./mcp-adapter.js";
+import { InputQueue } from "./input-queue.js";
 import { ClaudeTurn } from "./turn.js";
+import { ClaudeWorkspace, askForSkills } from "./workspace.js";
 import { applyAllowAll, describeAllowAll, isAllowAll } from "./allow-all.js";
 import { logger } from "../utils/logger.js";
 
@@ -70,6 +74,8 @@ export class ClaudeProvider implements ProviderExecutor {
   private readonly config: Required<AgentConfig>;
   private readonly clientFactory: (config: Required<AgentConfig>) => ClaudeClientLike;
   private client: ClaudeClientLike | null = null;
+  /** Set when the config has a `workspace` block (or the old `memory`). */
+  private workspace: ClaudeWorkspace | undefined;
   /** taskId to the turn running for it (cancel, steering). */
   private readonly turns = new Map<string, ClaudeTurn>();
   private initialized = false;
@@ -129,6 +135,15 @@ export class ClaudeProvider implements ProviderExecutor {
   }
 
   private async doInitialize(): Promise<void> {
+    const prepared = await prepareWorkspace({
+      workspace: this.config.workspace,
+      memory: this.config.memory,
+      configDir: this.config.configDir,
+      directory: this.config.claude.workingDirectory,
+      formerInstructions: CLAUDE_BACKEND_PATHS.instructionsPath,
+    });
+    if (prepared?.directory) this.config.claude.workingDirectory ||= prepared.directory;
+
     this.validateConfig();
 
     if (!process.env["ANTHROPIC_API_KEY"]) {
@@ -138,17 +153,9 @@ export class ClaudeProvider implements ProviderExecutor {
       );
     }
 
-    // Memory materialization (CLAUDE.md conventions)
-    if (this.config.memory) {
-      const workspaceDir = this.config.claude.workingDirectory;
-      if (workspaceDir) {
-        await materializeMemory({
-          memoryConfig: this.config.memory,
-          configDir: this.config.configDir ?? process.cwd(),
-          workspaceDir,
-          paths: CLAUDE_BACKEND_PATHS,
-        });
-      }
+    if (prepared) {
+      this.workspace = await ClaudeWorkspace.open(prepared, this.config.claude);
+      this.warnAboutScripts(prepared.skills);
     }
 
     // Sub-agents bootstrap — merge the bridge entry into config.mcp before any query options are built.
@@ -180,11 +187,72 @@ export class ClaudeProvider implements ProviderExecutor {
     });
     if (isAllowAll(this.config)) logAllowAll(log, describeAllowAll(this.config));
 
-    await this.preflightPlugins();
+    await this.verifyLoaded();
 
     log.info("Provider initialized");
   }
 
+  /** Loading a skill does not allow its scripts. Claude tells only the model when it refuses one, so the operator is told here. */
+  private warnAboutScripts(skills: PreparedSkill[]): void {
+    let refused = skills.filter((skill) => skill.hasScripts);
+    const { permissionMode, allowedTools = [], disallowedTools = [], sandbox } = this.config.claude;
+    let fix: string;
+    if (disallowedTools.includes("Bash")) {
+      fix = 'remove "Bash" from claude.disallowedTools';
+    } else if (permissionMode === "plan") {
+      fix = 'set claude.permissionMode to another mode than "plan"';
+    } else if (
+      permissionMode === "bypassPermissions" ||
+      (this.interactive && permissionMode !== "dontAsk") ||
+      allowedTools.some((rule) => /^Bash(\(|$)/.test(rule)) ||
+      (sandbox?.enabled === true && sandbox.autoAllowBashIfSandboxed === true)
+    ) {
+      return;
+    } else {
+      refused = refused.filter((skill) => !/(^|[\s,])Bash(?![\w-])/.test(skill.allowedTools ?? ""));
+      fix = 'add a rule for them to claude.allowedTools, for example "Bash(python *)". A skill of your own can also name them in its allowed-tools';
+    }
+    if (refused.length === 0) return;
+    log.warn(`Claude refuses to run the scripts of these skills with the current permissions. To allow them, ${fix}.`, { skills: refused.map((skill) => skill.name) });
+  }
+
+  /**
+   * Before the server accepts traffic: has Claude loaded what the config names? One Claude process answers for the skills
+   * of the workspace and for the marketplace plugins, and no model is called.
+   */
+  private async verifyLoaded(): Promise<void> {
+    const skills = this.workspace?.expected() ?? [];
+    const plugins = Object.entries(this.config.claude.enabledPlugins ?? {})
+      .filter(([, enabled]) => enabled === true)
+      .map(([key]) => key);
+    if (skills.length === 0 && plugins.length === 0) return;
+
+    const abortController = new AbortController();
+    const input = new InputQueue();
+    let query: QueryLike | undefined;
+    const open = (): QueryLike =>
+      (query ??= this.client!.runQuery(
+        skills.length > 0 ? input : "",
+        buildQueryOptions(this.config, { abortController, workspace: this.workspace?.parts }),
+      ));
+    try {
+      if (skills.length > 0) {
+        // Claude answers once the marketplace plugins are installed, and the SDK puts its own limits on that.
+        const timeoutMs = plugins.length > 0 ? 180_000 : undefined;
+        const report = await askForSkills(open, skills.map(({ skill }) => skill), timeoutMs);
+        confirmSkills(skills, report, { strict: this.workspace!.strict });
+      }
+      if (plugins.length > 0) {
+        // The plugins are in what a turn starts with, so this one needs a message.
+        input.push({ type: "user", parent_tool_use_id: null, message: { role: "user", content: "" } });
+        await this.preflightPlugins(plugins, open);
+      }
+    } finally {
+      // Tear down the probe subprocess; we never need its turn.
+      abortController.abort();
+      input.close();
+    }
+  }
 
   /**
    * Verify every enabled marketplace plugin actually loaded, before the server
@@ -200,13 +268,7 @@ export class ClaudeProvider implements ProviderExecutor {
    * with an invalid API key), so this spends no tokens. It also warms the
    * plugin cache, so the first real task doesn't pay the marketplace clone.
    */
-  private async preflightPlugins(): Promise<void> {
-    const expected = Object.entries(this.config.claude.enabledPlugins ?? {})
-      .filter(([, enabled]) => enabled === true)
-      .map(([key]) => key);
-    if (expected.length === 0) return;
-
-    const abortController = new AbortController();
+  private async preflightPlugins(expected: string[], open: () => QueryLike): Promise<void> {
     const loadedSources = new Set<string>();
     const loadedNames = new Set<string>();
     let sawInit = false;
@@ -214,8 +276,7 @@ export class ClaudeProvider implements ProviderExecutor {
     log.info("Verifying marketplace plugins", { plugins: expected });
 
     try {
-      const q = this.client!.runQuery("", buildQueryOptions(this.config, { abortController }));
-      for await (const msg of q as AsyncIterable<SDKMessageLike>) {
+      for await (const msg of open() as AsyncIterable<SDKMessageLike>) {
         if (msg.type === "system" && msg.subtype === "plugin_install" && msg.status === "failed") {
           log.warn("Marketplace install reported a failure", {
             marketplace: msg.name,
@@ -236,9 +297,6 @@ export class ClaudeProvider implements ProviderExecutor {
       throw new Error(
         `Plugin preflight failed before the session started: ${err instanceof Error ? err.message : String(err)}`,
       );
-    } finally {
-      // Tear down the probe subprocess; we never need its turn.
-      abortController.abort();
     }
 
     if (!sawInit) {
@@ -290,6 +348,7 @@ export class ClaudeProvider implements ProviderExecutor {
       ...(this.customTransport ? { customTransport: this.customTransport } : {}),
       reuse: this.reuseSessions,
       interactive: this.interactive,
+      ...(this.workspace ? { workspace: this.workspace } : {}),
       ...(this.config.timeouts.steerAck !== undefined ? { steerAckMs: this.config.timeouts.steerAck } : {}),
     });
     this.turns.set(req.taskId, turn);
@@ -364,7 +423,7 @@ export class ClaudeProvider implements ProviderExecutor {
       "build commands, test commands, runtime dependencies, and key architectural constraints. Be concise.";
 
     // Read-only turn: plan mode plus explicit mutation-tool denial.
-    const options = buildQueryOptions(this.config, {});
+    const options = buildQueryOptions(this.config, { workspace: await this.workspace?.current() });
     options.permissionMode = "plan";
     options.disallowedTools = [
       ...new Set([...(claude.disallowedTools ?? []), "Write", "Edit", "NotebookEdit", "Bash"]),
@@ -391,18 +450,19 @@ export class ClaudeProvider implements ProviderExecutor {
 
     if (!claude.workingDirectory) {
       throw new Error(
-        "claude.workingDirectory is required. Set it in config.json or export WORKSPACE_DIR.",
+        "No workspace folder: set workspace.directory (or claude.workingDirectory) in config.json, or export WORKSPACE_DIR.",
       );
     }
 
     const resolved = resolvePath(claude.workingDirectory);
     if (!existsSync(resolved)) {
       throw new Error(
-        `claude.workingDirectory does not exist: "${resolved}". Ensure the path exists before starting the agent.`,
+        `The workspace folder "${resolved}" does not exist (workspace.directory or claude.workingDirectory). ` +
+        "Ensure the path exists before starting the agent.",
       );
     }
     if (!statSync(resolved).isDirectory()) {
-      throw new Error(`claude.workingDirectory is not a directory: "${resolved}".`);
+      throw new Error(`The workspace folder "${resolved}" is not a directory (workspace.directory or claude.workingDirectory).`);
     }
 
     const mode = claude.permissionMode ?? "acceptEdits";

@@ -225,7 +225,7 @@ All settings live in a single JSON config file. Priority order: **built-in defau
 Notes on the keys above, and keys not shown:
 
 - `codex.model`: unset, empty, `auto` and `default` all mean `auto` (the default). An unset `${CODEX_MODEL}` is treated as unset.
-- `codex.developerInstructions` is passed to Codex as its `developer_instructions` config override (a key of the Codex CLI in the pinned SDK). A blank value is ignored, and `codex.configOverrides.developer_instructions` wins when both are set. `AGENTS.md` (see below) remains the place for project instructions.
+- `codex.developerInstructions` is passed to Codex as its `developer_instructions` config override (a key of the Codex CLI in the pinned SDK). A blank value is ignored, and `codex.configOverrides.developer_instructions` wins when both are set. The instructions of the [`workspace` block](#workspace-instructions-and-skills) are added after them.
 - `timeouts.prompt` is accepted but not applied (see Known Limitations). `session.titlePrefix` is accepted and unused.
 - `session.idleTtl` has no default (the value above is only an example). `session.ttl` defaults to 1 hour, `session.cleanupInterval` to 5 minutes.
 - `codex.networkAccessEnabled` is Codex's `sandbox_workspace_write.network_access`, so it applies to the `workspace-write` sandbox. The wrapper logs a warning when it is `true`.
@@ -234,7 +234,7 @@ Notes on the keys above, and keys not shown:
 - `codex.configOverrides`: an object passed to the Codex CLI as `--config key=value` overrides.
 - `events`: where sideband events go. `transport` is `a2a` (default: trace artifacts on the task), `http` (POST to `httpUrl`, with `httpHeaders` and `httpTimeout`) or `both`.
 - `${VAR}` substitution is applied to `codex.workingDirectory`, `codex.model`, `codex.additionalDirectories`, MCP `args`, `env` and `headers`, sub-agent auth tokens, and `events.httpUrl` / `events.httpHeaders`. Other strings are used as written.
-- `mcp`, `subAgents` and `memory` are described in their own sections below. `otel` (optional OpenTelemetry; `otel.backend.codex` is merged into Codex's own `[otel]` configuration) is described in [the Observability guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/observability.md).
+- `workspace`, `mcp` and `subAgents` are described in their own sections below. `workspace.directory` can take the place of `codex.workingDirectory`. `otel` (optional OpenTelemetry; `otel.backend.codex` is merged into Codex's own `[otel]` configuration) is described in [the Observability guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/observability.md).
 - The JSON Schema of the file is [`schemas/agent-config.schema.json`](schemas/agent-config.schema.json). The loader itself does not validate against it: unknown keys are ignored.
 
 ### Sandbox modes
@@ -271,35 +271,72 @@ Notes on the keys above, and keys not shown:
 
 The Docker image config (`agents/docker/config.json`) sets `interactions.mode: "allow-all"` and also keeps the three codex settings explicit, so `INTERACTIONS_MODE=auto` or `ask` in the container still runs with full access (Codex's own sandbox cannot start in Docker). The other shipped configs leave `sandboxMode` and `networkAccessEnabled` unset (their defaults) so `INTERACTIONS_MODE=allow-all` works with them; `agents/read-only-reviewer` restricts access on purpose and is refused. Refused at start-up: an explicit `sandboxMode` other than `danger-full-access` (`read-only`, and also an explicit `workspace-write`), `networkAccessEnabled: false`, an MCP `defaultToolsApprovalMode` / `toolApprovalModes` other than `approve`, and any `autoAnswer` rule that is not an explicit approval (a decline or `reject_*` rule: nothing could honour it). `interactions.mode: "ask"` has no effect (Codex never asks) and runs as `auto`, with a warning.
 
-**Apart from that there are no approvals and no questions to answer.** a2a-codex drives Codex through the exec SDK (`@openai/codex-sdk`, one `codex exec` process per turn), which has no channel for asking a person: Codex runs with the approval policy above, and a tool call it cannot run unapproved fails inside Codex. So, unlike a2a-copilot, a2a-claude and a2a-opencode, `interactions` only has `auto` and `allow-all` and a task never goes to `input-required`. (For MCP tools that need approval under `never`, see `defaultToolsApprovalMode` in the MCP section.) Interactive approvals would need Codex's app-server protocol, which is experimental and not used here.
+**Apart from that there are no approvals and no questions to answer.** a2a-codex drives Codex through the exec SDK (`@openai/codex-sdk`, one `codex exec` process per turn), which has no channel for asking a person: Codex runs with the approval policy above, and a tool call it cannot run unapproved fails inside Codex. So, unlike a2a-copilot, a2a-claude and a2a-opencode, `interactions` only has `auto` and `allow-all` and a task never goes to `input-required`. (For MCP tools that need approval under `never`, see `defaultToolsApprovalMode` in the MCP section.) Interactive approvals would need Codex's app-server protocol, which is experimental and not used for turns.
 
-## AGENTS.md and `.agents/skills/`
+## Workspace, instructions and skills
 
-Codex reads `AGENTS.md` in the workspace root for project-level instructions. Place agent configuration, coding standards, and tool usage rules there.
-
-Skills can be placed in `.agents/skills/<skill-name>/SKILL.md`.
-
-You can write both files yourself, or let the wrapper copy them in: with a `memory` block in `config.json`, the wrapper writes the instructions file to `<workspace>/AGENTS.md` and each skill directory to `<workspace>/.agents/skills/<skill-name>/` once at startup (not per session). Paths are relative to the config file. See [Memory Persistence](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/packages/core/README.md#memory-persistence) in the core README.
+The `workspace` block names the folder Codex works in, base instructions for it, and skills. It has the same shape in every wrapper. The [guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/workspace-and-skills.md) describes all of its settings.
 
 ```json
 {
-  "memory": {
-    "instructions": "./memory/instructions.md",
-    "skills": ["./memory/skills/code-review"]
+  "workspace": {
+    "directory": "./my-repo",
+    "instructions": "./instructions/base.md",
+    "skills": [
+      "./skills/code-review",
+      { "git": "https://github.com/anthropics/skills", "path": "skills/pdf" }
+    ]
   }
 }
 ```
 
+Paths start from the folder of the config file.
+
+| Part of the block | How Codex gets it |
+|---|---|
+| `directory` | As `codex.workingDirectory`. `WORKSPACE_DIR` and `--workspace` still override it |
+| `instructions` | As `developer_instructions`, after the text of `codex.developerInstructions` |
+| `skills` | Copied into `<workspace>/.agents/skills/<name>`, where Codex looks for them |
+
+**The project's own files stay active.** Codex reads `AGENTS.md`, `.agents/skills` and `.codex/skills` in the workspace and in the folders above it up to the root of the Git repository. The wrapper does not change any of them. If one of these folders has a different skill with the name of a configured one, the server does not start and names both. If it has the same skill, that copy is used.
+
 ```
 your-repo/
-├── AGENTS.md                          ← project instructions for Codex
+├── AGENTS.md                          ← the project's instructions
 └── .agents/
     └── skills/
-        ├── security-audit/
-        │   └── SKILL.md               ← skill instructions
-        └── test-generation/
-            └── SKILL.md
+        ├── test-generation/           ← a skill of the project
+        │   └── SKILL.md
+        └── code-review/               ← copied from the config
+            ├── SKILL.md
+            ├── .gitignore             ← keeps the copy out of git status
+            └── .a2a-wrapper.json      ← says which agents need it
 ```
+
+What to know:
+
+- **Check at start.** The wrapper asks Codex which skills it loaded (`skills/list` of `codex app-server`, without a login or a model call). If a configured skill is missing, the server does not start. The log also lists the other skills Codex found, with their folders. If Codex gives no answer, the log has a warning and the server starts.
+- **Skills of the user.** Codex also loads skills from the home folder of the user running the server (`~/.agents/skills` and `$CODEX_HOME/skills`), and the ones it brings along.
+- **Sharing a folder.** Several agents can use one workspace. Each has its own instructions and skills, also when two agents have different skills with the same name. The skills of other agents in `.agents/skills` are switched off for each turn (`skills.config`). A skill you take out of the config is removed at the next start, unless another agent needs it. The same happens when you delete the whole block.
+- **Length of the instructions.** Codex gets them on its command line. On Windows there is room for about 30,000 characters in all, where a quote counts as 4 and a line break as 2. On Linux and macOS it is 128 KiB. With longer instructions the server does not start.
+- **Changes.** A running server keeps the instructions and skills it started with. Codex keeps the instructions of a conversation when it resumes it, so changed instructions apply to new conversations.
+- **Skill descriptions.** With skills in the config, the wrapper passes `features.omit_skill_descriptions=false`, so that the model sees what a skill is for and not only its name. A value in `codex.configOverrides.features` wins.
+- **Scripts.** Scripts of a skill run as any other command, inside `codex.sandboxMode`: in `read-only` they cannot write files. On Windows Codex refuses to run them until its [Windows sandbox](https://developers.openai.com/codex/windows) is set up (`windows.sandbox` in Codex's `config.toml` or in `codex.configOverrides`), except with `danger-full-access`. The wrapper logs a warning when that affects a configured skill.
+
+`--fetch-skills` fetches and checks everything the block names, prints where each skill came from and exits. The workspace does not have to exist for it, so it can run while an image is built:
+
+```bash
+a2a-codex --config config.json --fetch-skills
+```
+
+### The old `memory` block
+
+`memory` is the old name for the instructions and skills of this block. It still works. A missing file, or a skill that Codex did not load, is only a warning with it. Its skills overwrite a folder of the same name in `.agents/skills` of the workspace, with a warning. Instructions that are too long for the command line replace the text of `AGENTS.md` in the workspace. Codex reads the first 32 KiB of that file, unless `project_doc_max_bytes` in `codex.configOverrides` is higher.
+
+Earlier versions copied the instructions and skills into the workspace. Delete what is left of that:
+
+- `AGENTS.md`, if its text is that of your instructions file. Otherwise Codex gets the text twice.
+- When you move to `workspace`: the folder `.agents/skills/<name>` of each configured skill, if it has no `.a2a-wrapper.json` in it. With `workspace`, the server does not start while the old copy differs from the configured skill.
 
 ## MCP Support Matrix
 
@@ -474,6 +511,7 @@ Options:
   --stream-artifacts           Stream artifact chunks (spec-correct, streaming clients)
   --no-stream-artifacts        Buffer artifacts — Inspector-compatible (default)
   --log-level <level>          Log level: debug | info | warn | error  (default: info)
+  --fetch-skills               Fetch and check what the "workspace" block names, print it and exit (no server)
   --help                       Show this help message
   --version                    Show version
 ```
@@ -595,7 +633,7 @@ kill $SERVER_PID
 - **Buffered mode is the safe default.** `streamArtifactChunks: false` is the default. Some A2A clients (including the A2A Inspector) work best with complete, non-appending artifacts. Enable streaming only if your client handles `append: true` artifact updates.
 - **MCP config is baked at startup.** MCP servers are registered with the Codex SDK at construction time. Runtime MCP registration is not possible — all servers must be declared in `config.json` before the agent starts.
 - **One thread per A2A context.** Each A2A `contextId` maps to exactly one Codex thread (resumed by id, also after a restart when the run store is durable). Turns within a context are serialized by core's lane. Concurrent turns on the same context are queued, not parallelized.
-- **No steering, no approvals.** The exec SDK cannot talk to a running turn and cannot ask a person: `steer` is answered by core with an honest `queued` (`steer-unsupported`) and `interrupt` aborts the turn; the `interactions` section only knows `auto` and `allow-all`, and there is no `input-required`. Both would need Codex's experimental app-server protocol, which this wrapper does not use.
+- **No steering, no approvals.** The exec SDK cannot talk to a running turn and cannot ask a person: `steer` is answered by core with an honest `queued` (`steer-unsupported`) and `interrupt` aborts the turn; the `interactions` section only knows `auto` and `allow-all`, and there is no `input-required`. Both would need Codex's experimental app-server protocol, which this wrapper does not use for turns.
 - **`timeouts.prompt` is not applied** (it never was for Codex): a turn runs until Codex ends it or the task is canceled.
 - **Text only.** Only the text parts of a message are sent to Codex; file and data parts are ignored. The answer is one text artifact; there is no structured (JSON schema) output.
 - **No cost in usage.** `x-usage` has token counts only.

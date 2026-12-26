@@ -10,10 +10,11 @@ import type { AgentConfig } from "./types.js";
 /**
  * Default configuration values with all required sections populated.
  *
- * Fields that are genuinely optional at runtime (`memory`, `configDir`) are
+ * Fields that are genuinely optional at runtime (`workspace`, `memory`, `configDir`) are
  * typed as `undefined` here rather than hidden behind an unsafe cast.
  */
-export type DefaultAgentConfig = Omit<Required<AgentConfig>, "memory" | "configDir" | "subAgents" | "otel" | "interactions"> & {
+export type DefaultAgentConfig = Omit<Required<AgentConfig>, "workspace" | "memory" | "configDir" | "subAgents" | "otel" | "interactions"> & {
+  workspace: undefined;
   memory: undefined;
   configDir: undefined;
   subAgents: undefined;
@@ -72,6 +73,7 @@ export const DEFAULTS: Readonly<DefaultAgentConfig> = Object.freeze({
     enabled: true,
     transport: "a2a",
   },
+  workspace: undefined,
   memory: undefined,
   configDir: undefined,
   subAgents: undefined,

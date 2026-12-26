@@ -262,12 +262,14 @@ describe("Test 2d — a2a-opencode Runtime Preservation", () => {
     // otherwise guards against.
     // The injectable task store (#135) adds __tests__/task-store-option.test.ts: also deliberate.
     // The allow-all mode adds __tests__/allow-all.test.ts, __tests__/shipped-configs.test.ts and opencode/allow-all.ts: also deliberate.
+    // The workspace block adds opencode/workspace.ts, __tests__/workspace.test.ts and __tests__/client-workspace.test.ts: also deliberate.
     expect(relativePaths).toEqual([
       "__tests__/allow-all.test.ts",
       "__tests__/backend-factory.test.ts",
       "__tests__/client-v2-inbox.test.ts",
       "__tests__/client-v2-usage.test.ts",
       "__tests__/client-v2.test.ts",
+      "__tests__/client-workspace.test.ts",
       "__tests__/common-env.test.ts",
       "__tests__/config-docs.test.ts",
       "__tests__/config-schema.test.ts",
@@ -294,6 +296,7 @@ describe("Test 2d — a2a-opencode Runtime Preservation", () => {
       "__tests__/sub-agents.test.ts",
       "__tests__/task-store-option.test.ts",
       "__tests__/v2-detection.test.ts",
+      "__tests__/workspace.test.ts",
       "cli.ts",
       "config/defaults.ts",
       "config/index.ts",
@@ -316,6 +319,7 @@ describe("Test 2d — a2a-opencode Runtime Preservation", () => {
       "opencode/turn.ts",
       "opencode/types.ts",
       "opencode/usage.ts",
+      "opencode/workspace.ts",
       "server/index.ts",
       "utils/deferred.ts",
       "utils/logger.ts",
@@ -337,6 +341,6 @@ describe("Test 2d — a2a-opencode Runtime Preservation", () => {
     }
 
     // Verify the number of files matches our expected count
-    expect(Object.keys(hashMap)).toHaveLength(57);
+    expect(Object.keys(hashMap)).toHaveLength(60);
   });
 });

@@ -25,6 +25,7 @@ Each package's `CHANGELOG.md` has the complete list of changes. This page is the
 
 ## What is new
 
+- One `workspace` block for the agent's folder, base instructions and skills, for every wrapper and the ACP bridge. It replaces `memory` ([guide](workspace-and-skills.md#from-memory-to-workspace)). An unchanged `memory` block goes on working and now reaches the agent in every wrapper. Delete the copies of your instructions that earlier versions left in the workspace: `CLAUDE.md`, `AGENTS.md` or `.github/copilot-instructions.md`, if you did not write them yourself. If the project has its own text there, get that back from its repository instead
 - Messages to a running task: `queue`, `steer`, `interrupt` ([guide](running-tasks.md))
 - Permission prompts and questions through the A2A client: the `interactions` section (Copilot, Claude, OpenCode; Antigravity from 1.1.0). `interactions.mode: "allow-all"` (all five, from core 3.1 and the wrapper minors) is the opposite: nobody is ever asked
 - Sessions bound to a `contextId` in a store, and the `runStore` / `taskStore` options ([guide](restarts-and-persistence.md))
@@ -100,7 +101,7 @@ The same change in all five packages.
 | `buildAgentCard` returns the SDK's `AgentCard` type | Returns core's own `AgentCard` type. The served card is unchanged |
 | The wrappers depend on `@a2a-js/sdk` | They do not. Add it to your own dependencies if your code imports it |
 
-Two things that are not obvious when embedding: `resolveConfig` does not set `configDir` (the CLI does, and relative `memory` paths depend on it), and the OpenTelemetry SDK is only started by the CLI. In your own program, start it yourself and call `setOtelTracer`.
+Two things that are not obvious when embedding: `resolveConfig` does not set `configDir` (the CLI does; relative paths in `memory`, and in a `workspace` block you build in code, start from it), and the OpenTelemetry SDK is only started by the CLI. In your own program, start it yourself and call `setOtelTracer`.
 
 ### Using core as a library
 

@@ -12,6 +12,7 @@
     "test": "turbo run test",
     "typecheck": "turbo run typecheck",
     "check:examples": "node --test scripts/check-examples/examples.test.mjs",
+    "check:workspace": "node --test scripts/check-workspace/claude.test.mjs scripts/check-workspace/codex.test.mjs scripts/check-workspace/copilot.test.mjs scripts/check-workspace/opencode.test.mjs scripts/check-workspace/antigravity.test.mjs scripts/check-workspace/acp.test.mjs scripts/check-workspace/shared.test.mjs",
     "check:claims": "node scripts/check-docs-claims.mjs && node scripts/at-a-glance.mjs --check",
     "clean": "turbo run clean",
     "changeset": "changeset",

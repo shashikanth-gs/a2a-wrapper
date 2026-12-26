@@ -321,8 +321,8 @@ describe("start-up", () => {
       mut(c);
       return new CodexProvider(c, { clientFactory: () => new FakeCodex([]) }).initialize();
     };
-    await expect(mk((c) => (c.codex.workingDirectory = ""))).rejects.toThrow(/workingDirectory is required/);
-    await expect(mk((c) => (c.codex.workingDirectory = "/no/such/dir-a2a"))).rejects.toThrow(/does not exist/);
+    await expect(mk((c) => (c.codex.workingDirectory = ""))).rejects.toThrow("No workspace folder: set workspace.directory (or codex.workingDirectory)");
+    await expect(mk((c) => (c.codex.workingDirectory = "/no/such/dir-a2a"))).rejects.toThrow(/workspace folder ".*dir-a2a" does not exist \(workspace\.directory or codex\.workingDirectory\)/);
     await expect(mk((c) => (c.codex.approvalPolicy = "on-request"))).rejects.toThrow(/on-request/);
     await expect(mk((c) => (c.codex.approvalPolicy = "untrusted"))).rejects.toThrow(/untrusted/);
     await expect(mk((c) => (c.codex.sandboxMode = "nope" as never))).rejects.toThrow(/Invalid sandboxMode/);
@@ -333,7 +333,7 @@ describe("start-up", () => {
     const { server } = serve(ctx.config, []);
     const task = summarizeTask(await server.send({ text: "x", contextId: "ctx-e" }));
     expect(task.state).toBe("failed");
-    expect(task.text).toMatch(/workingDirectory is required/);
+    expect(task.text).toMatch(/No workspace folder: set workspace\.directory/);
   });
 
   it("shutdown stops a running turn's CLI process", async () => {

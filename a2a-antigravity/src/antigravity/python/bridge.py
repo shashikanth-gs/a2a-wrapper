@@ -57,6 +57,8 @@ ask_limits: dict[str, float] = {}
 # schedules, and any tool these lists do not know) is asked about.
 UNASKED_TOOLS = frozenset({"finish", "ask_question"})
 READ_TOOLS = frozenset({"view_file", "list_directory", "search_directory", "find_file"})
+# How the harness looks up a skill it was given, by name. Not asked about when the wrapper handed skills over.
+SKILL_LOOKUP = "skill_lookup"
 _PATH_KEY = re.compile(r"path|directory|uri", re.IGNORECASE)
 stdout_lock = asyncio.Lock()
 # The protocol channel. main() moves it to a private file descriptor.
@@ -227,11 +229,29 @@ def _named_paths(value: Any, path_like: bool = False) -> list[Any]:
 
 
 def _reads_inside(args: dict[str, Any], roots: list[str]) -> bool:
-  """Whether the call names at least one path and all of them are certainly in a configured workspace. The harness itself
-  does not contain reads (seen live), so anything else is asked about."""
+  """Whether the call names at least one path and all of them are certainly in a configured workspace, or in a skill the
+  wrapper handed over. The harness itself does not contain reads (seen live), so anything else is asked about."""
   named = _named_paths(args)
-  if not roots or not named:
-    return False
+  return bool(roots) and bool(named) and _all_inside(named, roots)
+
+
+def _looks_up_skill(args: dict[str, Any], skill_roots: list[str]) -> bool:
+  """Whether a skill lookup stays with the skills the wrapper handed over. It gives names; anything in it that could be a
+  path has to be in the folder of one of them."""
+
+  def texts(value: Any) -> list[str]:
+    if isinstance(value, dict):
+      return [t for v in value.values() for t in texts(v)]
+    if isinstance(value, (list, tuple)):
+      return [t for v in value for t in texts(v)]
+    return [value] if isinstance(value, str) else []
+
+  path_like = [t for t in texts(args) if "/" in t or "\\" in t or t.strip().startswith(".")]
+  return bool(skill_roots) and _all_inside([*_named_paths(args), *path_like], skill_roots)
+
+
+def _all_inside(paths: list[Any], roots: list[str]) -> bool:
+  """Whether every one is certainly a path in one of the folders, with all links resolved."""
   real_roots = [os.path.normcase(os.path.realpath(r)) for r in roots]
 
   def inside(value: Any) -> bool:
@@ -244,10 +264,10 @@ def _reads_inside(args: dict[str, Any], roots: list[str]) -> bool:
       return False
     return any(real == root or real.startswith(root.rstrip(os.sep) + os.sep) for root in real_roots)
 
-  return all(inside(v) for v in named)
+  return all(inside(v) for v in paths)
 
 
-def _gated_policies(policy: Any, cfg: dict[str, Any] | None, session_id: str, roots: list[str]) -> list[Any]:
+def _gated_policies(policy: Any, cfg: dict[str, Any] | None, session_id: str, workspaces: list[str], skill_roots: list[str]) -> list[Any]:
   """The policies of a session that asks.
 
   An explicit deny stays a deny. No allow rule reaches the SDK, so that every other call comes to the handler: the
@@ -274,7 +294,9 @@ def _gated_policies(policy: Any, cfg: dict[str, Any] | None, session_id: str, ro
     if server is None and tool in UNASKED_TOOLS:
       return True
     args = _dump(getattr(tool_call, "args", None) or {})
-    if server is None and tool in READ_TOOLS and isinstance(args, dict) and _reads_inside(args, roots):
+    if server is None and tool in READ_TOOLS and isinstance(args, dict) and _reads_inside(args, [*workspaces, *skill_roots]):
+      return True
+    if server is None and tool == SKILL_LOOKUP and isinstance(args, dict) and _looks_up_skill(args, skill_roots):
       return True
     answer = await _ask(session_id, {
         "kind": "permission_request",
@@ -447,7 +469,7 @@ def _build_local_config(bridge_config: dict[str, Any], conversation_id: str | No
   if interactions.get("permissions"):
     if interactions.get("askTimeoutMs"):
       ask_limits[session_id] = interactions["askTimeoutMs"] / 1000
-    policies = _gated_policies(policy, ag.get("policies"), session_id, _workspaces(ag) or [])
+    policies = _gated_policies(policy, ag.get("policies"), session_id, _workspaces(ag) or [], bridge_config.get("skillRoots") or [])
     if interactions.get("questions") and not _denied_by_rules(_gate_rules(ag.get("policies")), "ask_question", None):
       capabilities = _with_question_tool(types, capabilities)
       hooks = [_question_hook(types, session_id)]

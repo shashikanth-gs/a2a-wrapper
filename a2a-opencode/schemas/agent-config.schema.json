@@ -160,7 +160,7 @@
           "description": "Agent card identity & capabilities"
         },
         "configDir": {
-          "description": "Directory containing the agent's config.json file. Populated automatically by the CLI scaffold when a config file path is provided. Used by the materializer for resolving relative paths in memory config.",
+          "description": "Directory containing the agent's config.json file. Populated automatically by the CLI scaffold when a config file path is provided. Relative paths in `workspace` and `memory` start from it.",
           "type": "string"
         },
         "events": {
@@ -188,7 +188,8 @@
         },
         "memory": {
           "$ref": "#/definitions/MemoryConfig",
-          "description": "Optional memory configuration for persisting instructions and skills. When present, the materializer writes these to backend-specific paths in the workspace directory during provider initialization."
+          "deprecated": "Use `workspace`.",
+          "description": "The old name for the instructions and skills of  {@link  workspace } ."
         },
         "opencode": {
           "$ref": "#/definitions/OpenCodeConfig",
@@ -213,6 +214,17 @@
         "timeouts": {
           "$ref": "#/definitions/TimeoutConfig",
           "description": "Timeout settings"
+        },
+        "workspace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/definitions/WorkspaceConfig"
+            }
+          ],
+          "description": "What the agent works in and what it is given: the folder, base instructions and skills. The same shape for every wrapper, and added to what the project in the folder has. A string is the path of a JSON file with the block, so that several agents can share one."
         }
       },
       "required": [
@@ -279,6 +291,51 @@
           "type": "boolean"
         }
       },
+      "type": "object"
+    },
+    "GitSkillSource": {
+      "additionalProperties": false,
+      "description": "Skills from a Git repository.",
+      "properties": {
+        "git": {
+          "description": "Repository URL: `https://`, `ssh://` or `git@host:owner/repo`. Supports `${ENV_VAR}`.",
+          "type": "string"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "description": "A skill folder in the repository, or a folder that contains skill folders; one or several. Without it: the repository itself if it is a skill, else the skills in its `skills` folder, else those in its top-level folders."
+        },
+        "ref": {
+          "description": "A tag, a branch or a full commit id. Without it, the latest commit of the default branch. A tag, a branch and the default are looked up again at every start; a commit never changes. The log always names the commit that was used.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "git"
+      ],
+      "type": "object"
+    },
+    "InlineInstructions": {
+      "additionalProperties": false,
+      "description": "Instructions written in the config itself.",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
       "type": "object"
     },
     "InteractionsConfig": {
@@ -1098,6 +1155,42 @@
         "steerAck": {
           "description": "How long a steered message waits for an OpenCode 2.x server to say it delivered it into the running turn, in ms (default: 5_000). Without the signal the message is answered as queued (and settled when the server delivers it).",
           "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "WorkspaceConfig": {
+      "additionalProperties": false,
+      "description": "What the agent works in and what it is given. The same shape for every wrapper.",
+      "properties": {
+        "directory": {
+          "description": "The folder the agent works in. Relative paths start from the config file's folder. Supports `${ENV_VAR}`.",
+          "type": "string"
+        },
+        "instructions": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/definitions/InlineInstructions"
+            }
+          ],
+          "description": "Base instructions for the agent: the path of a markdown file, or `{ \"text\": \"...\" }`. Added to the agent's own prompt and to the project's own instruction files, never replacing them."
+        },
+        "skills": {
+          "description": "Skills the agent gets, next to the ones the project has. A string is a local skill folder, or a folder that contains skill folders. An object is skills from a Git repository.",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/definitions/GitSkillSource"
+              }
+            ]
+          },
+          "type": "array"
         }
       },
       "type": "object"

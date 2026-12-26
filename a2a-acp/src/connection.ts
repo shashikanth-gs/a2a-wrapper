@@ -1,6 +1,7 @@
 import { execFile, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { once } from "node:events";
-import { join } from "node:path";
+import { closeSync, openSync, readSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
 import spawn from "cross-spawn";
 import { Readable, Writable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
@@ -8,6 +9,7 @@ import {
   client, methods, ndJsonStream, PROTOCOL_VERSION,
   type ClientApp, type ClientConnection, type InitializeResponse,
 } from "@agentclientprotocol/sdk";
+import { findProgram, isProgram } from "@a2a-wrapper/core";
 import { childEnvironment, validateLaunchConfig, type AcpLaunchConfig } from "./config.js";
 
 export class AcpConnectionError extends Error {
@@ -29,6 +31,65 @@ function exitsWithin(exit: Promise<void>, timeoutMs: number): Promise<boolean> {
 
 /** The configured `acp.authMethod` could not be used. */
 export class AcpAuthError extends Error {}
+
+/**
+ * The program to start, and what goes in front of its arguments.
+ *
+ * On Windows nothing may be left for Windows or cross-spawn to look up: both would look in the workspace first. So a command
+ * becomes a full path here, and so does the interpreter that the first line of a script names.
+ */
+function resolveCommand(command: string, workspace: string, env: NodeJS.ProcessEnv): { program?: string; first: string[] } {
+  if (process.platform !== "win32") return { program: command, first: [] };
+  const lookUp = (name: string) => (/[\\/:]/.test(name) ? withExtension(resolve(workspace, name), env) : findProgram(name, { env, scripts: true }));
+  let program = lookUp(command);
+  let first: string[] = [];
+  // Not as documented, but `cmd` has always taken `agent --config "./a b.json"` apart. A slash in there makes no path of it.
+  const [word = "", ...rest] = (command.match(/(?:"[^"]*"?|[^\s"])+/g) ?? []).map((part) => part.replaceAll('"', ""));
+  if (program === undefined || (!/[\\/:]/.test(word) && !isProgram(program))) {
+    program = lookUp(word);
+    first = rest;
+  }
+  // The interpreter of a script can be a script, too. Not without end.
+  for (let depth = 0; program !== undefined && depth < 5; depth++) {
+    const [interpreter, ...options] = firstLineOf(program);
+    if (interpreter === undefined) break;
+    first = [...options, program, ...first];
+    program = lookUp(interpreter);
+  }
+  return { program, first };
+}
+
+/** npm puts `agent` (a shell script), `agent.cmd` and `agent.ps1` side by side. A path to the first one means the second. */
+function withExtension(file: string, env: NodeJS.ProcessEnv): string {
+  if (basename(file).includes(".")) return file;
+  const extensions = Object.entries(env).find(([key]) => key.toUpperCase() === "PATHEXT")?.[1] || ".COM;.EXE;.BAT;.CMD";
+  return extensions.split(";").filter(Boolean).map((extension) => file + extension).find(isProgram) ?? file;
+}
+
+/** `["node"]` for a script that begins with `#!/usr/bin/env node`: the interpreter and its options. Empty for anything else. */
+function firstLineOf(program: string): string[] {
+  if (/\.(?:exe|com)$/i.test(program)) return [];
+  const start = Buffer.alloc(512);
+  try {
+    const file = openSync(program, "r");
+    try {
+      readSync(file, start, 0, start.length, 0);
+    } finally {
+      closeSync(file);
+    }
+  } catch {
+    return [];
+  }
+  const line = /^#![ \t]*([^\r\n\0]+)/.exec(start.toString("utf8"))?.[1]?.trim();
+  if (!line) return [];
+  // A Windows path can have spaces in it.
+  const [, windows, more = ""] = /^"?([a-z]:[\\/].*?\.exe)"?(?:[ \t]+(.*))?$/i.exec(line) ?? [];
+  if (windows !== undefined) return [windows, ...more.split(/[ \t]+/).filter(Boolean)];
+  const [first, ...options] = line.split(/[ \t]+/);
+  const name = first!.split("/").pop()!;
+  if (name !== "env") return [name, ...options];
+  return options[0] === "-S" ? options.slice(1) : options;
+}
 
 /**
  * Kill a Windows process and everything it started. Windows has no process groups and finds descendants through their
@@ -81,11 +142,14 @@ export class AcpProcess {
     await validateLaunchConfig(config);
     signal?.throwIfAborted();
     let child: ChildProcessWithoutNullStreams;
+    const env = childEnvironment(config.inheritEnv);
+    const { program, first } = resolveCommand(config.command, config.workingDirectory!, env);
+    if (program === undefined) throw new AcpConnectionError("spawn", "ACP process could not start (executable not found).");
     try {
       // cross-spawn starts an executable directly, and on Windows can also start the .cmd shim npm installs for a CLI.
-      child = spawn(config.command, [...(config.args ?? [])], {
+      child = spawn(program, [...first, ...(config.args ?? [])], {
         cwd: config.workingDirectory,
-        env: childEnvironment(config.inheritEnv),
+        env,
         detached: process.platform !== "win32",
         windowsHide: true,
         stdio: "pipe",

@@ -22,4 +22,5 @@ export type {
   McpStdioServerConfig,
   CustomAgentConfig,
   InteractionsConfig,
+  WorkspaceConfig,
 } from "./types.js";

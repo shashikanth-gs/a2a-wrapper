@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { createRequire } from "node:module";
 import { parseArgs } from "node:util";
-import { bootstrapOtelSdkFromConfig, parseCommonArgs, shutdownOtelSdk } from "@a2a-wrapper/core";
+import { bootstrapOtelSdkFromConfig, fetchSkills, parseCommonArgs, shutdownOtelSdk } from "@a2a-wrapper/core";
 import { createA2AServer, loadAgentConfig } from "./index.js";
 import { AcpProcess } from "./connection.js";
 
@@ -15,13 +15,15 @@ async function main(): Promise<void> {
       port: { type: "string", short: "p" },
       hostname: { type: "string" },
       check: { type: "boolean" },
+      "fetch-skills": { type: "boolean" },
       help: { type: "boolean", short: "h" },
       version: { type: "boolean", short: "v" },
     },
   });
   if (values.help) {
-    console.log("Usage: a2a-acp --agent-json <file> [--port <number>] [--hostname <address>] [--check]");
+    console.log("Usage: a2a-acp --agent-json <file> [--port <number>] [--hostname <address>] [--check] [--fetch-skills]");
     console.log("Use --check to verify the ACP handshake and exit without opening an A2A server.");
+    console.log("Use --fetch-skills to fetch and check the skills of the workspace block, print them and exit.");
     return;
   }
   if (values.version) {
@@ -32,6 +34,11 @@ async function main(): Promise<void> {
   const { configPath, overrides } = parseCommonArgs(values);
   if (!configPath) throw new Error("Provide an operator configuration with --agent-json.");
   const config = loadAgentConfig(configPath);
+  if (values["fetch-skills"]) {
+    const { workspace, configDir } = config;
+    console.log(await fetchSkills({ workspace, configDir }));
+    return;
+  }
   if (values.check) {
     const { process: child } = await AcpProcess.connect(config.acp);
     await child.close();

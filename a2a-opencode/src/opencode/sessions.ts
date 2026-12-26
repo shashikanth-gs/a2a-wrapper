@@ -107,3 +107,8 @@ export function sessionPermissions(opts: { ask: boolean; autoApprove: boolean })
   if (opts.ask) return ASK_PERMISSIONS;
   return opts.autoApprove ? AUTO_ALLOW_PERMISSIONS : undefined;
 }
+
+/** These rules, and none of these skills. The last rule that matches counts, so they come last. */
+export function withoutSkills(rules: PermissionRuleset | undefined, names: string[]): PermissionRuleset | undefined {
+  return names.length === 0 ? rules : [...(rules ?? []), ...names.map((pattern) => ({ permission: "skill", pattern, action: "deny" as const }))];
+}

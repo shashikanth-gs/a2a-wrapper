@@ -4,7 +4,7 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -130,6 +130,66 @@ describe.skipIf(!python)("interactions through the real bridge, fake SDK", { tim
     } finally {
       delete process.env["FAKE_SDK_ARGS"];
     }
+  });
+
+  describe("the skills of the workspace block", () => {
+    /** A tool call in a session that was given the skill in `<dir>/skills/demo`; what is asked about is denied. */
+    async function call(tool: string, args: Record<string, unknown>, given = true): Promise<string> {
+      ctx.config.interactions = denyAsked;
+      process.env["FAKE_SDK_ARGS"] = JSON.stringify(args);
+      const bridge = new BridgeClient(ctx.config);
+      try {
+        await bridge.openSession("s", given ? { settings: { antigravity: { skillsPaths: [skill()] }, skillRoots: [skill()] } } : {});
+        let text = "";
+        await bridge.run("s", "t", `tool ${tool}`, (e) => {
+          if (e.kind === "text_delta") text += e.text;
+          if (e.kind === "permission_request") return bridge.answer(e.taskId, e.askId, { approved: false });
+        });
+        return /=(ran|blocked);/.exec(text)![1];
+      } finally {
+        delete process.env["FAKE_SDK_ARGS"];
+        await bridge.shutdown();
+      }
+    }
+    const skill = () => join(dir, "skills", "demo");
+    beforeEach(() => {
+      for (const name of ["demo", "demo-other"]) {
+        mkdirSync(join(dir, "skills", name), { recursive: true });
+        writeFileSync(join(dir, "skills", name, "SKILL.md"), "x");
+      }
+    });
+
+    it.each([
+      ["view_file", "a file of the skill", () => ({ AbsolutePath: join(skill(), "SKILL.md") }), "ran"],
+      ["view_file", "the same as a URI", () => ({ AbsolutePath: pathToFileURL(join(skill(), "SKILL.md")).href }), "ran"],
+      ["list_directory", "the skill folder", () => ({ DirectoryPath: skill() }), "ran"],
+      ["view_file", "a folder that only starts with the same name", () => ({ AbsolutePath: join(`${skill()}-other`, "SKILL.md") }), "blocked"],
+      ["view_file", "a way out of the skill", () => ({ AbsolutePath: `${skill()}/../demo-other/SKILL.md` }), "blocked"],
+      ["list_directory", "the folder above", () => ({ DirectoryPath: join(dir, "skills") }), "blocked"],
+      ["create_file", "a write into the skill", () => ({ TargetFile: join(skill(), "new.md"), path: join(skill(), "new.md") }), "blocked"],
+      ["run_command", "a script of the skill", () => ({ command_line: "x", path: skill() }), "blocked"],
+      ["skill_lookup", "names", () => ({ operation: "OPERATION_LOOKUP_SKILLS", requested_skill_names: ["demo"] }), "ran"],
+      ["skill_lookup", "no arguments", () => ({}), "ran"],
+      ["skill_lookup", "a file of the skill", () => ({ requested: [join(skill(), "SKILL.md")] }), "ran"],
+      ["skill_lookup", "a path outside in place of a name", () => ({ requested_skill_names: ["../../secret"] }), "blocked"],
+      ["skill_lookup", "an absolute path outside", () => ({ file: outside }), "blocked"],
+    ])("%s of %s: %s", async (tool, _name, args, outcome) => {
+      expect(await call(tool, args())).toBe(outcome);
+    });
+
+    it("a link in the skill that leads out of it is asked about", async () => {
+      symlinkSync(join(dir, "skills", "demo-other"), join(skill(), "link"), "junction");
+      expect(await call("view_file", { AbsolutePath: join(skill(), "link", "SKILL.md") })).toBe("blocked");
+    });
+
+    it("without skills from the block both are asked about, as before", async () => {
+      expect(await call("view_file", { AbsolutePath: join(skill(), "SKILL.md") }, false)).toBe("blocked");
+      expect(await call("skill_lookup", { requested_skill_names: ["demo"] }, false)).toBe("blocked");
+    });
+
+    it("an MCP tool called skill_lookup is not the harness's", async () => {
+      expect(await call("skill_lookup srv", { requested_skill_names: ["demo"] })).toBe("blocked");
+    });
   });
 
   it("a request nobody answers is denied by the bridge's own backstop", { timeout: 30_000 }, async () => {

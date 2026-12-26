@@ -10,8 +10,8 @@
  */
 
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { substituteEnvTokensInString, substituteEnvTokensInRecord, normalizeModel, commonEnvOverrides, parseInteractionMode } from "@a2a-wrapper/core";
+import { dirname, resolve } from "node:path";
+import { applyWorkspaceBlock, substituteEnvTokensInString, substituteEnvTokensInRecord, normalizeModel, commonEnvOverrides, parseInteractionMode } from "@a2a-wrapper/core";
 import { DEFAULTS } from "./defaults.js";
 import { assertAllowAllCompatible } from "../claude/allow-all.js";
 import type { AgentConfig, ClaudeEffortLevel, McpServerConfig } from "./types.js";
@@ -118,7 +118,10 @@ export function resolveConfig(
   let written: Record<string, unknown> = {};
 
   if (configFilePath) {
-    const fileConfig = loadConfigFile(configFilePath);
+    const fileConfig = applyWorkspaceBlock(loadConfigFile(configFilePath), dirname(resolve(configFilePath)), {
+      name: "claude",
+      directoryKey: "workingDirectory",
+    });
     merged = deepMerge(merged, fileConfig as unknown as Record<string, unknown>);
     written = deepMerge(written, fileConfig as unknown as Record<string, unknown>);
   }

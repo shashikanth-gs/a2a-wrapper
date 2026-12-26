@@ -21,6 +21,7 @@
 
 export { LogLevel, Logger, createLogger } from "./utils/logger.js";
 export { type Deferred, createDeferred, sleep } from "./utils/deferred.js";
+export { findProgram, isProgram, type FindProgramOptions } from "./utils/find-program.js";
 export { deepMerge, substituteEnvTokens, substituteEnvTokensInString, substituteEnvTokensInRecord } from "./utils/deep-merge.js";
 
 // ─── Configuration ──────────────────────────────────────────────────────────
@@ -126,6 +127,40 @@ export {
   WELL_KNOWN_PATHS,
   resolveMemoryPath,
 } from "./memory/index.js";
+
+// ─── Workspace ──────────────────────────────────────────────────────────────
+
+export type {
+  WorkspaceConfig,
+  GitSkillSource,
+  InlineInstructions,
+  SkillSource,
+  PreparedSkill,
+  PreparedWorkspace,
+  LoadedSkill,
+  PrepareOptions,
+  PlaceOptions,
+  SkillReport,
+} from "./workspace/index.js";
+
+export {
+  applyWorkspaceBlock,
+  prepareWorkspace,
+  describeSource,
+  assembleSkills,
+  defaultStateDir,
+  fetchSkills,
+  readProjectInstructions,
+  joinInstructions,
+  findProjectSkills,
+  besideConfigured,
+  placeSkills,
+  skillsOfOthers,
+  nameInWorkspace,
+  isSameSkill,
+  agentId,
+  confirmSkills,
+} from "./workspace/index.js";
 
 // ─── Sub-Agents ─────────────────────────────────────────────────────────────
 

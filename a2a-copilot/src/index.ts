@@ -26,6 +26,7 @@ export type {
   McpStdioServerConfig,
   CustomAgentConfig,
   InteractionsConfig,
+  WorkspaceConfig,
 } from "./config/types.js";
 export { DEFAULTS } from "./config/defaults.js";
 export type { DefaultAgentConfig } from "./config/defaults.js";

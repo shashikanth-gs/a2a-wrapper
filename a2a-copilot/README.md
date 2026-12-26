@@ -66,13 +66,15 @@ GitHub Copilot is a production-grade agent. It already handles multi-step planni
   - [HTTP / SSE server](#http--sse-server)
   - [Authenticated remote servers (custom headers)](#authenticated-remote-servers-custom-headers)
   - [stdio server (child process)](#stdio-server-child-process)
-- [Memory Persistence](#memory-persistence)
-  - [Config](#config)
-  - [Instructions](#instructions)
-  - [Skills](#skills)
-  - [Where files are written](#where-files-are-written)
-  - [`agentCard.skills` vs `memory.skills`](#agentcardskills-vs-memoryskills)
-  - [Example](#example)
+- [Workspace, Instructions and Skills](#workspace-instructions-and-skills)
+  - [What Copilot gets](#what-copilot-gets)
+  - [The project's own files](#the-projects-own-files)
+  - [Check at start](#check-at-start)
+  - [Several agents in one folder](#several-agents-in-one-folder)
+  - [Fetch skills ahead of time](#fetch-skills-ahead-of-time)
+  - [Limits](#limits)
+  - [The old `memory` block](#the-old-memory-block)
+  - [`agentCard.skills` and `workspace.skills`](#agentcardskills-and-workspaceskills)
 - [Calling Other A2A Agents](#calling-other-a2a-agents)
 - [Event Transport (Observability)](#event-transport-observability)
   - [Default (A2A sideband)](#default-a2a-sideband)
@@ -264,13 +266,14 @@ a2a-copilot [options]
   --advertise-host <host>       Hostname for agent card URLs     (default: localhost)
   --cli-url <url>               External Copilot CLI URL         (default: auto)
   --model <model>               LLM model                        (default: auto = Copilot chooses)
-  --workspace <path>            Workspace directory
+  --workspace <path>            The folder the agent works in     (overrides workspace.directory)
   --agent-name <name>           Agent display name               (default: "Copilot A2A Agent")
   --agent-description <desc>    Agent description
   --stream-artifacts            Stream chunks in real time (A2A spec mode)
   --no-stream-artifacts         Buffer artifacts — Inspector-compatible (default)
   --interactions <mode>         auto | ask | allow-all           (default: auto, see "Permissions and questions")
   --log-level <level>           debug | info | warn | error      (default: info)
+  --fetch-skills                Fetch and check the skills of the "workspace" block, print them and exit
   --help                        Show this help
   --version                     Show version
 ```
@@ -298,7 +301,7 @@ await handle.shutdown();
 
 `createA2AServer` starts listening before it resolves. Two things the CLI does that an embedding program must do itself:
 
-- `resolveConfig` does not set `config.configDir`. Set it to the directory of your config file if you use `memory` (relative memory paths otherwise resolve against `process.cwd()`).
+- `resolveConfig` does not set `config.configDir`. It makes the paths in `workspace` absolute itself. For a config object you build in code, and for `memory`, set `config.configDir` to the folder relative paths start from (default: `process.cwd()`).
 - The OpenTelemetry SDK is only bootstrapped by the CLI. Register your own tracer provider (or call core's `bootstrapOtelSdkFromConfig(config.otel)`) when embedding.
 
 Also exported: `CopilotProvider`, `buildAgentCard`, `interactionPolicyOf`, `registryOptionsOf`, `loadConfigFile`, `loadEnvOverrides`, `DEFAULTS`, `logger` / `Logger` / `LogLevel`, `createDeferred`, `sleep`, and the config types.
@@ -419,7 +422,8 @@ without a warning, so check spelling against the schema.
 | `COPILOT_PROVIDER_TYPE` | BYOK provider type: `openai`\|`azure`\|`anthropic` | `openai` |
 | `COPILOT_PROVIDER_API_KEY` | BYOK API key (omit for local Ollama) | _(unset)_ |
 | `COPILOT_PROVIDER_WIRE_API` | BYOK wire API: `completions`\|`responses` | `completions` |
-| `WORKSPACE_DIR` | Workspace directory | _(empty)_ |
+| `WORKSPACE_DIR` | The folder the agent works in. Overrides `workspace.directory` | _(empty)_ |
+| `A2A_WRAPPER_HOME` | Where the wrapper keeps its copies of skills | `.a2a-wrapper` in the home folder |
 | `STREAM_ARTIFACTS` | Stream chunks in real time (only the value `true` turns it on) | `false` |
 | `INTERACTIONS_MODE` | `auto`, `ask` (ask the A2A client for permissions and questions) or `allow-all` (nobody is ever asked, everything is accepted); any other value is ignored | `auto` |
 | `LOG_LEVEL` | `debug`\|`info`\|`warn`\|`error` | `info` |
@@ -445,7 +449,7 @@ Settings that the example above does not show. All are optional.
 | `server.advertiseProtocol` | `http` | Scheme of the URLs in the agent card (`https` behind a TLS proxy) |
 | `copilot.streaming` | `true` | `false` sends the prompt with one blocking call: no intermediate status text and no `thinking` events |
 | `copilot.systemPromptMode` | `append` | `append` adds `systemPrompt` after Copilot's own system message. `replace` replaces that message with a fixed "deployed agent" preamble (do not name tools, vendor or the prompt) followed by your prompt |
-| `copilot.workspaceDirectory` | _(empty)_ | Working directory of the Copilot runtime and its sessions. Needed for `memory` and for `GET /context` |
+| `copilot.workspaceDirectory` | _(empty)_ | Working directory of the Copilot runtime and its sessions, needed for `GET /context`. The same setting as [`workspace.directory`](#workspace-instructions-and-skills) |
 | `copilot.contextFile` | `context.md` | File in the workspace that `GET /context` returns |
 | `copilot.contextPrompt` | _(empty)_ | Default prompt of `POST /context/build` (the request body may carry its own `prompt`) |
 | `copilot.cliUrl` | _(empty)_ | See [External Copilot CLI](#external-copilot-cli) |
@@ -464,7 +468,7 @@ Settings that the example above does not show. All are optional.
 | `logging.level` | `info` | `debug`, `info`, `warn` or `error` |
 | `agentCard.pushNotifications` | `false` | Push notifications are not implemented; leave it off |
 
-`agentCard.signing`, `interactions`, `memory`, `subAgents` and `otel` are described in their own sections or in the
+`agentCard.signing`, `interactions`, `workspace`, `subAgents` and `otel` are described in their own sections or in the
 [core README](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/packages/core/README.md).
 
 ## Conversations and restarts
@@ -675,7 +679,7 @@ Runs on port `3000`. No external tools. Good starting point for custom agents.
 ./agents/filesystem-assistant/start.sh start
 ```
 
-Runs on port `3001` and connects to the `@modelcontextprotocol/server-filesystem` MCP server (started with `npx -y`, so it needs access to the npm registry). The agent can read, write, and search files inside its `workspace/` directory. Without `start.sh`, set `WORKSPACE_DIR` yourself: the config passes `$WORKSPACE_DIR` to the MCP server.
+Runs on port `3001` and connects to the `@modelcontextprotocol/server-filesystem` MCP server (started with `npx -y`, so it needs access to the npm registry). The agent can read, write, and search files inside its `workspace/` directory. Its base instructions and a skill with a helper script come from the [`workspace` block](#workspace-instructions-and-skills). Without `start.sh`, set `WORKSPACE_DIR` yourself: the config passes `$WORKSPACE_DIR` to the MCP server.
 
 ### Ollama Agent (local / BYOK)
 
@@ -776,80 +780,89 @@ Both `args` and `env` values support env-var substitution — use `${VAR}` (reco
 
 Substitution applies to stdio `args` and `env` and to http/sse `headers` only, not to `url` or `command`. To set a URL from the environment use `MCP_<NAME>_URL` (see [Environment Variables](#environment-variables)).
 
-## Memory Persistence
+## Workspace, Instructions and Skills
 
-Give your agent persistent instructions and skills that survive across sessions. Declare them in config.json and they're materialized into the workspace at startup — the Copilot LLM reads them automatically.
-
-### Config
+The `workspace` block names the folder the agent works in, gives it base instructions and gives it skills. The block is the same for every wrapper.
 
 ```json
 {
-  "memory": {
-    "instructions": "./memory/instructions.md",
-    "skills": ["./memory/skills/code-review"]
+  "workspace": {
+    "directory": "./project",
+    "instructions": "./instructions/base.md",
+    "skills": [
+      "./skills/code-review",
+      { "git": "https://github.com/anthropics/skills", "path": ["skills/pdf", "skills/docx"] }
+    ]
   }
 }
 ```
 
-Paths are relative to the directory containing config.json (when started from the CLI; see [Programmatic API](#programmatic-api)).
-
-Memory is written into the workspace, so it needs one: without `copilot.workspaceDirectory` (`--workspace`, `WORKSPACE_DIR`) the `memory` section is skipped without a message.
-
-### Instructions
-
-A markdown file with project-level instructions, coding conventions, safety rules, or behavioral guidelines. Written to `.github/copilot-instructions.md` in the workspace.
-
-### Skills
-
-Each skill is a directory containing a `SKILL.md` file with YAML frontmatter and optional resource directories:
-
-```
-memory/skills/code-review/
-├── SKILL.md              # Required: frontmatter + instructions
-├── scripts/              # Optional: helper scripts
-├── references/           # Optional: reference docs
-└── assets/               # Optional: static files
-```
-
-**SKILL.md format:**
-
-```markdown
----
-name: code-review
-description: Provides code review guidelines and checklists
-license: MIT
-allowed-tools:
-  - read_file
-  - search_files
----
-
-# Code Review Skill
-
-Detailed instructions for the LLM...
-```
-
-The `name` field must be kebab-case (lowercase + hyphens, max 64 chars). It determines the output directory name under `.github/skills/`.
-
-### Where files are written
-
-| Source | Target in workspace |
+| Setting | Meaning |
 |---|---|
-| `memory.instructions` | `.github/copilot-instructions.md` |
-| `memory.skills[]/SKILL.md` | `.github/skills/<name>/SKILL.md` |
-| `memory.skills[]/scripts/` | `.github/skills/<name>/scripts/` |
+| `directory` | The folder the agent works in. It has to exist. `WORKSPACE_DIR` and `--workspace` override it |
+| `instructions` | The path of a markdown file, or `{ "text": "..." }` |
+| `skills` | A list. A string is a local skill folder, or a folder with skill folders in it. An object is skills from a Git repository: `git`, and optionally `ref` (tag, branch or commit) and `path` |
 
-### `agentCard.skills` vs `memory.skills`
+Paths start from the folder of the config file. `"workspace": "./shared/workspace.json"` reads the block from a file of its own.
 
-These serve different purposes:
+The guide [Workspace, instructions and skills](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/workspace-and-skills.md) describes what is common to all wrappers: Git sources, updates, private repositories and errors. This section describes what is specific to Copilot. [`agents/filesystem-assistant/`](agents/filesystem-assistant/) is an example with instructions, a skill and a helper script.
 
-- **`agentCard.skills`** — External metadata for orchestrators. Advertised in the agent card for discovery and routing.
-- **`memory.skills`** — Internal instructions for the LLM. Never exposed externally. Teaches the LLM *how* to perform tasks.
+### What Copilot gets
 
-Both should be maintained — the agent card tells callers what the agent can do, while memory skills tell the LLM how to do it. Descriptions may differ: agent card skills are high-level and marketing-friendly, memory skills are technical and detailed.
+| From the block | How Copilot gets it |
+|---|---|
+| `directory` | Working directory of the Copilot runtime and of every session |
+| `instructions` | Part of the system message, after `copilot.systemPrompt`. With `systemPromptMode: "replace"` they are inside the persona text |
+| `skills` | Skill folders of the session. The wrapper copies each skill completely into its own folder (`A2A_WRAPPER_HOME`) and names that copy to Copilot |
 
-### Example
+Nothing is written into the workspace.
 
-See [`agents/filesystem-assistant/`](agents/filesystem-assistant/) for a working example with instructions, a skill, and a helper script.
+### The project's own files
+
+The block adds to the project in the folder. The project's files stay active and are never changed.
+
+- **Instruction files.** In `append` mode Copilot loads the project's instruction files by itself. With `systemPromptMode: "replace"` Copilot leaves them out, so the wrapper adds the text of `.github/copilot-instructions.md`, `AGENTS.md` and `CLAUDE.md` in the workspace and, inside a Git repository, in the folders above it up to the root. The order is: `systemPrompt`, the project's files, your `instructions`.
+- **Skills.** Skills in `.github/skills`, `.agents/skills` and `.claude/skills` of the same folders are given to the session next to yours.
+- **Same name twice.** The same skill in both places is used once. If the project has a different skill with the name of one of yours, the server does not start. If that happens while the server runs, it logs a warning and keeps the skills it had.
+- **Changes.** A new conversation, and `POST /context/build`, get the project's files and skills as they are at that moment.
+- **Hooks.** Commands in the project's `.github/hooks` are not run.
+
+Without the `workspace` block, sessions get the project's instruction files in `append` mode and none of its skills.
+
+### Check at start
+
+The wrapper asks Copilot which skills it loaded, without a model call. If one of yours is missing, the server does not start, and the message includes Copilot's reason. For example, Copilot refuses a `description` longer than 1024 characters. The log line `skills loaded` lists your skills and all others the session has. If Copilot cannot be asked, the server starts and logs a warning.
+
+### Several agents in one folder
+
+Agents can share a workspace folder at the same time, also agents of different wrappers. Each Copilot agent gets its own instructions and skills, and none of the others'. Skills that another wrapper put into `.agents/skills` for its agent are left out.
+
+### Fetch skills ahead of time
+
+```bash
+a2a-copilot --config config.json --fetch-skills
+```
+
+This fetches and checks everything the block names, prints it and exits, without starting a server. The exit code is 1 when something is wrong. Use it while you build an image that starts without a network. The workspace folder does not have to exist yet.
+
+### Limits
+
+- Copilot asks for permission to run a script of a skill or to read one of its files, as for any other command or file. [`interactions`](#permissions-and-questions-interactions) decides the answer: the default approves, `ask` puts the request to the A2A client. The wrapper logs a warning when a skill has scripts and an `autoAnswer` rule declines shell commands.
+- With `copilot.cliUrl`, the external Copilot server reads the skill folders itself. It has to run on the same machine, or see the folder `A2A_WRAPPER_HOME` under the same path. Instructions are sent as text and need no shared folder.
+- With `systemPromptMode: "replace"`, only the three files named above are added, as they are written: `@file` imports in them are not followed, and `.github/instructions` is left out.
+
+### The old `memory` block
+
+`memory` is the old name for `instructions` and `skills`. It still works and adds nothing of the project. A missing file, or a skill that Copilot did not load, is only a warning with it.
+
+Earlier versions copied the instructions and skills into the workspace. To Copilot, these copies are files of the project, and they are no longer updated. Delete them, also when you stay with `memory`, if you did not write them yourself:
+
+- `.github/copilot-instructions.md`, if its text is that of your instructions file. Otherwise Copilot gets the text twice.
+- The folder `.github/skills/<name>` of each configured skill, if it has no `.a2a-wrapper.json` in it. With `workspace`, the server does not start while the old copy differs from the configured skill.
+
+### `agentCard.skills` and `workspace.skills`
+
+`agentCard.skills` tells callers what the agent offers. It is part of the public agent card. `workspace.skills` is what the agent itself can use. It is not published.
 
 ## Calling Other A2A Agents
 

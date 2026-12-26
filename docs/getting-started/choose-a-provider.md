@@ -85,7 +85,7 @@ Codex has no approval flow in the exec SDK the wrapper uses: decide up front wha
 |---|---|---|---|---|---|
 | MCP server types | `stdio`, `http`, `sse` | `stdio`, `http` | `local`, `remote` | `stdio`, `http` | `stdio`, `http` |
 | Other A2A agents as tools (`subAgents`) | Yes | Yes | Yes | Yes | Yes (as a stdio MCP server) |
-| Instructions and skills from config (`memory`) | `.github/copilot-instructions.md`, `.github/skills` | `CLAUDE.md` (see the wrapper README for a caveat) | Needs `opencode.projectDirectory` | `AGENTS.md`, `.agents/skills` | `AGENTS.md`, `.antigravity/skills` |
+| [Instructions and skills from config](../guides/workspace-and-skills.md) (`workspace`) | Yes | Yes | Yes; the OpenCode server has to see the same folder | Yes | Yes |
 
 ## Output and accounting
 

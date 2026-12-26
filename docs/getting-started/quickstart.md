@@ -75,7 +75,8 @@ Listens on port 3040.
 
 ```json
 {
-  "acp": { "command": "opencode", "args": ["acp"], "workingDirectory": "/absolute/path/to/your/project" }
+  "acp": { "command": "opencode", "args": ["acp"] },
+  "workspace": { "directory": "/absolute/path/to/your/project" }
 }
 ```
 
@@ -207,7 +208,7 @@ npm run dev -w a2a-copilot -- --config agents/example/config.json
 |---|---|
 | `Model "..." is not available` (Copilot) | Your plan does not include that model. Use `--model auto`. |
 | The server starts but every task fails | Usually credentials. A missing key is only a warning at start-up; the backend rejects the first request. Read the wrapper's log. |
-| `codex.workingDirectory does not exist`, or Codex refuses to run | `--workspace` must exist and be a Git repository. |
+| `The workspace folder "..." does not exist`, or Codex refuses to run | `--workspace` must exist and be a Git repository. |
 | Tasks fail with `Cannot reach OpenCode server` | `opencode serve` is not running at `--opencode-url` (default `http://localhost:4096`). |
 | The server listens on an unexpected address | Check `server.hostname` and `--hostname` first. Native wrappers also read `BIND_HOST` and accept `HOSTNAME` when it holds an IP address or `localhost`. |
 | A flag seems to do nothing | Check the spelling with `--help`. Native wrappers may ignore unknown flags, while `a2a-acp` rejects them. |

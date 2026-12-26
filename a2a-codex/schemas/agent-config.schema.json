@@ -187,7 +187,9 @@
           "type": "object"
         },
         "memory": {
-          "$ref": "#/definitions/MemoryConfig"
+          "$ref": "#/definitions/MemoryConfig",
+          "deprecated": "Use `workspace`.",
+          "description": "The old name for the instructions and skills of  {@link  workspace } ."
         },
         "otel": {
           "$ref": "#/definitions/OtelCodexConfig",
@@ -204,6 +206,17 @@
         },
         "timeouts": {
           "$ref": "#/definitions/TimeoutConfig"
+        },
+        "workspace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/definitions/WorkspaceConfig"
+            }
+          ],
+          "description": "What the agent works in and what it is given: the folder, base instructions and skills. The same shape for every wrapper, and added to what the project in the folder has. A string is the path of a JSON file with the block, so that several agents can share one."
         }
       },
       "required": [
@@ -292,7 +305,7 @@
           "type": "string"
         },
         "workingDirectory": {
-          "description": "Absolute path to the Git repository Codex should operate on. Required at runtime (validated by the provider). Supports ${ENV_VAR} substitution.",
+          "description": "Absolute path to the Git repository Codex should operate on. Required at runtime (validated by the provider). Supports ${ENV_VAR} substitution. `workspace.directory` sets it too; use one of the two.",
           "type": "string"
         }
       },
@@ -356,6 +369,51 @@
           "type": "boolean"
         }
       },
+      "type": "object"
+    },
+    "GitSkillSource": {
+      "additionalProperties": false,
+      "description": "Skills from a Git repository.",
+      "properties": {
+        "git": {
+          "description": "Repository URL: `https://`, `ssh://` or `git@host:owner/repo`. Supports `${ENV_VAR}`.",
+          "type": "string"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "description": "A skill folder in the repository, or a folder that contains skill folders; one or several. Without it: the repository itself if it is a skill, else the skills in its `skills` folder, else those in its top-level folders."
+        },
+        "ref": {
+          "description": "A tag, a branch or a full commit id. Without it, the latest commit of the default branch. A tag, a branch and the default are looked up again at every start; a commit never changes. The log always names the commit that was used.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "git"
+      ],
+      "type": "object"
+    },
+    "InlineInstructions": {
+      "additionalProperties": false,
+      "description": "Instructions written in the config itself.",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
       "type": "object"
     },
     "InteractionsConfig": {
@@ -1109,6 +1167,42 @@
         "prompt": {
           "description": "Not applied: a Codex turn runs until Codex ends it or the task is canceled. Accepted so a config shared with another wrapper loads.",
           "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "WorkspaceConfig": {
+      "additionalProperties": false,
+      "description": "What the agent works in and what it is given. The same shape for every wrapper.",
+      "properties": {
+        "directory": {
+          "description": "The folder the agent works in. Relative paths start from the config file's folder. Supports `${ENV_VAR}`.",
+          "type": "string"
+        },
+        "instructions": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/definitions/InlineInstructions"
+            }
+          ],
+          "description": "Base instructions for the agent: the path of a markdown file, or `{ \"text\": \"...\" }`. Added to the agent's own prompt and to the project's own instruction files, never replacing them."
+        },
+        "skills": {
+          "description": "Skills the agent gets, next to the ones the project has. A string is a local skill folder, or a folder that contains skill folders. An object is skills from a Git repository.",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/definitions/GitSkillSource"
+              }
+            ]
+          },
+          "type": "array"
         }
       },
       "type": "object"

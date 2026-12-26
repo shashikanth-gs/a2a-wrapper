@@ -22,7 +22,7 @@ import {
   SessionNotFoundError,
   bootstrapSubAgents,
   logAllowAll,
-  materializeMemory,
+  prepareWorkspace,
   type AbortOutcome,
   type AbortReason,
   type CoreRequest,
@@ -30,6 +30,7 @@ import {
   type EventTransport,
   type EventTransportFn,
   type OrphanInfo,
+  type PreparedWorkspace,
   type ProviderExecutor,
   type ProviderInfo,
   type SessionProbe,
@@ -40,9 +41,9 @@ import {
 
 import type { AgentConfig, McpStdioServerConfig } from "../config/types.js";
 import { logger } from "../utils/logger.js";
-import { CODEX_BACKEND_PATHS } from "./backend-paths.js";
 import { applyAllowAll, describeAllowAll, isAllowAll } from "./allow-all.js";
-import { createCodexClient } from "./client-factory.js";
+import { CODEX_BACKEND_PATHS } from "./backend-paths.js";
+import { codexProgram, createCodexClient } from "./client-factory.js";
 import type { CodexClientLike, CodexThreadLike } from "./client-factory.js";
 import { sanitizeMessage } from "./event-mapper.js";
 import { toCodexMcpEntry, validateMcpServers } from "./mcp-adapter.js";
@@ -56,6 +57,7 @@ import {
   writableDirs,
 } from "./thread-store.js";
 import { CodexTurn, failureCode } from "./turn.js";
+import { confirmWorkspaceSkills, fitInstructions, hideSkills, othersSkills, placeWorkspaceSkills, withWorkspace } from "./workspace.js";
 
 const log = logger.child("provider");
 const { version: PACKAGE_VERSION } = createRequire(import.meta.url)("../../package.json") as { version: string };
@@ -76,8 +78,12 @@ export interface CodexProviderOptions {
 export class CodexProvider implements ProviderExecutor {
   private readonly config: Required<AgentConfig>;
   private client: CodexClientLike | null = null;
+  /** The `workspace` block after core is done with it. */
+  private prepared: PreparedWorkspace | undefined;
   /** For a resume that must drop directories saved with the thread; built when first needed. */
   private resetClient: CodexClientLike | null = null;
+  /** The skills of other agents that the clients were told to leave out. */
+  private hidden: string[] = [];
   /** taskId to the turn running for it (abort). */
   private readonly turns = new Map<string, CodexTurn>();
   private initializing: Promise<void> | null = null;
@@ -127,27 +133,25 @@ export class CodexProvider implements ProviderExecutor {
   }
 
   private async doInitialize(): Promise<void> {
-    // 1. Validate configuration
+    // 1. The `workspace` block (or the old `memory`): core reads the instructions and gets the skills.
+    this.prepared = await prepareWorkspace({
+      workspace: this.config.workspace,
+      memory: this.config.memory,
+      configDir: this.config.configDir,
+      directory: this.config.codex.workingDirectory,
+      formerInstructions: CODEX_BACKEND_PATHS.instructionsPath,
+    });
+    if (!this.config.codex.workingDirectory && this.prepared?.directory) this.config.codex.workingDirectory = this.prepared.directory;
+
+    // 1b. Validate configuration
     this.validateConfig();
 
-    // 1b. Resolve `codex.model`: an explicit name is kept; "auto" (the default) picks the account's first listed model so a
+    // 2. Resolve `codex.model`: an explicit name is kept; "auto" (the default) picks the account's first listed model so a
     //     stale desktop-app default in ~/.codex/config.toml is never inherited.
+    this.config.codex.codexPathOverride = codexProgram(this.config.codex.codexPathOverride);
     this.config.codex.model = await resolveCodexModel(this.config.codex.model, {
       codexPath: this.config.codex.codexPathOverride,
     });
-
-    // 2. Memory materialization (before backend client setup)
-    if (this.config.memory) {
-      const workspaceDir = this.config.codex.workingDirectory;
-      if (workspaceDir) {
-        await materializeMemory({
-          memoryConfig: this.config.memory,
-          configDir: this.config.configDir ?? process.cwd(),
-          workspaceDir,
-          paths: CODEX_BACKEND_PATHS,
-        });
-      }
-    }
 
     // 3. Validate user-supplied MCP servers BEFORE the bridge entry is merged, so the internally generated reserved
     //    "a2a-subagents" key is not rejected while user-supplied conflicts still are.
@@ -169,8 +173,15 @@ export class CodexProvider implements ProviderExecutor {
       };
     }
 
-    // 5. Construct the Codex client (MCP config baked in here)
-    this.client = this.createClient(this.config);
+    // 5. Construct the Codex client (MCP config and the block's instructions baked in here), and see that Codex has the skills.
+    if (this.prepared?.instructions !== undefined) this.prepared = await fitInstructions(this.config, this.prepared);
+    this.hidden = [];
+    let client = this.createClient(this.config);
+    const placed = await placeWorkspaceSkills(this.config, this.prepared);
+    this.hidden = await othersSkills(this.config, this.prepared);
+    if (this.hidden.length > 0) client = this.createClient(this.config);
+    if (this.prepared) await confirmWorkspaceSkills(client, hideSkills(withWorkspace(this.config, this.prepared), this.hidden), this.prepared, placed);
+    this.client = client;
     log.info("Codex client constructed", {
       workingDirectory: this.config.codex.workingDirectory,
       sandboxMode: this.config.codex.sandboxMode,
@@ -206,6 +217,7 @@ export class CodexProvider implements ProviderExecutor {
     }
     run.progress("Processing request...");
 
+    await this.hideOthersSkills();
     const opened = this.openThread(req);
     if (opened === "not-found") {
       // Reported before anything was published: core forgets the binding and runs this turn again on a fresh thread.
@@ -258,8 +270,24 @@ export class CodexProvider implements ProviderExecutor {
     return { thread: client.startThread(options), dirs: writableDirs(this.config) };
   }
 
+  /** Other agents put skills into the workspace, and take them out, while this server runs. Each turn is a new Codex process. */
+  private async hideOthersSkills(): Promise<void> {
+    const dirs = await othersSkills(this.config, this.prepared);
+    if (!this.client || dirs.join("\n") === this.hidden.join("\n")) return;
+    const before = this.hidden;
+    this.hidden = dirs;
+    try {
+      this.client = this.createClient(this.config);
+    } catch (error) {
+      this.hidden = before; // so that the next turn tries again
+      throw error;
+    }
+    this.resetClient = null;
+  }
+
   private createClient(config: Required<AgentConfig>): CodexClientLike {
-    return this.options.clientFactory ? this.options.clientFactory(config) : createCodexClient(config);
+    const given = hideSkills(withWorkspace(config, this.prepared), this.hidden);
+    return this.options.clientFactory ? this.options.clientFactory(given) : createCodexClient(given);
   }
 
   /**
@@ -369,6 +397,7 @@ export class CodexProvider implements ProviderExecutor {
       "Explore this repository. Describe its purpose, major modules, entry points, " +
         "build commands, test commands, runtime dependencies, and key architectural constraints. Be concise.";
 
+    await this.hideOthersSkills();
     // Use a read-only thread so context building never modifies the workspace
     const thread = this.client!.startThread({
       workingDirectory: codex.workingDirectory || undefined,
@@ -442,17 +471,18 @@ export class CodexProvider implements ProviderExecutor {
     const codex = this.config.codex;
 
     if (!codex.workingDirectory) {
-      throw new Error("codex.workingDirectory is required. Set it in config.json or export WORKSPACE_DIR.");
+      throw new Error("No workspace folder: set workspace.directory (or codex.workingDirectory) in config.json, or export WORKSPACE_DIR.");
     }
 
     const resolved = resolvePath(codex.workingDirectory);
     if (!existsSync(resolved)) {
       throw new Error(
-        `codex.workingDirectory does not exist: "${resolved}". ` + "Ensure the path exists before starting the agent.",
+        `The workspace folder "${resolved}" does not exist (workspace.directory or codex.workingDirectory). ` +
+          "Ensure the path exists before starting the agent.",
       );
     }
     if (!statSync(resolved).isDirectory()) {
-      throw new Error(`codex.workingDirectory is not a directory: "${resolved}".`);
+      throw new Error(`The workspace folder "${resolved}" is not a directory (workspace.directory or codex.workingDirectory).`);
     }
 
     // Not in the config type (and so not in the JSON schema): a hand-written config can still carry it.

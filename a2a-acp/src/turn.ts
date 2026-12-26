@@ -5,6 +5,7 @@ import {
   type AbortOutcome, type CoreError, type CoreRequest, type CoreTaskRun, type CoreUsage, type Meta,
 } from "@a2a-wrapper/core";
 import { AcpAuthError, AcpConnectionError } from "./connection.js";
+import { withInstructions } from "./input.js";
 import { PromptClock } from "./prompt-clock.js";
 import { DeadlineError, type Session } from "./sessions.js";
 import type { TurnOutput } from "./translation.js";
@@ -51,12 +52,16 @@ export async function runPrompt(
   context: { fresh: boolean; sessionReset: () => boolean; observability: RunObservability },
 ): Promise<void> {
   const { run } = turn;
-  const { connection, sessionId } = session;
+  const { connection, sessionId, instructions } = session;
   if (!connection || !sessionId || connection.signal.aborted) throw new Error("ACP session closed before the prompt.");
 
   void context.observability.start();
-  turn.prompt = connection.agent.request(methods.agent.session.prompt, { sessionId, prompt });
+  turn.prompt = connection.agent.request(methods.agent.session.prompt, {
+    sessionId, prompt: instructions ? withInstructions(instructions, prompt) : prompt,
+  });
   const result = await turn.clock.race(turn.prompt);
+  // An agent can leave a canceled or refused prompt out of the conversation, and the instructions with it.
+  if (result.stopReason !== "cancelled" && result.stopReason !== "refusal") session.instructions = undefined;
   if (run.signal.aborted) return;
 
   finishOutput(turn);

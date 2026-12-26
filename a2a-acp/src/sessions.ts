@@ -5,9 +5,9 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { client, methods, type ClientConnection, type SessionNotification } from "@agentclientprotocol/sdk";
-import { createLogger } from "@a2a-wrapper/core";
+import { confirmSkills, createLogger, type PreparedWorkspace } from "@a2a-wrapper/core";
 import { AcpProcess } from "./connection.js";
-import type { AcpAgentConfig } from "./config.js";
+import { DEFAULT_SKILLS_DIRECTORY, type AcpAgentConfig } from "./config.js";
 import { answerPermission } from "./permission.js";
 import { publishUpdate } from "./translation.js";
 import type { ActiveTurn } from "./turn.js";
@@ -38,6 +38,12 @@ export interface Session {
   connection?: ClientConnection;
   sessionId?: string;
   canClose?: boolean;
+  /** The operator's instructions, while they still have to go in front of a prompt: this agent takes no system prompt. */
+  instructions?: string;
+  /** Names of the slash commands the agent published last. Most agents list their skills among them. */
+  commands?: string[];
+  /** Set once the agent had a whole turn, so that it had the time to publish its commands. */
+  answered?: boolean;
   active?: ActiveTurn;
   idleTimer?: NodeJS.Timeout;
   /** Order of last use, for choosing which idle session to give up. */
@@ -53,7 +59,14 @@ export interface SessionLimits {
   sessionTimeoutMs: number;
 }
 
+/** Agents show the skill `pdf` as `pdf`, `/pdf`, `$pdf` or `skill:pdf`. */
+const skillName = (command: string): string => command.replace(/^[/$]?(?:skill:)?/, "");
+
 export class SessionPool {
+  /** What every session gets from the `workspace` block of the config. */
+  workspace?: PreparedWorkspace;
+  private skillsReported = false;
+  private noListReported = false;
   private readonly sessions = new Map<string, Session>();
   private uses = 0;
   private closed = false;
@@ -94,6 +107,8 @@ export class SessionPool {
   }
 
   markIdle(session: Session): void {
+    if (!session.active?.run.signal.aborted) session.answered = true;
+    this.reportSkills(session);
     session.active = undefined;
     session.idleTimer = setTimeout(() => { void this.retire(session).catch(() => {}); }, this.limits.idleTimeoutMs);
     session.idleTimer.unref();
@@ -116,11 +131,16 @@ export class SessionPool {
       });
     const opened = await AcpProcess.connect(this.config.acp, app, session.startupStop.signal, (child) => { session.process = child; });
     session.connection = opened.connection;
-    session.canClose = Boolean(opened.initialization.agentCapabilities?.sessionCapabilities?.close);
+    const { close, systemPrompt } = opened.initialization.agentCapabilities?.sessionCapabilities ?? {};
+    session.canClose = Boolean(close);
+    const instructions = this.workspace?.instructions;
+    // Only for an agent that offers it. Others accept the field too, and ignore it without a word.
+    if (!systemPrompt) session.instructions = instructions;
     const signal = AbortSignal.any([session.startupStop.signal, AbortSignal.timeout(this.limits.sessionTimeoutMs)]);
     try {
       const result = await opened.connection.agent.request(methods.agent.session.new, {
-        cwd: this.config.acp.workingDirectory, mcpServers: [],
+        cwd: this.config.acp.workingDirectory!, mcpServers: [],
+        ...(instructions && systemPrompt ? { systemPrompt: { mode: "append", content: [{ type: "text", text: instructions }] } } : {}),
       }, { cancellationSignal: signal, stopWaitingOnCancel: true });
       session.sessionId = result.sessionId;
     } catch (error) {
@@ -133,9 +153,45 @@ export class SessionPool {
   }
 
   private update(session: Session, params: SessionNotification): void {
+    if (params.update.sessionUpdate === "available_commands_update") {
+      // Belongs to the session and not to a turn, and can arrive before the answer that names the session.
+      if (session.sessionId !== undefined && params.sessionId !== session.sessionId) return;
+      session.commands = params.update.availableCommands.map((command) => skillName(command.name));
+      this.reportSkills(session);
+      return;
+    }
     const turn = session.active;
     if (!turn || turn.run.signal.aborted || turn.permissionStop.signal.aborted || params.sessionId !== session.sessionId) return;
     publishUpdate(turn, params.update);
+  }
+
+  /**
+   * Log once whether the agent has the configured skills. ACP v1 has no request for that, only the list of commands, which
+   * can arrive late and be sent again with more in it. So until the agent has answered once, only a complete list says
+   * something. That there is no list is said once too, and the report still comes when a session gets one.
+   */
+  private reportSkills(session: Session): void {
+    const skills = this.workspace?.skills ?? [];
+    if (this.skillsReported || skills.length === 0) return;
+    const { commands, answered } = session;
+    if (!commands) {
+      if (!answered || this.noListReported) return;
+      this.noListReported = true;
+      confirmSkills(skills.map((skill) => ({ skill })), { unavailable: "it has published no list of commands so far" });
+      return;
+    }
+    const names = skills.map((skill) => skill.name);
+    const missing = names.filter((name) => !commands.includes(name));
+    if (missing.length > 0 && !answered) return;
+    this.skillsReported = true;
+    const listed = names.filter((name) => !missing.includes(name));
+    if (listed.length > 0) log.info("skills the agent lists", { skills: listed });
+    // Not an error: some agents never list skills, or leave out those that only the model may use.
+    if (missing.length > 0) {
+      log.warn("the agent does not list these configured skills. If it does not use them either, check that it reads the folder they are in", {
+        skills: missing, folder: this.config.acp.skillsDirectory ?? DEFAULT_SKILLS_DIRECTORY,
+      });
+    }
   }
 
   retire(session: Session): Promise<void> {

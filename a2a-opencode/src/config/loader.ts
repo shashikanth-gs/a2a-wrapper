@@ -10,8 +10,8 @@
  */
 
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { substituteEnvTokensInString, substituteEnvTokensInRecord, normalizeModel, commonEnvOverrides, parseInteractionMode } from "@a2a-wrapper/core";
+import { dirname, resolve } from "node:path";
+import { applyWorkspaceBlock, substituteEnvTokensInString, substituteEnvTokensInRecord, normalizeModel, commonEnvOverrides, parseInteractionMode } from "@a2a-wrapper/core";
 import { DEFAULTS } from "./defaults.js";
 import type { AgentConfig, McpServerConfig } from "./types.js";
 
@@ -154,7 +154,11 @@ export function resolveConfig(
 
   // Layer 1: JSON file
   if (configFilePath) {
-    const fileConfig = loadConfigFile(configFilePath);
+    // Its folder becomes `projectDirectory` here, so that the variable and the flag below still override it.
+    const fileConfig = applyWorkspaceBlock(loadConfigFile(configFilePath), dirname(resolve(configFilePath)), {
+      name: "opencode",
+      directoryKey: "projectDirectory",
+    });
     merged = deepMerge(merged, fileConfig as unknown as Record<string, unknown>);
   }
 

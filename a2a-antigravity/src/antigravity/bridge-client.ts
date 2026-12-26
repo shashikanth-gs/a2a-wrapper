@@ -10,6 +10,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
+import { findProgram } from "@a2a-wrapper/core";
 import type { AgentConfig } from "../config/types.js";
 import { isAllowAll, needsGate } from "./allow-all.js";
 import { resolveBridgePath } from "./backend-paths.js";
@@ -22,17 +23,21 @@ import {
   type BridgeMessage,
   type BridgeRequest,
   type BridgeRunEvent,
+  type SessionSettings,
 } from "./bridge-protocol.js";
 import { logger } from "../utils/logger.js";
-import { hasManagedPython, managedPythonPath } from "./python-setup.js";
+import { hasManagedPython, IMPORT_CHECK, managedPythonPath, pythonEnvironment } from "./python-setup.js";
 
 const log = logger.child("bridge-client");
 
 /** What the provider needs of the bridge to the Antigravity SDK. */
 export interface BridgeLike {
   start(): Promise<void>;
-  /** Open an SDK session (an `Agent`): a new conversation, or `conversationId` resumed. Resolves with the id the SDK already has, if any. */
-  openSession(sessionId: string, options?: { conversationId?: string }): Promise<{ conversationId?: string }>;
+  /**
+   * Open an SDK session (an `Agent`): a new conversation, or `conversationId` resumed. `settings` go on top of the config, for
+   * this session only. Resolves with the id the SDK already has, if any.
+   */
+  openSession(sessionId: string, options?: { conversationId?: string; settings?: SessionSettings }): Promise<{ conversationId?: string }>;
   /** Is this session open in the CURRENT bridge process? (A restarted bridge has none of the earlier ones.) */
   hasSession(sessionId: string): boolean;
   /**
@@ -109,13 +114,17 @@ export class BridgeClient implements BridgeLike {
   }
 
   private async doStart(): Promise<void> {
-    const pythonPath = this.resolvePythonPath();
+    const named = this.resolvePythonPath();
+    const pythonPath = findProgram(named);
+    if (pythonPath === undefined) {
+      throw new Error(`Failed to start Python runtime "${named}": there is none in the PATH. Install Python and run "a2a-antigravity setup", or set antigravity.pythonPath / ANTIGRAVITY_PYTHON.`);
+    }
     const bridgePath = resolveBridgePath(this.config.antigravity.bridgePath);
     await this.checkPythonRuntime(pythonPath);
 
     const proc = spawn(pythonPath, [bridgePath], {
       stdio: ["pipe", "pipe", "pipe"],
-      env: process.env,
+      env: pythonEnvironment({ script: true }),
     });
     this.proc = proc;
 
@@ -186,8 +195,8 @@ export class BridgeClient implements BridgeLike {
     return new Promise<void>((resolve, reject) => {
       const child = spawn(
         pythonPath,
-        ["-c", "import google.antigravity; print('google-antigravity ok')"],
-        { stdio: ["ignore", "pipe", "pipe"], env: process.env },
+        ["-c", IMPORT_CHECK],
+        { stdio: ["ignore", "pipe", "pipe"], env: pythonEnvironment() },
       );
       let stderr = "";
       let stdout = "";
@@ -247,7 +256,7 @@ export class BridgeClient implements BridgeLike {
     });
   }
 
-  async openSession(sessionId: string, options: { conversationId?: string } = {}): Promise<{ conversationId?: string }> {
+  async openSession(sessionId: string, options: { conversationId?: string; settings?: SessionSettings } = {}): Promise<{ conversationId?: string }> {
     await this.start();
     const ack = await this.sendAndWait({
       protocolVersion: BRIDGE_PROTOCOL_VERSION,
@@ -255,7 +264,7 @@ export class BridgeClient implements BridgeLike {
       command: "open_session",
       sessionId,
       ...(options.conversationId ? { conversationId: options.conversationId } : {}),
-      config: this.buildBridgeConfig(),
+      config: this.buildBridgeConfig(options.settings),
     });
     this.sessions.add(sessionId);
     return ack.conversationId ? { conversationId: ack.conversationId } : {};
@@ -393,9 +402,10 @@ export class BridgeClient implements BridgeLike {
     }
   }
 
-  private buildBridgeConfig(): BridgeConfig {
+  private buildBridgeConfig(settings?: SessionSettings): BridgeConfig {
     return {
-      antigravity: this.config.antigravity,
+      antigravity: { ...this.config.antigravity, ...settings?.antigravity },
+      ...(settings?.skillRoots.length ? { skillRoots: settings.skillRoots } : {}),
       mcp: this.config.mcp,
       logLevel: this.config.logging.level,
       ...this.interactionsForBridge(),

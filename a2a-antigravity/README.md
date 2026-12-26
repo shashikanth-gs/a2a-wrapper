@@ -294,6 +294,7 @@ a2a-antigravity [options]
   --agent-name <name>            Agent display name
   --agent-description <desc>     Agent description
   --interactions <mode>          auto | ask | allow-all (default: auto, see Permissions and questions)
+  --fetch-skills                 Fetch and check what the config's workspace block names, print it and exit
   --stream-artifacts             Stream artifact chunks
   --no-stream-artifacts          Buffer artifacts (default)
   --log-level <level>            debug | info | warn | error     (default: info)
@@ -335,7 +336,8 @@ Also exported: `AntigravityProvider`, `SESSION_FORMAT`, `BridgeClient`, `BridgeR
 `buildAgentCard`, and the config and bridge types.
 
 Differences from the CLI: `resolveConfig` leaves `configDir` at the current working directory (the CLI sets it to the
-directory of the config file; relative `memory` paths are resolved against it), and `createA2AServer` does not start an
+directory of the config file; paths in the old `memory` block start from it, paths in `workspace` always start from the config
+file), and `createA2AServer` does not start an
 OpenTelemetry SDK (the CLI does when `otel.enabled` and `otel.exporter.endpoint` are set).
 
 ## Sessions and resume
@@ -445,7 +447,8 @@ Also `--interactions ask` and `INTERACTIONS_MODE=ask`.
   know. Not asked: `finish` and `ask_question`; and the read tools (`view_file`, `list_directory`, `search_directory`,
   `find_file`) only when a workspace is configured and every path the call names is an absolute local path (or a `file:`
   URI with no host or `localhost`) inside it. Any other read is asked about: outside the workspace, relative, UNC,
-  another URI scheme or host, no path at all, or no configured workspace.
+  another URI scheme or host, no path at all, or no configured workspace. The skills that the `workspace` block hands over
+  can also be read and looked up without a question. Writing to them or running their scripts is asked about.
 - **Policies still apply.** What `antigravity.policies` explicitly denies stays denied and is not asked about
   (`denyAll` asks nothing and turns questions off). An `allow` rule does **not** skip the question: `allowAll` and custom
   allows are asked too. With `sdkDefault`, `run_command` is asked about, not denied.
@@ -486,7 +489,7 @@ before you approve. The endpoint has no authentication: anyone who can reach the
 | `policies.mode: "custom"` with only `deny` rules | Kept: those tools stay denied, everything else is allowed (the bridge holds each call that could act and core accepts it; nothing is presented) |
 | `interactions.autoAnswer` rules | Evaluated first: a `decline` rule denies |
 
-**What a rule cannot reach.** When deny rules or `autoAnswer` rules exist, the bridge holds the tool calls that could act so core can decline them, but it never holds `finish` and `ask_question`, nor a read-only tool whose paths are certainly inside a configured workspace (the same set the `ask` gate skips). A decline rule or a `deny` entry for one of those never fires; deny them with the SDK tool lists instead (`antigravity.disabledTools` / `enabledTools`) if they must not run.
+**What a rule cannot reach.** When deny rules or `autoAnswer` rules exist, the bridge holds the tool calls that could act so core can decline them, but it never holds `finish` and `ask_question`, nor the reads the `ask` gate skips: a read-only tool whose paths are certainly inside a configured workspace or a skill of the `workspace` block, and the lookup of such a skill. A decline rule or a `deny` entry for one of those never fires; deny them with the SDK tool lists instead (`antigravity.disabledTools` / `enabledTools`) if they must not run.
 
 Refused at start-up: `policies.mode: "denyAll"`, and a `custom` list with any `allow` rule (an allow list narrows access to the listed tools; allow-all means all of them). `sdkDefault` and `allowAll` are not contradictions.
 
@@ -542,7 +545,7 @@ server or of the Python process.
 | Variable | Required | Description |
 |---|---|---|
 | `GEMINI_API_KEY` | For `apiKey` and `sdkDefault` auth, unless the key is in `provider.apiKey` | Gemini Developer API / AI Studio key. Read by the SDK itself; the wrapper only uses it where the config says `${GEMINI_API_KEY}` |
-| `WORKSPACE_DIR` | No* | Workspace directory Antigravity can operate in (must exist). Unset: the SDK's default; `memory` needs a workspace |
+| `WORKSPACE_DIR` | No* | Workspace directory Antigravity can operate in (must exist). Unset: the SDK's default |
 | `ANTIGRAVITY_MODEL` / `GEMINI_MODEL` | No | Override model, e.g. `gemini-3.1-flash-lite` |
 | `ANTIGRAVITY_AUTH_MODE` | No | `sdkDefault`, `apiKey`, or `adc` |
 | `ANTIGRAVITY_PYTHON` | No | Explicit Python executable for the bridge |
@@ -556,16 +559,17 @@ server or of the Python process.
 | `ADVERTISE_HOST` | No | Hostname embedded in agent card URLs |
 | `STREAM_ARTIFACTS` | No | Set `"true"` to stream artifact chunks (any other value turns it off) |
 | `INTERACTIONS_MODE` | No | `auto` \| `ask` \| `allow-all`, same as `--interactions` |
+| `A2A_WRAPPER_HOME` | No | Folder for the copies of skills (default: `.a2a-wrapper` in the home folder) |
 | `LOG_LEVEL` | No | `debug` \| `info` \| `warn` \| `error` |
 | `AGENT_NAME` / `AGENT_DESCRIPTION` | No | Agent card name and description; each sets only its own field |
 
-*Can also be set via `antigravity.workingDirectory` in config or `--workspace`. `WORKSPACE_DIR` is an override like the
+*Can also be set via `workspace.directory` or `antigravity.workingDirectory` in config, or `--workspace`. `WORKSPACE_DIR` is an override like the
 others; the example configs additionally reference it as `${WORKSPACE_DIR}`.
 
 Environment variables override the config file, and CLI flags override both. `${VAR}` tokens are substituted in
 `antigravity.workingDirectory`, `workspaces`, `model`, `saveDir`, `appDataDir`, `conversationId`, `skillsPaths`,
-`pythonPath`, `bridgePath`, a `responseSchema` string, `provider.apiKey` / `project` / `location`, and in MCP `command`,
-`args`, `env`, `url` and `headers`. A single-value setting whose variable is not set is treated as unset.
+`pythonPath`, `bridgePath`, a `responseSchema` string, `provider.apiKey` / `project` / `location`, in the paths, repository
+URLs and `ref`s of the `workspace` block, and in MCP `command`, `args`, `env`, `url` and `headers`. A single-value setting whose variable is not set is treated as unset.
 
 ## Model Access
 
@@ -785,7 +789,7 @@ curl -s -X POST http://localhost:3040/a2a/jsonrpc \
 ## Config Shape
 
 Common wrapper concerns stay top-level: `agentCard`, `server`, `session`,
-`features`, `timeouts`, `logging`, `events`, `memory`, `mcp`, and `subAgents`.
+`features`, `timeouts`, `logging`, `events`, `workspace`, `mcp`, and `subAgents`.
 
 Antigravity-specific runtime settings live under `antigravity`. Provider/model
 auth and routing stay under `antigravity.provider`.
@@ -799,15 +803,16 @@ validate the file against the schema). Only `agentCard.name` and `agentCard.desc
 | Key | Default | Meaning |
 |---|---|---|
 | `server.port` / `hostname` / `advertiseHost` / `advertiseProtocol` | `3040` / `0.0.0.0` / `localhost` / `http` | Bind address and the URLs written into the agent card |
-| `antigravity.workingDirectory` | unset | Primary workspace; used as the only workspace when `workspaces` is unset. Must be an existing directory |
-| `antigravity.workspaces` | unset | Workspace list passed to the SDK |
+| `workspace.directory` / `instructions` / `skills` | unset | See [Workspace, instructions and skills](#workspace-instructions-and-skills) |
+| `antigravity.workingDirectory` | unset | Primary workspace, the same setting as `workspace.directory`; used as the only workspace when `workspaces` is unset. Must be an existing directory |
+| `antigravity.workspaces` | unset | Workspace list passed to the SDK. With a `workspace` block, its folder comes first |
 | `antigravity.model` | unset (SDK default) | Model name; `auto` / `default` mean unset |
-| `antigravity.systemInstructions` | unset | Appended system instructions |
+| `antigravity.systemInstructions` | unset | Appended system instructions, before those of the project and of the `workspace` block |
 | `antigravity.saveDir` | unset (temporary directory per session) | Where the SDK keeps conversations; needed for any resume |
 | `antigravity.appDataDir` | unset | SDK app data directory (absolute path) |
 | `antigravity.conversationId` | unset | One fixed, existing conversation for all contexts (see [Sessions and resume](#sessions-and-resume)) |
 | `antigravity.responseSchema` | unset | JSON schema (object, or a string handed to the SDK as is) for structured output |
-| `antigravity.skillsPaths` | unset | Skill directories passed to the SDK |
+| `antigravity.skillsPaths` | unset | Skill directories passed to the SDK as they are, before those of the `workspace` block |
 | `antigravity.pythonPath` | `python3` (the managed environment is preferred, see [Python Runtime Setup](#python-runtime-setup)) | Python for the bridge |
 | `antigravity.bridgePath` | bundled `bridge.py` | Custom bridge (must speak bridge protocol version 3) |
 | `antigravity.provider.authMode` / `apiKey` / `project` / `location` | `sdkDefault` / unset | See [Model Access](#model-access) |
@@ -829,8 +834,72 @@ validate the file against the schema). Only `agentCard.name` and `agentCard.desc
 `disabledTools` (not both). Any other `type` fails start-up, and the name `a2a-subagents` is reserved. An entry with
 `enabled: false` is not passed to the SDK.
 
-`subAgents` (core's A2A sub-agents) are given to Antigravity as one stdio MCP server named `a2a-subagents`. `memory`
-(core) is written into the workspace as `AGENTS.md` and `.antigravity/skills`, and needs a workspace.
+`subAgents` (core's A2A sub-agents) are given to Antigravity as one stdio MCP server named `a2a-subagents`.
+
+## Workspace, instructions and skills
+
+The `workspace` block says which folder the agent works in, which base instructions it gets and which skills it has. It has
+the same shape in every wrapper; the
+[Workspace guide](https://github.com/shashikanth-gs/a2a-wrapper/blob/main/docs/guides/workspace-and-skills.md) describes it in full.
+
+```json
+{
+  "workspace": {
+    "directory": "./project",
+    "instructions": "./instructions/base.md",
+    "skills": [
+      "./skills/code-review",
+      { "git": "https://github.com/anthropics/skills", "path": "skills/pdf" }
+    ]
+  }
+}
+```
+
+- `directory`: the folder the agent works in. `WORKSPACE_DIR` and `--workspace` override it.
+- `instructions`: a markdown file, or `{ "text": "..." }`.
+- `skills`: local skill folders, folders that contain skill folders, and Git repositories (`git`, and optionally `ref` and
+  `path`). Without `ref`, the latest commit of the default branch is used.
+
+Relative paths start from the folder of the config file. `"workspace": "./shared.json"` reads the block from a file, so that
+several agents can use the same one.
+
+**Where things go.** The Antigravity SDK reads no instruction files and looks for no skills by itself. The wrapper puts
+everything into the config of each SDK session and writes nothing into the workspace.
+
+| SDK setting | Content, in this order |
+|---|---|
+| `system_instructions` (added to the SDK's own prompt) | `antigravity.systemInstructions`, the project's `AGENTS.md` and `GEMINI.md`, `workspace.instructions` |
+| `skills_paths` (one absolute path per skill) | `antigravity.skillsPaths`, `workspace.skills`, the project's skills |
+| `workspaces` | `workspace.directory`, then `antigravity.workspaces` |
+
+**The project's own files.** `AGENTS.md` and `GEMINI.md` are read from the top of the workspace folder, and skills from its
+`.agents/skills`. If the workspace is a folder inside a Git repository, the ones in the folders above it are added too, up to
+the root of the repository. The instructions of the root come first. Other files, such as `CLAUDE.md` and `.agents/rules`, are
+not added. The files are read again for every new or resumed conversation, so a change in the project does not need a restart.
+A conversation that is still open keeps what it started with.
+
+**Skills.** The agent gets a complete copy of each skill, kept in `.a2a-wrapper` in the home folder of the user running the
+server (`A2A_WRAPPER_HOME` changes that). At start:
+
+- A skill that is missing or has no description stops the start.
+- A project skill with the same name as one of yours is used once when it is the same skill. A different one stops the start.
+  If it appears while the server runs, the wrapper logs a warning and new conversations get the project skills there were
+  before.
+- A different skill in `antigravity.skillsPaths` with the name of one of yours stops the start too. If it has the name of a
+  project skill, the project's one is left out and the wrapper logs a warning.
+- The log lists the instructions and skills handed to the SDK. The SDK has no call that returns the skills it loaded.
+
+**Scripts in skills.** The SDK's default policy denies `run_command`, so the agent can read the scripts of a skill but not run
+them. The wrapper logs a warning that names the setting to change (see
+[Command Policy and `run_command`](#command-policy-and-run_command)).
+
+**Several agents in one folder.** Agents can share a workspace. Each one gets its own instructions and skills, because none of
+them are in the folder.
+
+**Images without a network.** `a2a-antigravity --config config.json --fetch-skills` fetches and checks everything the block
+names, prints it and exits. The next start uses these copies when the repository cannot be reached.
+
+`memory` is the old name for `instructions` and `skills`. It still works, without adding the project's files.
 
 ## Related Packages
 
@@ -864,7 +933,8 @@ The automated tests run a real bridge subprocess over a fake SDK, and an opt-in 
 | `antigravity.responseSchema` | Passed to the SDK; its structured output becomes the `trace.structured_output` artifact | Not yet |
 | Thought events (`trace.thinking`) | Emitted when the model produces thoughts; `gemini-3.1-flash-lite` produced none | Not yet |
 | MCP over Streamable HTTP | The server entry is passed to the SDK | Not yet |
-| A2A `subAgents` and `memory` (core) | Given to Antigravity as the `a2a-subagents` stdio MCP server, and as `AGENTS.md` and `.antigravity/skills` in the workspace | Not yet |
+| `workspace` block (instructions and skills) | Handed to the SDK as `system_instructions` and `skills_paths`; CI checks the config the SDK receives | SDK 0.1.24 with a stand-in for Gemini: the instructions, the project's `AGENTS.md` and `GEMINI.md`, and all skills are in the request to the model, each once. The agent reads the files of a skill, in `auto` and in `ask` mode, and is refused other files outside the workspace |
+| A2A `subAgents` (core) | Given to Antigravity as the `a2a-subagents` stdio MCP server | Not yet |
 | Linux and macOS | CI runs `a2a-antigravity setup` on Linux, and builds and starts the Docker image | Setup and start only |
 
 If you run one of the "Not yet" rows, please [open an issue](https://github.com/shashikanth-gs/a2a-wrapper/issues) with what happened.

@@ -307,15 +307,17 @@ describe("ask mode: MCP tools ask like every other tool", () => {
     expect(inputRequired(events)!.data.interaction.subject).toMatchObject({ action: "mcp", tool: "vault_vault_code" });
   });
 
-  it("the server list is read when a session is created, not on every turn", async () => {
-    let listed = 0;
-    const h = bootMcp({ interactions: ask, script: asking([], 0) });
-    const status = h.backend.mcpStatus;
-    h.backend.mcpStatus = async () => { listed++; return status.call(h.backend); };
-    await h.server.stream({ text: "x", contextId: "ctx" });
-    const afterFirst = listed;
-    await h.server.stream({ text: "y", contextId: "ctx" });
-    expect(listed).toBe(afterFirst);
+  it("the server list is read when a session is created, not on every turn; only a 1.x server, which can lose its MCP servers, is asked once per turn", async () => {
+    for (const [kind, perTurn] of [["v2", 0], ["v1", 1]] as const) {
+      let listed = 0;
+      const h = bootMcp({ kind, interactions: ask, script: asking([], 0) });
+      const status = h.backend.mcpStatus;
+      h.backend.mcpStatus = async () => { listed++; return status.call(h.backend); };
+      await h.server.stream({ text: "x", contextId: "ctx" });
+      const afterFirst = listed;
+      await h.server.stream({ text: "y", contextId: "ctx" });
+      expect(listed - afterFirst, kind).toBe(perTurn);
+    }
   });
 
   it("the same against a 2.x backend", async () => {

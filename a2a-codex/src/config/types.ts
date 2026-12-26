@@ -12,6 +12,7 @@ import type {
   MemoryConfig,
   OtelCodexConfig,
   SubAgentsConfig,
+  WorkspaceConfig,
 } from "@a2a-wrapper/core";
 
 // ─── Agent Card Config ──────────────────────────────────────────────────────
@@ -50,6 +51,7 @@ export interface CodexConfig {
   /**
    * Absolute path to the Git repository Codex should operate on.
    * Required at runtime (validated by the provider). Supports ${ENV_VAR} substitution.
+   * `workspace.directory` sets it too; use one of the two.
    */
   workingDirectory?: string;
   /**
@@ -285,6 +287,16 @@ export interface AgentConfig {
    * (Codex has no ask flow: it runs as `"auto"`, with a warning); the default (`"auto"`) is the behaviour of every earlier version.
    */
   interactions?: InteractionsConfig;
+  /**
+   * What the agent works in and what it is given: the folder, base instructions and skills. The same shape for every
+   * wrapper, and added to what the project in the folder has. A string is the path of a JSON file with the block, so that
+   * several agents can share one.
+   */
+  workspace?: string | WorkspaceConfig;
+  /**
+   * The old name for the instructions and skills of {@link workspace}.
+   * @deprecated Use `workspace`.
+   */
   memory?: MemoryConfig;
   subAgents?: SubAgentsConfig;
   /** Optional OpenTelemetry settings (see docs/observability.md). */

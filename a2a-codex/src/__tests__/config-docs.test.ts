@@ -27,6 +27,11 @@ describe("config schema and CLI help say what the wrapper does", () => {
     expect(prop("TimeoutConfig", "prompt").description ?? "").toMatch(/not applied/i);
   });
 
+  it("--fetch-skills is in the help and in the README", () => {
+    expect(cli).toMatch(/^ {2}--fetch-skills /m);
+    expect(readFileSync(join(root, "README.md"), "utf-8")).toMatch(/^ {2}--fetch-skills /m);
+  });
+
   it("cli is readable", () => {
     expect(cli.length).toBeGreaterThan(0);
   });

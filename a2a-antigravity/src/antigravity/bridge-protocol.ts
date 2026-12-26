@@ -19,8 +19,18 @@ import type { AntigravityConfig, McpServerConfig } from "../config/types.js";
 
 export const BRIDGE_PROTOCOL_VERSION = 3;
 
+/** What the `workspace` block adds to one SDK session. */
+export interface SessionSettings {
+  /** Replace the configured values, which they include. */
+  antigravity: Pick<AntigravityConfig, "workspaces" | "systemInstructions" | "skillsPaths">;
+  /** The folders of the skills the wrapper handed over. While calls are held, reading in them is not asked about. */
+  skillRoots: string[];
+}
+
 export interface BridgeConfig {
   antigravity: AntigravityConfig;
+  /** See {@link SessionSettings.skillRoots}. */
+  skillRoots?: string[];
   mcp?: Record<string, McpServerConfig>;
   logLevel?: string;
   /** Present when a person or a rule answers: hold every tool call that could act (`permissions`); `questions` in ask mode. */

@@ -16,6 +16,8 @@
  *   `interactions` (mode `ask`, or rules) the bridge holds every tool call that could act until `run.ask` answers it, and in
  *   ask mode enables the model's `ask_question` (`bridge.py` has the precedence with the configured policies).
  * - `abortOrphan`, `probeSession` and `release` serve context bindings and the restart sweep.
+ * - What the `workspace` config block adds (instructions, skills) goes into the config of each SDK session
+ *   ({@link SessionWorkspace}).
  */
 
 import { createRequire } from "node:module";
@@ -26,7 +28,7 @@ import {
   SESSION_NOT_FOUND,
   bootstrapSubAgents,
   logAllowAll,
-  materializeMemory,
+  prepareWorkspace,
   type AbortOutcome,
   type AbortReason,
   type CoreRequest,
@@ -44,13 +46,14 @@ import {
 
 import type { AgentConfig, McpStdioServerConfig } from "../config/types.js";
 import { logger } from "../utils/logger.js";
-import { ANTIGRAVITY_BACKEND_PATHS } from "./backend-paths.js";
 import { applyAllowAll, describeAllowAll, isAllowAll } from "./allow-all.js";
+import { ANTIGRAVITY_BACKEND_PATHS } from "./backend-paths.js";
 import { BridgeClient, BridgeRequestFailed, type BridgeLike } from "./bridge-client.js";
 import { conversationFileExists, isConversationId } from "./conversation.js";
 import { sanitizeMessage } from "./event-mapper.js";
 import { toAntigravityMcpEntry, validateMcpServers } from "./mcp-adapter.js";
 import { AntigravityTurn, failureCode } from "./turn.js";
+import { SessionWorkspace, commandsBlockedBy } from "./workspace.js";
 
 const log = logger.child("provider");
 const { version: PACKAGE_VERSION } = createRequire(import.meta.url)("../../package.json") as { version: string };
@@ -69,6 +72,8 @@ export interface AntigravityProviderOptions {
 export class AntigravityProvider implements ProviderExecutor {
   private readonly config: Required<AgentConfig>;
   private bridge: BridgeLike | null = null;
+  /** Set when the config has a `workspace` block (or `memory`). */
+  private workspace?: SessionWorkspace;
   /** taskId to the turn running for it (abort). */
   private readonly turns = new Map<string, AntigravityTurn>();
   /** contextId to the open bridge session of its bound conversation. */
@@ -127,21 +132,8 @@ export class AntigravityProvider implements ProviderExecutor {
   private async doInitialize(): Promise<void> {
     this.validateConfig();
 
+    await this.loadWorkspaceBlock();
     const workspaceDir = this.primaryWorkspace();
-    if (this.config.memory) {
-      if (!workspaceDir) {
-        throw new Error(
-          "memory is configured, but antigravity.workingDirectory/workspaces is not set. " +
-          "Set a workspace so memory can be materialized.",
-        );
-      }
-      await materializeMemory({
-        memoryConfig: this.config.memory,
-        configDir: this.config.configDir ?? process.cwd(),
-        workspaceDir,
-        paths: ANTIGRAVITY_BACKEND_PATHS,
-      });
-    }
 
     // Validate user-supplied MCP servers BEFORE the bridge entry is merged, so the internally generated reserved
     // "a2a-subagents" key is not rejected while user-supplied conflicts still are.
@@ -252,7 +244,8 @@ export class AntigravityProvider implements ProviderExecutor {
         this.dropContext(req.contextId);
         const sessionId = `ag-${randomUUID()}`;
         log.info("Resuming Antigravity conversation", { contextId: req.contextId });
-        const opened = await bridge.openSession(sessionId, { conversationId: ref });
+        const settings = await this.workspace?.settings();
+        const opened = await bridge.openSession(sessionId, { conversationId: ref, ...(settings ? { settings } : {}) });
         if (opened.conversationId && opened.conversationId !== ref) {
           // Not the conversation that was asked for: say so before the prompt is sent to it.
           log.warn("Antigravity opened another conversation than the one to resume", { contextId: req.contextId });
@@ -264,7 +257,8 @@ export class AntigravityProvider implements ProviderExecutor {
       }
       const sessionId = `ag-${randomUUID()}`;
       log.info("Starting Antigravity session", { contextId: req.contextId });
-      await bridge.openSession(sessionId);
+      const settings = await this.workspace?.settings();
+      await bridge.openSession(sessionId, settings ? { settings } : {});
       return { sessionId, live: false };
     } catch (err) {
       if (ref && err instanceof BridgeRequestFailed && err.code === SESSION_NOT_FOUND_BRIDGE) {
@@ -439,6 +433,28 @@ export class AntigravityProvider implements ProviderExecutor {
         "Set saveDir to the directory that holds the conversation.",
       );
     }
+  }
+
+  /** Resolve the `workspace` block. Whatever it names that is missing or not usable stops the start. */
+  private async loadWorkspaceBlock(): Promise<void> {
+    const prepared = await prepareWorkspace({
+      workspace: this.config.workspace,
+      memory: this.config.memory,
+      configDir: this.config.configDir,
+      directory: this.primaryWorkspace(),
+      formerInstructions: ANTIGRAVITY_BACKEND_PATHS.instructionsPath,
+    });
+    if (!prepared) return;
+    if (prepared.directory && !this.primaryWorkspace()) {
+      this.config.antigravity = { ...this.config.antigravity, workingDirectory: prepared.directory };
+    }
+    const workspace = new SessionWorkspace(prepared, this.config.antigravity);
+    await workspace.settings(true);
+    this.workspace = workspace;
+
+    const scripts = workspace.skills().filter((skill) => skill.hasScripts).map((skill) => skill.name);
+    const fix = scripts.length > 0 ? commandsBlockedBy(this.config) : undefined;
+    if (fix) log.warn(`The agent may not run commands, so it cannot run the scripts of its skills. To allow it, ${fix}.`, { skills: scripts });
   }
 
   private primaryWorkspace(): string | undefined {

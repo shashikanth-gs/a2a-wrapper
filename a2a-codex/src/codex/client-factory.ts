@@ -12,7 +12,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Codex } from "@openai/codex-sdk";
-import { mergeCodexOtelOverrides } from "@a2a-wrapper/core";
+import { findProgram, mergeCodexOtelOverrides } from "@a2a-wrapper/core";
 import type { AgentConfig } from "../config/types.js";
 import { buildMcpConfig } from "./mcp-adapter.js";
 import { codexHome } from "./thread-store.js";
@@ -123,6 +123,19 @@ export function fallbackApiKey(env: NodeJS.ProcessEnv = process.env): string | u
     // No config.toml: Codex keeps its login in auth.json.
   }
   return key;
+}
+
+/**
+ * `codex.codexPathOverride` as a path. The SDK starts what it is given in the workspace, and for a name without a path Windows
+ * would take a program of the project first.
+ */
+export function codexProgram(named: string | undefined): string | undefined {
+  if (!named) return undefined;
+  const program = findProgram(named);
+  if (program === undefined) {
+    throw new Error(`codex.codexPathOverride: there is no "${named}.exe" in the PATH. Give the path of the program, or leave the setting out to use the Codex that comes with a2a-codex.`);
+  }
+  return program;
 }
 
 /**

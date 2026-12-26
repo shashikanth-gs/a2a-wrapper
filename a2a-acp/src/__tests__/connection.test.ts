@@ -1,7 +1,8 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { delimiter, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { methods } from "@agentclientprotocol/sdk";
 import { AcpProcess } from "../connection.js";
@@ -18,7 +19,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.unstubAllEnvs();
-  await rm(root, { force: true, recursive: true });
+  await rm(root, { force: true, recursive: true, maxRetries: 10 }); // Windows holds the folder of an ended process for a moment
 });
 
 function launch(mode: string): AcpLaunchConfig {
@@ -57,7 +58,7 @@ describe("ACP stdio connection", () => {
 
   it("rejects an invalid workspace before spawning", async () => {
     await expect(AcpProcess.connect({ ...launch("stderr"), workingDirectory: join(root, "absent") }))
-      .rejects.toThrow("existing absolute directory");
+      .rejects.toThrow(`The workspace folder "${join(root, "absent")}" does not exist`);
     await expect(readFile(pidFile)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
@@ -96,6 +97,45 @@ describe("ACP stdio connection", () => {
       expect(opened.initialization.protocolVersion).toBe(1);
       await opened.process.close();
       await expectExited();
+    }
+  });
+
+  it.runIf(process.platform === "win32")("starts the agent from the PATH, and no program of the project", async () => {
+    const [workspace, bin, proof] = [join(root, "workspace"), join(root, "bin (x86) & co"), join(root, "it-ran")];
+    for (const dir of [workspace, bin]) await mkdir(dir);
+    // As npm installs a CLI: a .cmd file that calls `node`.
+    await writeFile(join(bin, "my-agent.cmd"), `@echo off\r\nnode "${agentFixture}" %*\r\n`);
+    for (const name of ["my-agent.cmd", "node.cmd"]) await writeFile(join(workspace, name), `@echo off\r\necho x> "${proof}"\r\n`);
+    vi.stubEnv("PATH", [bin, process.env.PATH, "", "."].join(delimiter));
+    await writeFile(join(bin, "script"), "#!/usr/bin/env my-agent\n");
+    // Also as `cmd` took them before: with arguments, in quotes, and with a space at the end.
+    for (const [command, ...args] of [["my-agent", "stderr", pidFile], ["my-agent stderr", pidFile], ['"my-agent"', "stderr", pidFile], [`my-agent "stderr" "${pidFile}"`], [`my-agent stderr ${pidFile.replace(/\\/g, "/")}`], ["my-agent ", "stderr", pidFile], ["script", pidFile]]) {
+      const opened = await AcpProcess.connect({ command: command!, args, workingDirectory: workspace }).catch((error: Error) => { throw new Error(`${command}: ${error.message}`); });
+      await opened.process.close();
+    }
+    expect(existsSync(proof)).toBe(false);
+    // With a path it is what it says. Without one, a file of the project is not found.
+    await expect(AcpProcess.connect({ command: join(workspace, "my-agent.cmd"), workingDirectory: workspace })).rejects.toThrow(/handshake/);
+    expect(existsSync(proof)).toBe(true);
+    await writeFile(join(workspace, "only-here.cmd"), "@echo off\r\n");
+    await expect(AcpProcess.connect({ command: "only-here", workingDirectory: workspace })).rejects.toThrow(/executable not found/);
+  });
+
+  it.runIf(process.platform === "win32")("starts every form of command that Windows users write", async () => {
+    const bin = join(root, "with a space");
+    await mkdir(join(bin, "sub"), { recursive: true });
+    const script = (first: string) => `${first}\nimport(${JSON.stringify(pathToFileURL(agentFixture).href)});\n`;
+    // npm puts a shell script next to the .cmd file, and `where` prints the path of the first.
+    for (const dir of [bin, join(bin, "sub")]) {
+      await writeFile(join(dir, "agent"), "#!/bin/sh\nexit 1\n");
+      await writeFile(join(dir, "agent.cmd"), `@echo off\r\nnode "${agentFixture}" %*\r\n`);
+    }
+    const lines = ["#!/usr/bin/env node", "#!/usr/bin/env -S node --no-warnings", "#!/usr/bin/node --no-warnings\r", `#!${process.execPath}`, `#!"${process.execPath}" --no-warnings`, `#! ${process.execPath.replace(/\\/g, "/")}`];
+    for (const [i, first] of lines.entries()) await writeFile(join(bin, `script${i}.js`), script(first));
+    const commands = [join(bin, "agent"), join(bin, "agent").replace(/\\/g, "/"), join(bin, "agent.cmd"), ".\\sub\\agent", "sub/agent.cmd", ...lines.map((_, i) => join(bin, `script${i}.js`)), ".\\script0.js"];
+    for (const command of commands) {
+      const opened = await AcpProcess.connect({ command, args: ["stderr", pidFile], workingDirectory: bin }).catch((error: Error) => { throw new Error(`${command}: ${error.message}`); });
+      await opened.process.close();
     }
   });
 

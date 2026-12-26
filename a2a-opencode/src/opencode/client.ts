@@ -17,8 +17,8 @@ import type {
   PermissionReplyValue,
   OpenCodeEvent,
 } from "./types.js";
-import { OpenCodeApiError } from "./backend.js";
-import type { OpenCodeBackend, EventStreamHandle, SessionCreateOptions } from "./backend.js";
+import { OpenCodeApiError, SKILL_CALL_TIMEOUT_MS } from "./backend.js";
+import type { OpenCodeBackend, EventStreamHandle, ServerSkill, SessionCreateOptions } from "./backend.js";
 import { logger } from "../utils/logger.js";
 import { redactData, rememberSecrets } from "./mcp-manager.js";
 
@@ -164,6 +164,13 @@ export class OpenCodeClientWrapper implements OpenCodeBackend {
     return s;
   }
 
+  /** The last rule that matches counts, so what is added here wins over what the session has. */
+  async sessionSkills(sessionID: string, { hide, show }: { hide: string[]; show: string[] }, directory?: string): Promise<void> {
+    const rule = (action: "allow" | "deny") => (pattern: string) => ({ permission: "skill", pattern, action });
+    const permission = [...show.map(rule("allow")), ...hide.map(rule("deny"))];
+    this.unwrap(await this.sdk.session.update({ sessionID, directory: this.dir(directory), permission }), "session.update");
+  }
+
   async sessionGet(sessionID: string, directory?: string): Promise<Session> {
     return this.unwrap(await this.sdk.session.get({ sessionID, directory: this.dir(directory) }), "session.get");
   }
@@ -261,6 +268,26 @@ export class OpenCodeClientWrapper implements OpenCodeBackend {
 
   async agentList(directory?: string) {
     return this.unwrap(await this.sdk.app.agents({ directory: this.dir(directory) }), "app.agents");
+  }
+
+  // ── Skills ──────────────────────────────────────────────────────────────
+
+  async skillList(directory?: string): Promise<{ skills: ServerSkill[]; complete: boolean }> {
+    const signal = AbortSignal.timeout(SKILL_CALL_TIMEOUT_MS);
+    const skills = this.unwrap(await this.sdk.app.skills({ directory: this.dir(directory) }, { signal }), "app.skills");
+    // A server without this route answers with the page of its web UI.
+    if (!Array.isArray(skills)) throw new Error("the OpenCode server does not list its skills");
+    return { skills: skills.map((s) => ({ name: s.name, path: s.location, description: s.description, content: s.content })), complete: true };
+  }
+
+  /** Disposing the directory's instance is the only way. It would also stop the sessions at work there, so not while there are any. */
+  async skillReload(directory?: string): Promise<void> {
+    const running = Object.values(await this.sessionStatus(directory)).filter((s) => s.type !== "idle");
+    if (running.length > 0) {
+      throw new Error("the OpenCode server has not read the skills as they are now, and can only do that while no session is running in the folder. Start again when they are done, or restart the OpenCode server");
+    }
+    const signal = AbortSignal.timeout(SKILL_CALL_TIMEOUT_MS);
+    this.unwrap(await this.sdk.instance.dispose({ directory: this.dir(directory) }, { signal }), "instance.dispose");
   }
 
   // ── Path ────────────────────────────────────────────────────────────────

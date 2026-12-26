@@ -111,6 +111,8 @@ export interface TurnOptions {
   run: CoreTaskRun;
   sessionId: string;
   prompt: PromptBody;
+  /** The server took the prompt. */
+  onPromptAccepted?: () => void;
   customTransport?: EventTransport | EventTransportFn;
   /** The runtime asks the A2A client (`ask`), or nobody is asked and the wrapper's own auto-reply applies (`auto`). */
   interactions: "auto" | "ask" | "allow-all";
@@ -325,6 +327,7 @@ export class OpenCodeTurn {
     try {
       const result = await this.backend.sessionPromptAsync(this.sessionId, this.opts.prompt, this.directory);
       this.promptSent = true;
+      this.opts.onPromptAccepted?.();
       if (result && typeof result === "object" && result.inboxId) {
         this.promptInboxId = result.inboxId;
         if (this.delivered.has(result.inboxId)) this.ownSeen = true;
