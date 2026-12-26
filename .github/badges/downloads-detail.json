@@ -1,0 +1,12 @@
+{
+  "perPackage": {
+    "@a2a-wrapper/core": 17044,
+    "a2a-claude": 9557,
+    "a2a-codex": 11361,
+    "a2a-copilot": 13117,
+    "a2a-opencode": 12017,
+    "a2a-antigravity": 8381
+  },
+  "grand": 71477,
+  "updatedAt": "2026-12-26T12:09:45.701Z"
+}
