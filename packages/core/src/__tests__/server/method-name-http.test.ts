@@ -9,7 +9,8 @@ import { createA2AServer, type ServerHandle } from "../../server/factory.js";
 import type { BaseAgentConfig } from "../../config/types.js";
 import { requestMethodName } from "../../telemetry/context.js";
 
-let nextPort = 41700;
+// Below the ports a system gives to any connection (Linux: from 32768): one of those may be taken at any time.
+let nextPort = 21700;
 let handle: ServerHandle | undefined;
 
 afterEach(async () => {

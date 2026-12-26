@@ -22,7 +22,8 @@ const mockExecutorFactory = () => ({
 });
 
 /** Monotonically increasing port counter to avoid EADDRINUSE collisions. */
-let nextPort = 40100;
+// Below the ports a system gives to any connection (Linux: from 32768): one of those may be taken at any time.
+let nextPort = 20100;
 
 const makeConfig = (): Required<BaseAgentConfig> => ({
   agentCard: {

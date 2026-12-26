@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import http from "node:http";
 import { hostname as machineName } from "node:os";
 import type { AddressInfo } from "node:net";
@@ -42,7 +43,7 @@ async function start(server: Record<string, unknown> = {}): Promise<number> {
       },
     },
   );
-  if (!handle.server.listening) await new Promise<void>((resolve) => handle.server.once("listening", resolve));
+  if (!handle.server.listening) await once(handle.server, "listening");
   close = () => handle.shutdown();
   return (handle.server.address() as AddressInfo).port;
 }
