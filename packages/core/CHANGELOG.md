@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.5.0
+
+### Minor Changes
+
+- 84f257d: New `workspace` config block with the same shape for every wrapper: `directory`, `instructions` (a file or text) and `skills` (local folders, or Git repositories by commit, tag, branch or default branch). It can also be the path of a JSON file, so that several agents share one block. Core exports what a wrapper needs for it: `applyWorkspaceBlock`, `prepareWorkspace`, `placeSkills`, `assembleSkills`, `findProjectSkills`, `besideConfigured`, `readProjectInstructions`, `joinInstructions`, `confirmSkills`, `fetchSkills` and `agentId`. `memory` is deprecated. With `A2A_UNTRUSTED_SKILLS=1`, no skill can approve tools or run hooks, for programs that start agents from configs of other people.
+
+### Patch Changes
+
+- 7767647: Security: a project in which the server is started can no longer bring its own programs.
+
+  - a2a-antigravity: the check for the Python SDK at start, and `a2a-antigravity setup`, no longer load Python modules from the current folder. Before, a `google/antigravity/__init__.py` there was run, on every system.
+  - Windows: `python3` (a2a-antigravity) and `codex` (a2a-codex: to list the models when the model is `auto`, and with `codex.codexPathOverride` set to a name without a path) are looked up in the `PATH` alone. Before, a file with that name in the current folder or in the workspace was run instead.
+  - Core has `findProgram` for this.
+
 ## 3.4.0
 
 ### Minor Changes

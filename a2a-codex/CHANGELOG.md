@@ -1,5 +1,23 @@
 # a2a-codex
 
+## 2.3.0
+
+### Minor Changes
+
+- 2031a08: New `workspace` block: folder, base instructions and skills from local folders or Git repositories. Instructions go to Codex as developer instructions and skills into `.agents/skills`, which several agents can share. The project's `AGENTS.md` is no longer overwritten, except by `memory` instructions that are too long for the command line. The project's own instruction files and skills stay active and are never overwritten. A configured skill that is missing or that the agent did not load stops the start. `--fetch-skills` fetches the skills and exits. `memory` keeps working as the old name. A copy of the instructions that an earlier version wrote to `AGENTS.md` is no longer updated: delete it if you did not write it yourself. Agents that share a workspace each have their own instructions and skills, also different skills with the same name (#180). For each turn, the skills of other agents in the workspace are switched off (`skills.config`).
+
+### Patch Changes
+
+- 7767647: Security: a project in which the server is started can no longer bring its own programs.
+
+  - a2a-antigravity: the check for the Python SDK at start, and `a2a-antigravity setup`, no longer load Python modules from the current folder. Before, a `google/antigravity/__init__.py` there was run, on every system.
+  - Windows: `python3` (a2a-antigravity) and `codex` (a2a-codex: to list the models when the model is `auto`, and with `codex.codexPathOverride` set to a name without a path) are looked up in the `PATH` alone. Before, a file with that name in the current folder or in the workspace was run instead.
+  - Core has `findProgram` for this.
+
+- Updated dependencies [7767647]
+- Updated dependencies [84f257d]
+  - @a2a-wrapper/core@3.5.0
+
 ## 2.2.3
 
 ### Patch Changes
