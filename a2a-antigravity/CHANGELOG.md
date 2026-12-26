@@ -1,5 +1,23 @@
 # a2a-antigravity
 
+## 1.3.0
+
+### Minor Changes
+
+- f9fad66: New `workspace` block: folder, base instructions and skills from local folders or Git repositories. Instructions go into the system instructions, together with the project's `AGENTS.md` and `GEMINI.md`, and skills into the SDK's `skills_paths`. Before, `memory` wrote files the SDK does not look for. The project's files are never overwritten. A configured skill that is missing stops the start. `--fetch-skills` fetches the skills and exits. `memory` keeps working as the old name.
+
+### Patch Changes
+
+- 7767647: Security: a project in which the server is started can no longer bring its own programs.
+
+  - a2a-antigravity: the check for the Python SDK at start, and `a2a-antigravity setup`, no longer load Python modules from the current folder. Before, a `google/antigravity/__init__.py` there was run, on every system.
+  - Windows: `python3` (a2a-antigravity) and `codex` (a2a-codex: to list the models when the model is `auto`, and with `codex.codexPathOverride` set to a name without a path) are looked up in the `PATH` alone. Before, a file with that name in the current folder or in the workspace was run instead.
+  - Core has `findProgram` for this.
+
+- Updated dependencies [7767647]
+- Updated dependencies [84f257d]
+  - @a2a-wrapper/core@3.5.0
+
 ## 1.2.3
 
 ### Patch Changes
