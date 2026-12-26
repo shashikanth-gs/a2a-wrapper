@@ -27,7 +27,14 @@ const folders = [];
 /** Call in `after()`. Stops what a failed test left running and removes the scratch folders. */
 export async function cleanup() {
   await Promise.all([...running].map((stop) => stop().catch(() => {})));
-  for (const dir of folders) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  for (const dir of folders) {
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    } catch (error) {
+      // An agent may still write into its home folder while it ends. What the tests found out stands.
+      console.warn(`left behind: ${dir} (${error.code})`);
+    }
+  }
 }
 
 export function scratch(name) {
