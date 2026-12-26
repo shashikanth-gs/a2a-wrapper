@@ -96,6 +96,11 @@ describe("Python that is started in a project", () => {
       // A relative path is one in the folder the operator is in.
       expect(JSON.parse(run(...runModule("json.tool", "data.json")).stdout)).toEqual({ a: 1 });
       expect(existsSync(join(project, "it-ran.txt"))).toBe(false);
+      // What the module starts is not restricted: pip builds packages with it.
+      mkdirSync(join(project, "elsewhere"));
+      writeFileSync(join(project, "elsewhere", "helper.py"), "import os; print(os.environ.get('PYTHONSAFEPATH', 'not set'))\n");
+      vi.stubEnv("PYTHONPATH", join(project, "elsewhere"));
+      expect(spawnSync(python!, runModule("helper"), { cwd: project, encoding: "utf8", env: pythonEnvironment() }).stdout.trim()).toBe("not set");
       // The project is a real trap.
       spawnSync(python!, ["-m", "venv", "--help"], { cwd: project });
       expect(existsSync(join(project, "it-ran.txt"))).toBe(true);

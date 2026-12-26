@@ -30,6 +30,9 @@ describe("findProgram", () => {
     expect(find("quoted")).toBe(at("semi;colon/quoted.exe").toLowerCase());
     expect([find("script"), find("tool.cmd"), find("missing"), findProgram("tool", { env: {} })]).toEqual([undefined, undefined, undefined, undefined]);
 
+    // A quote without its other half, before and after the folder, and one that opens a pair around it.
+    for (const stray of [`C:\\none";${at("second")}`, `"C:\\none;${at("second")}`, `C:\\none";${at("second")};"C:\\other`, `${at("second")}"`]) expect(find("python3", { Path: stray })).toBe(second("python3.exe"));
+
     // What cross-spawn starts.
     expect(find("python3", {}, true)).toBe(at("first/python3.bat").toLowerCase());
     expect(find("tool", { PathExt: ".CMD;.EXE" }, true)).toBe(second("tool.cmd"));

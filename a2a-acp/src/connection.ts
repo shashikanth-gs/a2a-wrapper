@@ -43,10 +43,10 @@ function resolveCommand(command: string, workspace: string, env: NodeJS.ProcessE
   const lookUp = (name: string) => (/[\\/:]/.test(name) ? withExtension(resolve(workspace, name), env) : findProgram(name, { env, scripts: true }));
   let program = lookUp(command);
   let first: string[] = [];
-  if (program === undefined) {
-    // Not as documented, but `cmd` has always taken `agent --acp` apart, and a name in quotes or with a space at its end.
-    const [name = "", ...rest] = command.trim().split(/\s+/);
-    program = lookUp(name.replaceAll('"', ""));
+  // Not as documented, but `cmd` has always taken `agent --config "./a b.json"` apart. A slash in there makes no path of it.
+  const [word = "", ...rest] = (command.match(/(?:"[^"]*"?|[^\s"])+/g) ?? []).map((part) => part.replaceAll('"', ""));
+  if (program === undefined || (!/[\\/:]/.test(word) && !isProgram(program))) {
+    program = lookUp(word);
     first = rest;
   }
   // The interpreter of a script can be a script, too. Not without end.

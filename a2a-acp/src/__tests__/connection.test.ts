@@ -109,7 +109,7 @@ describe("ACP stdio connection", () => {
     vi.stubEnv("PATH", [bin, process.env.PATH, "", "."].join(delimiter));
     await writeFile(join(bin, "script"), "#!/usr/bin/env my-agent\n");
     // Also as `cmd` took them before: with arguments, in quotes, and with a space at the end.
-    for (const [command, ...args] of [["my-agent", "stderr", pidFile], ["my-agent stderr", pidFile], ['"my-agent"', "stderr", pidFile], ["my-agent ", "stderr", pidFile], ["script", pidFile]]) {
+    for (const [command, ...args] of [["my-agent", "stderr", pidFile], ["my-agent stderr", pidFile], ['"my-agent"', "stderr", pidFile], [`my-agent "stderr" "${pidFile}"`], [`my-agent stderr ${pidFile.replace(/\\/g, "/")}`], ["my-agent ", "stderr", pidFile], ["script", pidFile]]) {
       const opened = await AcpProcess.connect({ command: command!, args, workingDirectory: workspace }).catch((error: Error) => { throw new Error(`${command}: ${error.message}`); });
       await opened.process.close();
     }

@@ -31,8 +31,9 @@ export function findProgram(command: string, { env = process.env, scripts = fals
   const variable = (name: string) => Object.entries(env).find(([key]) => key.toUpperCase() === name)?.[1] ?? "";
   const extensions = scripts ? (variable("PATHEXT") || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean) : [".com", ".exe"];
   const isExtended = extensions.some((extension) => command.toLowerCase().endsWith(extension.toLowerCase()));
-  // An entry that is not absolute would be a folder of the project.
-  const folders = (variable("PATH").match(/(?:"[^"]*"?|[^;"])+/g) ?? []).map((folder) => folder.replaceAll('"', "")).filter((folder) => isAbsolute(folder));
+  // Both ways to read it: at every semicolon, and with those in quotes left alone. A stray quote must not hide what follows. An
+  // entry that is not absolute would be a folder of the project.
+  const folders = [...variable("PATH").split(";"), ...(variable("PATH").match(/"[^"]*"/g) ?? [])].map((folder) => folder.replaceAll('"', "")).filter((folder) => isAbsolute(folder));
   const names = [...(isExtended ? [command] : []), ...extensions.map((extension) => command + extension)];
   const found = (candidates: string[]) => folders.flatMap((folder) => candidates.map((name) => join(folder, name))).find(isProgram);
   // Without an extension: a script whose first line names its interpreter. Only when there is nothing else.

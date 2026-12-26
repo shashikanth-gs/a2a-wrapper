@@ -28,9 +28,12 @@ const SAFE_PATH = "import sys; sys.path[:] = [p for p in sys.path if p]; ";
 /** Python code that fails when the SDK is not installed. */
 export const IMPORT_CHECK = `${SAFE_PATH}import google.antigravity; print('google-antigravity ok')`;
 
-/** What `-m <module> <args>` does, without modules from the current folder. Settings with a relative path stay as they are. */
+/**
+ * What `-m <module> <args>` does, without modules from the current folder. Settings with a relative path stay as they are.
+ * Python has read `PYTHONSAFEPATH` by then. It is not for the programs that pip starts to build a package.
+ */
 export const runModule = (module: string, ...args: string[]): string[] =>
-  ["-c", `${SAFE_PATH}import runpy; runpy.run_module(sys.argv.pop(1), run_name='__main__', alter_sys=True)`, module, ...args];
+  ["-c", `${SAFE_PATH}import os; os.environ.pop('PYTHONSAFEPATH', None); import runpy; runpy.run_module(sys.argv.pop(1), run_name='__main__', alter_sys=True)`, module, ...args];
 
 interface SetupOptions {
   python?: string;
