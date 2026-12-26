@@ -1,14 +1,28 @@
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, platform } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { findProgram } from "@a2a-wrapper/core";
 
 /**
- * With `-c` and `-m`, Python looks for modules in the current folder first. That can be a project whose files nobody has
- * checked, and any module in it with the right name would run. This takes the folder out again, as `python -P` does from 3.11.
+ * The environment for Python. With `-c` and `-m`, it looks for modules in the current folder first. That can be a project whose
+ * files nobody has checked, and any module in it with the right name would run. `PYTHONSAFEPATH` turns that off from 3.11, and
+ * {@link SAFE_PATH} does it before. An empty entry in `PYTHONPATH` also means the current folder, and nobody wants it to.
+ *
+ * `script`: Python is started with a file, and finds the modules next to that.
  */
+export function pythonEnvironment({ script = false }: { script?: boolean } = {}): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  for (const name of Object.keys(env).filter((key) => (platform() === "win32" ? key.toUpperCase() : key) === "PYTHONPATH")) {
+    env[name] = env[name]!.split(delimiter).filter((entry) => entry.trim()).join(delimiter);
+    if (!env[name]) delete env[name];
+  }
+  if (!script) env["PYTHONSAFEPATH"] = "1";
+  return env;
+}
+
+/** Not enough by itself: Python 3.13 loads a module before it gets here. */
 const SAFE_PATH = "import sys; sys.path[:] = [p for p in sys.path if p]; ";
 
 /** Python code that fails when the SDK is not installed. */
@@ -269,7 +283,7 @@ function run(
   context: { step: string; remediation?: string[] },
 ): Promise<void> {
   return new Promise((resolvePromise, reject) => {
-    const child = spawn(command, args, { stdio: "inherit", env: process.env });
+    const child = spawn(command, args, { stdio: "inherit", env: pythonEnvironment() });
     child.on("error", (err) => {
       reject(new PythonSetupError(
         `Failed to ${context.step}: could not start ${command}: ${err.message}`,
@@ -292,7 +306,7 @@ function run(
 
 function capture(command: string, args: string[]): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolvePromise, reject) => {
-    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"], env: process.env });
+    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"], env: pythonEnvironment() });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk) => { stdout += chunk.toString("utf8"); });

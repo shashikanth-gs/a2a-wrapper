@@ -5,12 +5,12 @@
  *  - With both variables set, `A2A_ANTIGRAVITY_HOME` silently won over the exact `A2A_ANTIGRAVITY_VENV`.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { IMPORT_CHECK, managedPythonPath, managedVenvDir, recordSetupLocation, runModule } from "../antigravity/python-setup.js";
+import { delimiter, dirname, join, resolve } from "node:path";
+import { IMPORT_CHECK, managedPythonPath, managedVenvDir, pythonEnvironment, recordSetupLocation, runModule } from "../antigravity/python-setup.js";
 
 let base: string;
 const saved = { home: process.env["A2A_ANTIGRAVITY_HOME"], venv: process.env["A2A_ANTIGRAVITY_VENV"] };
@@ -82,22 +82,36 @@ describe("Python that is started in a project", () => {
   it.skipIf(!python)("runs none of its modules, and finds its files", () => {
     const project = mkdtempSync(join(tmpdir(), "a2a-antigravity-project-"));
     try {
-      for (const file of ["google/antigravity/__init__.py", "google/__init__.py", "secrets.py", "venv.py", "runpy.py", "json/__init__.py", "json/tool.py"]) {
+      for (const file of ["google/antigravity/__init__.py", "google/__init__.py", "secrets.py", "venv.py", "runpy.py", "json/__init__.py", "json/tool.py",
+        // Python 3.13 loads this one before it runs the first line of the code.
+        "linecache.py"]) {
         mkdirSync(dirname(join(project, file)), { recursive: true });
         writeFileSync(join(project, file), "open('it-ran.txt', 'w').close()\n");
       }
       writeFileSync(join(project, "data.json"), '{"a":1}');
-      const run = (...args: string[]) => spawnSync(python!, args, { cwd: project, encoding: "utf8" });
+      vi.stubEnv("PYTHONPATH", ["", join(project, "elsewhere"), ""].join(delimiter));
+      const run = (...args: string[]) => spawnSync(python!, args, { cwd: project, encoding: "utf8", env: pythonEnvironment() });
       run("-c", IMPORT_CHECK);
       expect(run(...runModule("venv", "--help")).stdout).toMatch(/usage: .*venv/i);
       // A relative path is one in the folder the operator is in.
       expect(JSON.parse(run(...runModule("json.tool", "data.json")).stdout)).toEqual({ a: 1 });
       expect(existsSync(join(project, "it-ran.txt"))).toBe(false);
       // The project is a real trap.
-      run("-m", "venv", "--help");
+      spawnSync(python!, ["-m", "venv", "--help"], { cwd: project });
       expect(existsSync(join(project, "it-ran.txt"))).toBe(true);
     } finally {
+      vi.unstubAllEnvs();
       rmSync(project, { recursive: true, force: true, maxRetries: 5 });
     }
+  });
+
+  it("keeps the rest of the environment", () => {
+    vi.stubEnv("PYTHONPATH", ["one", "", "two"].join(delimiter));
+    expect(pythonEnvironment()).toMatchObject({ PYTHONPATH: ["one", "two"].join(delimiter), PYTHONSAFEPATH: "1" });
+    // The bridge finds its own modules next to its file.
+    expect(pythonEnvironment({ script: true })).not.toHaveProperty("PYTHONSAFEPATH");
+    vi.stubEnv("PYTHONPATH", delimiter);
+    expect(pythonEnvironment()).not.toHaveProperty("PYTHONPATH");
+    vi.unstubAllEnvs();
   });
 });

@@ -107,8 +107,12 @@ describe("ACP stdio connection", () => {
     await writeFile(join(bin, "my-agent.cmd"), `@echo off\r\nnode "${agentFixture}" %*\r\n`);
     for (const name of ["my-agent.cmd", "node.cmd"]) await writeFile(join(workspace, name), `@echo off\r\necho x> "${proof}"\r\n`);
     vi.stubEnv("PATH", [bin, process.env.PATH, "", "."].join(delimiter));
-    const opened = await AcpProcess.connect({ command: "my-agent", args: ["stderr", pidFile], workingDirectory: workspace });
-    await opened.process.close();
+    await writeFile(join(bin, "script"), "#!/usr/bin/env my-agent\n");
+    // Also as `cmd` took them before: with arguments, in quotes, and with a space at the end.
+    for (const [command, ...args] of [["my-agent", "stderr", pidFile], ["my-agent stderr", pidFile], ['"my-agent"', "stderr", pidFile], ["my-agent ", "stderr", pidFile], ["script", pidFile]]) {
+      const opened = await AcpProcess.connect({ command: command!, args, workingDirectory: workspace }).catch((error: Error) => { throw new Error(`${command}: ${error.message}`); });
+      await opened.process.close();
+    }
     expect(existsSync(proof)).toBe(false);
     // With a path it is what it says. Without one, a file of the project is not found.
     await expect(AcpProcess.connect({ command: join(workspace, "my-agent.cmd"), workingDirectory: workspace })).rejects.toThrow(/handshake/);

@@ -32,14 +32,15 @@ export function findProgram(command: string, { env = process.env, scripts = fals
   const extensions = scripts ? (variable("PATHEXT") || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean) : [".com", ".exe"];
   const isExtended = extensions.some((extension) => command.toLowerCase().endsWith(extension.toLowerCase()));
   // An entry that is not absolute would be a folder of the project.
-  const folders = variable("PATH").split(";").map((folder) => folder.replace(/^"(.*)"$/, "$1")).filter((folder) => isAbsolute(folder));
+  const folders = (variable("PATH").match(/(?:"[^"]*"?|[^;"])+/g) ?? []).map((folder) => folder.replaceAll('"', "")).filter((folder) => isAbsolute(folder));
   const names = [...(isExtended ? [command] : []), ...extensions.map((extension) => command + extension)];
   const found = (candidates: string[]) => folders.flatMap((folder) => candidates.map((name) => join(folder, name))).find(isProgram);
   // Without an extension: a script whose first line names its interpreter. Only when there is nothing else.
   return found(names) ?? (scripts ? found([command]) : undefined);
 }
 
-function isProgram(file: string): boolean {
+/** Whether Windows could start this file. */
+export function isProgram(file: string): boolean {
   try {
     return statSync(file, { throwIfNoEntry: false })?.isFile() === true;
   } catch {

@@ -1,6 +1,6 @@
 import { execFile, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { once } from "node:events";
-import { closeSync, openSync, readSync, statSync } from "node:fs";
+import { closeSync, openSync, readSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import spawn from "cross-spawn";
 import { Readable, Writable } from "node:stream";
@@ -9,7 +9,7 @@ import {
   client, methods, ndJsonStream, PROTOCOL_VERSION,
   type ClientApp, type ClientConnection, type InitializeResponse,
 } from "@agentclientprotocol/sdk";
-import { findProgram } from "@a2a-wrapper/core";
+import { findProgram, isProgram } from "@a2a-wrapper/core";
 import { childEnvironment, validateLaunchConfig, type AcpLaunchConfig } from "./config.js";
 
 export class AcpConnectionError extends Error {
@@ -40,22 +40,35 @@ export class AcpAuthError extends Error {}
  */
 function resolveCommand(command: string, workspace: string, env: NodeJS.ProcessEnv): { program?: string; first: string[] } {
   if (process.platform !== "win32") return { program: command, first: [] };
-  const program = /[\\/:]/.test(command) ? withExtension(resolve(workspace, command), env) : findProgram(command, { env, scripts: true });
-  const [interpreter, ...options] = program === undefined ? [] : firstLineOf(program);
-  if (interpreter === undefined) return { program, first: [] };
-  return { program: findProgram(interpreter, { env, scripts: true }), first: [...options, program!] };
+  const lookUp = (name: string) => (/[\\/:]/.test(name) ? withExtension(resolve(workspace, name), env) : findProgram(name, { env, scripts: true }));
+  let program = lookUp(command);
+  let first: string[] = [];
+  if (program === undefined) {
+    // Not as documented, but `cmd` has always taken `agent --acp` apart, and a name in quotes or with a space at its end.
+    const [name = "", ...rest] = command.trim().split(/\s+/);
+    program = lookUp(name.replaceAll('"', ""));
+    first = rest;
+  }
+  // The interpreter of a script can be a script, too. Not without end.
+  for (let depth = 0; program !== undefined && depth < 5; depth++) {
+    const [interpreter, ...options] = firstLineOf(program);
+    if (interpreter === undefined) break;
+    first = [...options, program, ...first];
+    program = lookUp(interpreter);
+  }
+  return { program, first };
 }
 
 /** npm puts `agent` (a shell script), `agent.cmd` and `agent.ps1` side by side. A path to the first one means the second. */
 function withExtension(file: string, env: NodeJS.ProcessEnv): string {
   if (basename(file).includes(".")) return file;
   const extensions = Object.entries(env).find(([key]) => key.toUpperCase() === "PATHEXT")?.[1] || ".COM;.EXE;.BAT;.CMD";
-  return extensions.split(";").filter(Boolean).map((extension) => file + extension).find((each) => statSync(each, { throwIfNoEntry: false })?.isFile()) ?? file;
+  return extensions.split(";").filter(Boolean).map((extension) => file + extension).find(isProgram) ?? file;
 }
 
 /** `["node"]` for a script that begins with `#!/usr/bin/env node`: the interpreter and its options. Empty for anything else. */
 function firstLineOf(program: string): string[] {
-  if (/\.(?:exe|com|cmd|bat)$/i.test(program)) return [];
+  if (/\.(?:exe|com)$/i.test(program)) return [];
   const start = Buffer.alloc(512);
   try {
     const file = openSync(program, "r");

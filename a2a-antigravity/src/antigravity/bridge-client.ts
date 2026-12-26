@@ -26,7 +26,7 @@ import {
   type SessionSettings,
 } from "./bridge-protocol.js";
 import { logger } from "../utils/logger.js";
-import { hasManagedPython, IMPORT_CHECK, managedPythonPath } from "./python-setup.js";
+import { hasManagedPython, IMPORT_CHECK, managedPythonPath, pythonEnvironment } from "./python-setup.js";
 
 const log = logger.child("bridge-client");
 
@@ -124,7 +124,7 @@ export class BridgeClient implements BridgeLike {
 
     const proc = spawn(pythonPath, [bridgePath], {
       stdio: ["pipe", "pipe", "pipe"],
-      env: process.env,
+      env: pythonEnvironment({ script: true }),
     });
     this.proc = proc;
 
@@ -196,7 +196,7 @@ export class BridgeClient implements BridgeLike {
       const child = spawn(
         pythonPath,
         ["-c", IMPORT_CHECK],
-        { stdio: ["ignore", "pipe", "pipe"], env: process.env },
+        { stdio: ["ignore", "pipe", "pipe"], env: pythonEnvironment() },
       );
       let stderr = "";
       let stdout = "";

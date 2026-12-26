@@ -14,11 +14,11 @@ describe("findProgram", () => {
   });
 
   it.runIf(process.platform === "win32")("finds a program as Windows does, but in the PATH alone", () => {
-    for (const file of ["first/tool", "first/python3.bat", "second/tool.CMD", "second/tool.exe", "second/python3.exe", "second/tool3.13.exe", "second/script"]) {
+    for (const file of ["first/tool", "first/python3.bat", "second/tool.CMD", "second/tool.exe", "second/python3.exe", "second/tool3.13.exe", "second/script", "semi;colon/quoted.exe"]) {
       mkdirSync(path.dirname(at(file)), { recursive: true });
       writeFileSync(at(file), "x");
     }
-    const Path = [String.raw`\\127.0.0.1\not-there$\x`, "", ".", `"${at("first")}"`, at("second"), String.raw`Q:\not\there`].join(";");
+    const Path = [String.raw`\\127.0.0.1\not-there$\x`, "", ".", `"${at("first")}"`, `"${at("semi;colon")}"`, at("second"), String.raw`Q:\not\there`].join(";");
     const find = (command: string, more: NodeJS.ProcessEnv = {}, scripts = false) => findProgram(command, { env: { Path, ...more }, scripts })?.toLowerCase();
     const second = (name: string) => at(`second/${name}`).toLowerCase();
 
@@ -27,6 +27,7 @@ describe("findProgram", () => {
     expect(find("tool.exe")).toBe(second("tool.exe"));
     expect(find("tool3.13")).toBe(second("tool3.13.exe"));
     expect(find("python3")).toBe(second("python3.exe"));
+    expect(find("quoted")).toBe(at("semi;colon/quoted.exe").toLowerCase());
     expect([find("script"), find("tool.cmd"), find("missing"), findProgram("tool", { env: {} })]).toEqual([undefined, undefined, undefined, undefined]);
 
     // What cross-spawn starts.
