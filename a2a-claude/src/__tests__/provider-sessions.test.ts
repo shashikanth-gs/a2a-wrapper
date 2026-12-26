@@ -164,14 +164,14 @@ describe("session lifetime", () => {
   });
 
   it("a session older than ttl is not resumed, however recently the context was used", async () => {
-    ctx.config.session.ttl = 150;
+    ctx.config.session.ttl = 1_500; // A turn itself takes a while on a busy machine.
     const { server, client } = serve(ctx.config, [happyTurn("s1", "one"), happyTurn("s1", "two"), happyTurn("s2", "three")]);
 
     await streamText(server, "a", "ctx-t");
-    await sleep(80);
-    await streamText(server, "b", "ctx-t"); // 80 ms old: resumed (and used again)
-    await sleep(100);
-    await streamText(server, "c", "ctx-t"); // 180 ms old, used 100 ms ago: over its maximum age, so fresh
+    await sleep(500);
+    await streamText(server, "b", "ctx-t"); // half a second old: resumed (and used again)
+    await sleep(1_100);
+    await streamText(server, "c", "ctx-t"); // used 1.1 s ago, but over its maximum age, so fresh
 
     expect(client.calls.map((c) => c.options.resume)).toEqual([undefined, "s1", undefined]);
   });
@@ -185,16 +185,16 @@ describe("session lifetime", () => {
   });
 
   it("idleTtl expires a context that was not used for that long, but not one that keeps being used", async () => {
-    ctx.config.session.idleTtl = 100;
+    ctx.config.session.idleTtl = 1_200;
     const { server, client } = serve(ctx.config, [happyTurn("s1", "one"), happyTurn("s1", "two"), happyTurn("s1", "three"), happyTurn("s2", "four")]);
 
     await streamText(server, "a", "ctx-i");
-    await sleep(60);
+    await sleep(700);
     await streamText(server, "b", "ctx-i");
-    await sleep(60);
-    await streamText(server, "c", "ctx-i"); // 120 ms after the first, 60 after the last use: still resumed
-    await sleep(160);
-    await streamText(server, "d", "ctx-i"); // idle for 160 ms: fresh
+    await sleep(700);
+    await streamText(server, "c", "ctx-i"); // 1.4 s after the first, 0.7 after the last use: still resumed
+    await sleep(1_500);
+    await streamText(server, "d", "ctx-i"); // idle for 1.5 s: fresh
 
     expect(client.calls.map((c) => c.options.resume)).toEqual([undefined, "s1", "s1", undefined]);
   });
