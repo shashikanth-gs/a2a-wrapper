@@ -232,6 +232,7 @@ describe("Property 9: Environment token substitution", () => {
 import {
   substituteEnvTokensInString,
   substituteEnvTokensInRecord,
+  substituteEnvTokensInUrl,
 } from "../../utils/deep-merge.js";
 
 describe("substituteEnvTokensInString", () => {
@@ -257,6 +258,29 @@ describe("substituteEnvTokensInString", () => {
     delete process.env["MISSING"];
     expect(substituteEnvTokensInString("${MISSING}")).toBe("${MISSING}");
     expect(substituteEnvTokensInString("$MISSING")).toBe("$MISSING");
+  });
+});
+
+describe("substituteEnvTokensInUrl", () => {
+  const saved = { ...process.env };
+  afterEach(() => {
+    process.env = { ...saved };
+  });
+
+  it("puts a value in as it is before the query string, and encodes it in there", () => {
+    process.env["BASE"] = "https://a.example/x?";
+    process.env["KEY"] = "a+b&c=d/é";
+    expect(substituteEnvTokensInUrl("${BASE}")).toBe("https://a.example/x?");
+    expect(substituteEnvTokensInUrl("https://a.example/mcp?k=${KEY}&n=1")).toBe(
+      `https://a.example/mcp?k=${encodeURIComponent("a+b&c=d/é")}&n=1`,
+    );
+  });
+
+  it("leaves a bare $name and an unset variable alone", () => {
+    process.env["filter"] = "no";
+    delete process.env["MISSING"];
+    const url = "https://a.example/mcp?$filter=x&k=${MISSING}";
+    expect(substituteEnvTokensInUrl(url)).toBe(url);
   });
 });
 

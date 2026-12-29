@@ -11,7 +11,7 @@
 
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { substituteEnvTokensInString, substituteEnvTokensInRecord, isAutoModel, AUTO_MODEL, commonEnvOverrides, parseInteractionMode, applyWorkspaceBlock } from "@a2a-wrapper/core";
+import { substituteEnvTokensInString, substituteEnvTokensInRecord, substituteEnvTokensInUrl, isAutoModel, AUTO_MODEL, commonEnvOverrides, parseInteractionMode, applyWorkspaceBlock } from "@a2a-wrapper/core";
 import { DEFAULTS } from "./defaults.js";
 import type { AgentConfig, McpServerConfig } from "./types.js";
 
@@ -230,6 +230,7 @@ function substituteEnvTokensInMcp(config: Record<string, unknown>): void {
         srv.env = substituteEnvTokensInRecord(srv.env as Record<string, string>);
       }
     } else if (srv.type === "http" || srv.type === "sse") {
+      if (typeof srv.url === "string") srv.url = substituteEnvTokensInUrl(srv.url);
       if (srv.headers && typeof srv.headers === "object") {
         srv.headers = substituteEnvTokensInRecord(srv.headers as Record<string, string>);
       }

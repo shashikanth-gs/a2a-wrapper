@@ -983,7 +983,7 @@ Copy a directory to create your own agent: `cp -r agents/example agents/my-agent
 
 MCP configuration is fixed at startup — all servers must be declared in `config.json` before the agent starts. Only `stdio` and Streamable `http` transports are supported (`"type": "sse"` and any other type are rejected at startup). `strictMcpConfig` is always on, so servers from `.mcp.json`, user settings or plugins are not used.
 
-Fields that are honoured: `command`, `args`, `env` (stdio); `url`, `headers` (http); and `enabled` (`false` leaves the server out). `${ENV_VAR}` is substituted in `args`, `env` values and `headers` values, not in `command` or `url`. The schema also accepts `startupTimeoutSec`, `toolTimeoutSec`, `enabledTools` and `disabledTools`, but the wrapper does not pass them on: they have no effect. Restrict tools with `claude.allowedTools` / `claude.disallowedTools` instead.
+Fields that are honoured: `command`, `args`, `env` (stdio); `url`, `headers` (http); and `enabled` (`false` leaves the server out). `${ENV_VAR}` is substituted in `args`, `env` values, `headers` values and `url` (URL-encoded in the query string), not in `command`. The schema also accepts `startupTimeoutSec`, `toolTimeoutSec`, `enabledTools` and `disabledTools`, but the wrapper does not pass them on: they have no effect. Restrict tools with `claude.allowedTools` / `claude.disallowedTools` instead.
 
 With the default `permissionMode` (`acceptEdits`) and nobody to ask, an MCP tool call is denied unless it is allowed. `claude.allowedTools` allows it: `mcp__<server>` covers every tool of that server, `mcp__<server>__<tool>` one tool. The example below allows every tool of each server, writes included; for read-only use, list the individual read tools instead.
 

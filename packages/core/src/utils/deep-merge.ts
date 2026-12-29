@@ -121,6 +121,31 @@ export function substituteEnvTokensInString(value: string): string {
 }
 
 /**
+ * Replace `${VAR_NAME}` tokens in an address, such as the `url` of an MCP server.
+ *
+ * Before the query string a value is put in as it is, so a token can hold a whole
+ * base address (`"${SERVER_URL}/mcp"`). In the query string it is URL-encoded, so
+ * a key with `+`, `&` or `=` in it arrives as it was set
+ * (`"https://mcp.example.com/mcp?apiKey=${API_KEY}"`).
+ *
+ * Only the `${VAR_NAME}` form is read: a bare `$name` is ordinary text in some
+ * addresses (`?$filter=`). A token with no matching variable is left unchanged.
+ *
+ * @param url - Address potentially containing env-var tokens.
+ * @returns The address with resolvable tokens substituted.
+ */
+export function substituteEnvTokensInUrl(url: string): string {
+  const fill = (text: string, put: (value: string) => string) =>
+    text.replace(/\$\{(\w+)\}/g, (match, name: string) => {
+      const value = process.env[name];
+      return value === undefined ? match : put(value);
+    });
+  const at = url.indexOf("?");
+  if (at < 0) return fill(url, (v) => v);
+  return fill(url.slice(0, at), (v) => v) + fill(url.slice(at), encodeURIComponent);
+}
+
+/**
  * Replace `$VAR_NAME` / `${VAR_NAME}` tokens in a string array with matching
  * environment variable values from `process.env`.
  *

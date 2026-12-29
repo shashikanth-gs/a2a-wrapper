@@ -11,7 +11,7 @@
 
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { applyWorkspaceBlock, substituteEnvTokensInString, substituteEnvTokensInRecord, normalizeModel, commonEnvOverrides, parseInteractionMode } from "@a2a-wrapper/core";
+import { applyWorkspaceBlock, substituteEnvTokensInString, substituteEnvTokensInRecord, substituteEnvTokensInUrl, normalizeModel, commonEnvOverrides, parseInteractionMode } from "@a2a-wrapper/core";
 import { DEFAULTS } from "./defaults.js";
 import type { AgentConfig, McpServerConfig } from "./types.js";
 
@@ -209,6 +209,7 @@ function substituteEnvTokensInMcp(config: Record<string, unknown>): void {
         srv.environment = substituteEnvTokensInRecord(srv.environment as Record<string, string>);
       }
     } else if (srv.type === "remote") {
+      if (typeof srv.url === "string") srv.url = substituteEnvTokensInUrl(srv.url);
       if (srv.headers && typeof srv.headers === "object") {
         srv.headers = substituteEnvTokensInRecord(srv.headers as Record<string, string>);
       }
