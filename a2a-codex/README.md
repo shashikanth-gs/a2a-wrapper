@@ -66,6 +66,29 @@ Notes:
 - `codex login` and `codex debug models` need the Codex CLI on your `PATH` (`npm install -g @openai/codex`). The SDK brings its own copy for running turns, but a global install of `a2a-codex` does not put it on `PATH`.
 - The server has no authentication of its own. Bind it to a trusted interface or put it behind a gateway.
 
+### Use a custom gateway
+
+Set `codex.baseUrl` to the API root, leaving off the `/responses` path. For example, save this as `gateway.json` for [A2Agent](https://a2agent.me/):
+
+```json
+{
+  "codex": { "baseUrl": "https://api.a2agent.me/v1" }
+}
+```
+
+Changing the URL leaves credential selection unchanged. Use a separate `CODEX_HOME` with no saved login. Set `A2AGENT_API_KEY` to a dedicated gateway key and `A2AGENT_MODEL` to a model ID the gateway serves through the Responses API. Run the following in a subshell to keep your usual Codex settings intact:
+
+```bash
+(
+  unset CODEX_API_KEY
+  export CODEX_HOME="$HOME/.codex-a2agent"
+  mkdir -p "$CODEX_HOME" || exit 1
+  export OPENAI_API_KEY="${A2AGENT_API_KEY:?Set A2AGENT_API_KEY}"
+  export CODEX_MODEL="${A2AGENT_MODEL:?Set A2AGENT_MODEL}"
+  BIND_HOST=127.0.0.1 a2a-codex --config gateway.json --workspace /path/to/your/repo
+)
+```
+
 ## Release Channels
 
 | Channel | Install | Cadence |
