@@ -19,8 +19,9 @@ import { parseArgs } from "node:util";
 import { dirname, resolve } from "node:path";
 import { resolveConfig } from "./config/loader.js";
 import type { AgentConfig, CodexConfig } from "./config/types.js";
-import { bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride, fetchSkills, parseInteractionMode } from "@a2a-wrapper/core";
+import { bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride, fetchSkills, parseInteractionMode, isModelsCommand, runModelsCommand } from "@a2a-wrapper/core";
 import { createA2AServer } from "./server/index.js";
+import { listCodexModels } from "./codex/models.js";
 import { logger, LogLevel } from "./utils/logger.js";
 
 const _require = createRequire(import.meta.url);
@@ -33,6 +34,10 @@ const log = logger.child("cli");
 function printUsage(): void {
   console.log(`
 Usage: a2a-codex [options]
+       a2a-codex models [--json] [options]
+
+Commands:
+  models [--json]              List the models your account can use, and exit (no server)
 
 Options:
   --agent-json <path>          Path to agent JSON config file  (alias: --config)
@@ -43,7 +48,7 @@ Options:
   --workspace <path>           Workspace directory (Git repo)  (alias: --working-dir)
   --working-dir <path>         Workspace directory (Git repo)  (alias: --workspace)
   --model <model>              Codex model                     (default: auto = first model your account lists;
-                                                                list them with: codex debug models)
+                                                                list them with: a2a-codex models)
   --sandbox <mode>             Sandbox mode                    (read-only | workspace-write | danger-full-access)
   --agent-name <name>          Agent display name
   --agent-description <desc>   Agent description
@@ -167,6 +172,15 @@ function parseCliArgs(): { configPath?: string; overrides: Partial<AgentConfig>;
 
 async function main(): Promise<void> {
   const { configPath, overrides, fetchOnly } = parseCliArgs();
+  if (isModelsCommand()) {
+    logger.setLevel(LogLevel.WARN);
+    const code = await runModelsCommand({
+      agent: "a2a-codex",
+      version: PKG_VERSION,
+      list: async (signal) => listCodexModels(resolveConfig(configPath, overrides), signal),
+    });
+    process.exit(code);
+  }
 
   const config = resolveConfig(configPath, overrides);
 

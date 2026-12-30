@@ -21,16 +21,17 @@ const LEVEL_NAMES: Record<LogLevel, string> = {
 
 export class Logger {
   private readonly name: string;
-  private level: LogLevel;
+  /** Shared with every child, so that a level set later also counts for the ones made when their module was loaded. */
+  private readonly levelRef: { value: LogLevel };
 
-  constructor(name: string, level: LogLevel = LogLevel.INFO) {
+  constructor(name: string, level: LogLevel | { value: LogLevel } = LogLevel.INFO) {
     this.name = name;
-    this.level = level;
+    this.levelRef = typeof level === "object" ? level : { value: level };
   }
 
   /** Set the minimum log level. */
   setLevel(level: LogLevel): void {
-    this.level = level;
+    this.levelRef.value = level;
   }
 
   /** Parse a level string (e.g. from CLI / config). */
@@ -44,9 +45,9 @@ export class Logger {
     }
   }
 
-  /** Create a child logger that inherits the current level. */
+  /** Create a child logger with the same level, also when that changes. */
   child(childName: string): Logger {
-    return new Logger(`${this.name}:${childName}`, this.level);
+    return new Logger(`${this.name}:${childName}`, this.levelRef);
   }
 
   debug(msg: string, data?: Record<string, unknown>): void { this.write(LogLevel.DEBUG, msg, data); }
@@ -55,7 +56,7 @@ export class Logger {
   error(msg: string, data?: Record<string, unknown>): void { this.write(LogLevel.ERROR, msg, data); }
 
   private write(level: LogLevel, msg: string, data?: Record<string, unknown>): void {
-    if (level < this.level) return;
+    if (level < this.levelRef.value) return;
     const ts = new Date().toISOString();
     const prefix = `[${ts}] [${LEVEL_NAMES[level]}] [${this.name}]`;
     const line = data ? `${prefix} ${msg} ${JSON.stringify(data)}` : `${prefix} ${msg}`;

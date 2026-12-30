@@ -445,6 +445,10 @@ Providers on the run runtime do not need this class: context bindings in the `Ru
 | `CliOptions<T>` (**legacy**) | Configuration for `createCli` — package name, version, defaults, usage, executor factory, arg definitions. |
 | `parseCommonArgs<T>(argv, extraArgDefs?)` | Parses the common CLI flags (`--agent-json` / `--config` / `-c`, `--port` / `-p`, `--hostname`, `--advertise-host`, `--agent-name`, `--agent-description`, `--stream-artifacts` / `--no-stream-artifacts`, `--log-level`, `--help`, `--version`) into typed config overrides. |
 | `CommonArgsResult<T>` | Result of `parseCommonArgs` — config path and partial overrides. |
+| `isModelsCommand(argv?)`, `runModelsCommand(options)` | The `models [--json]` command every wrapper has. The wrapper gives a `ListModels` that asks its provider; the output, the time limit and the exit code are here. |
+| `reportModels(options)`, `formatModels(catalog)` | The same without printing: the report as an object (it never throws), and the text for a person. |
+| `NoModelsError(code, message)` | What a `ListModels` throws when it has no list. `code`: `unsupported`, `signed-out`, `empty`, `unreachable` or `failed`. |
+| `ListModels`, `ModelCatalog`, `ListedModel`, `ModelsReport`, `ModelsCommandOptions`, `NoModelsCode` (types) | What goes in, and what `--json` prints. |
 
 ### Workspace
 

@@ -19,8 +19,9 @@ import { parseArgs } from "node:util";
 import { dirname, resolve } from "node:path";
 import { resolveConfig } from "./config/loader.js";
 import type { AgentConfig } from "./config/types.js";
-import { fetchSkills, bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride, parseInteractionMode } from "@a2a-wrapper/core";
+import { fetchSkills, bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride, parseInteractionMode, isModelsCommand, runModelsCommand } from "@a2a-wrapper/core";
 import { createA2AServer } from "./server/index.js";
+import { listOpenCodeModels } from "./opencode/models.js";
 import { logger, LogLevel } from "./utils/logger.js";
 
 const _require = createRequire(import.meta.url);
@@ -33,6 +34,10 @@ const log = logger.child("cli");
 function printUsage(): void {
   console.log(`
 Usage: a2a-opencode [options]
+       a2a-opencode models [--json] [options]
+
+Commands:
+  models [--json]             List the models OpenCode can use (provider/model), and exit (no server)
 
 Options:
   --agent-json <path>         Path to agent JSON config file  (alias: --config)
@@ -200,6 +205,16 @@ function exitGracefully(code: number): void {
 
 async function main() {
   const { configPath, overrides, fetchOnly } = parseCliArgs();
+  if (isModelsCommand()) {
+    logger.setLevel(LogLevel.WARN);
+    const code = await runModelsCommand({
+      agent: "a2a-opencode",
+      version: PKG_VERSION,
+      list: async (signal) => listOpenCodeModels(resolveConfig(configPath, overrides), signal),
+    });
+    exitGracefully(code);
+    return;
+  }
   // Where relative paths of `workspace` and `memory` start
   const configDir = configPath
     ? dirname(resolve(configPath))

@@ -258,6 +258,9 @@ Full flag reference:
 
 ```
 a2a-copilot [options]
+a2a-copilot models [--json] [options]
+
+  models [--json]               List the models your account can use, and exit (no server)
 
   --config <path>, -c           JSON agent config file (optional; built-in defaults without it)
   --agent-json <path>           Alias of --config (wins when both are given)
@@ -279,6 +282,24 @@ a2a-copilot [options]
 ```
 
 Short forms: `-c` (`--config`), `-p` (`--port`), `-m` (`--model`), `-w` (`--workspace`), `-h`, `-v`. Unknown flags are ignored without an error. Settings that have no flag (MCP servers, `session`, `timeouts`, `events`, `otel`, ...) go in the config file.
+
+### List the models
+
+```bash
+a2a-copilot models          # for a person
+a2a-copilot models --json   # for a program
+```
+
+Prints the models Copilot offers your account, without those your organization switched off. No server is started and nothing is sent to a model, so it costs nothing. The Copilot runtime is started with the sign-in and the config (`--config`) of the agent. Some accounts get no list (`empty`): leave the model on `auto` there. With a provider of your own (`copilot.provider`) there is no list either: Copilot only lists its own models.
+
+With `--json` stdout has one line, also when there is no list (then the exit code is `1`):
+
+```json
+{"schema":1,"agent":"a2a-copilot","version":"…","ok":true,"models":[{"id":"…","name":"…"}]}
+{"schema":1,"agent":"a2a-copilot","version":"…","ok":false,"code":"signed-out","message":"…"}
+```
+
+`auto` always works and is not in the list. `code` says why there is none: `signed-out`, `empty` (the account has no list), `unreachable` (the server of the config does not answer), `unsupported` (there is no way to list, so do not ask again) or `failed`.
 
 ### Programmatic API
 

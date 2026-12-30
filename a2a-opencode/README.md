@@ -269,6 +269,9 @@ Full flag reference:
 
 ```
 a2a-opencode [options]
+a2a-opencode models [--json] [options]
+
+  models [--json]                 List the models OpenCode can use, and exit (no server)
 
   -c, --config, --agent-json <path>   JSON agent config file       (default: none, built-in defaults)
   -p, --port <number>             Server port                      (default: 3000)
@@ -301,6 +304,24 @@ Notes:
 - An invalid `--api-version` or `--interactions` value exits with code 2. Unknown flags are ignored without an error.
 - `--no-auto-approve` does not make anyone ask: with the default `--interactions auto`, new sessions are created without the allow-all ruleset and any permission request OpenCode then raises is **rejected**. To have a person decide, use `--interactions ask`.
 - Settings without a flag (`session.*`, `timeouts.*`, `mcp`, `events`, `otel`, `server.advertiseProtocol`, `opencode.systemPrompt`, ...) go in the config file.
+
+### List the models
+
+```bash
+a2a-opencode models          # for a person
+a2a-opencode models --json   # for a program
+```
+
+Prints the models of every provider OpenCode can use, as the `provider/model` that `opencode.model` takes. No server is started and nothing is sent to a model, so it costs nothing. The OpenCode server of the config (`--config`, `--opencode-url`) is asked. While none runs at the default address, the `opencode` program of this machine is.
+
+With `--json` stdout has one line, also when there is no list (then the exit code is `1`):
+
+```json
+{"schema":1,"agent":"a2a-opencode","version":"…","ok":true,"models":[{"id":"anthropic/…","name":"…"}]}
+{"schema":1,"agent":"a2a-opencode","version":"…","ok":false,"code":"signed-out","message":"…"}
+```
+
+`auto` always works and is not in the list. `code` says why there is none: `signed-out`, `empty` (the account has no list), `unreachable` (the server of the config does not answer), `unsupported` (there is no way to list, so do not ask again) or `failed`.
 
 ### Programmatic API
 

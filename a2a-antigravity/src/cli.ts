@@ -6,7 +6,7 @@
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { Logger, bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride, fetchSkills, parseInteractionMode } from "@a2a-wrapper/core";
+import { Logger, bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride, fetchSkills, parseInteractionMode, NoModelsError, isModelsCommand, runModelsCommand } from "@a2a-wrapper/core";
 import { resolveConfig } from "./config/loader.js";
 import type { AgentConfig, AntigravityConfig } from "./config/types.js";
 import { createA2AServer } from "./server/index.js";
@@ -21,6 +21,7 @@ function printUsage(): void {
   console.log(`
 Usage: a2a-antigravity [options]
        a2a-antigravity setup [options]
+       a2a-antigravity models [--json]   (says that the SDK has no list of models)
 
 Options:
   --agent-json <path>          Path to agent JSON config file  (alias: --config)
@@ -211,6 +212,15 @@ async function main(): Promise<void> {
   }
 
   const { configPath, overrides, fetchOnly } = parseCliArgs();
+  if (isModelsCommand()) {
+    process.exit(await runModelsCommand({
+      agent: "a2a-antigravity",
+      version: PKG_VERSION,
+      list: async () => {
+        throw new NoModelsError("unsupported", "The Antigravity SDK has no way to list its models. Leave the model unset and the SDK chooses, or set antigravity.model to a Gemini model.");
+      },
+    }));
+  }
   if (fetchOnly) {
     try {
       const { workspace, memory } = resolveConfig(configPath, overrides);

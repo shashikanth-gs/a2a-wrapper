@@ -264,6 +264,7 @@ describe("Test 2d — a2a-opencode Runtime Preservation", () => {
     // The allow-all mode adds __tests__/allow-all.test.ts, __tests__/shipped-configs.test.ts and opencode/allow-all.ts: also deliberate.
     // The workspace block adds opencode/workspace.ts, __tests__/workspace.test.ts and __tests__/client-workspace.test.ts: also deliberate.
     // Filling in ${VAR} in the address of an MCP server (#175) adds __tests__/mcp-url-env.test.ts: also deliberate.
+    // The `models` command adds opencode/models.ts and __tests__/models.test.ts: also deliberate.
     expect(relativePaths).toEqual([
       "__tests__/allow-all.test.ts",
       "__tests__/backend-factory.test.ts",
@@ -285,6 +286,7 @@ describe("Test 2d — a2a-opencode Runtime Preservation", () => {
       "__tests__/mcp-logging.test.ts",
       "__tests__/mcp-url-env.test.ts",
       "__tests__/model-setting.test.ts",
+      "__tests__/models.test.ts",
       "__tests__/polyfills.test.ts",
       "__tests__/prompt-timeout.test.ts",
       "__tests__/provider-abort.test.ts",
@@ -315,6 +317,7 @@ describe("Test 2d — a2a-opencode Runtime Preservation", () => {
       "opencode/index.ts",
       "opencode/interactions.ts",
       "opencode/mcp-manager.ts",
+      "opencode/models.ts",
       "opencode/provider.ts",
       "opencode/sessions.ts",
       "opencode/trace-data.ts",
@@ -343,6 +346,6 @@ describe("Test 2d — a2a-opencode Runtime Preservation", () => {
     }
 
     // Verify the number of files matches our expected count
-    expect(Object.keys(hashMap)).toHaveLength(61);
+    expect(Object.keys(hashMap)).toHaveLength(63);
   });
 });

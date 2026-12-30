@@ -5,6 +5,7 @@
  * Every method auto-injects the configured defaultDirectory.
  */
 
+import type { ListedModel } from "@a2a-wrapper/core";
 import { createOpencodeClient } from "@opencode-ai/sdk/v2";
 import type { OpencodeClient as SdkClient } from "@opencode-ai/sdk/v2";
 import type {
@@ -268,6 +269,13 @@ export class OpenCodeClientWrapper implements OpenCodeBackend {
 
   async agentList(directory?: string) {
     return this.unwrap(await this.sdk.app.agents({ directory: this.dir(directory) }), "app.agents");
+  }
+
+  async modelList(directory?: string): Promise<ListedModel[]> {
+    const { providers } = this.unwrap(await this.sdk.config.providers({ directory: this.dir(directory) }), "config.providers");
+    return providers.flatMap((provider) =>
+      Object.entries(provider.models).map(([id, model]) => ({ id: `${provider.id}/${id}`, ...(model.name ? { name: model.name } : {}) })),
+    );
   }
 
   // ── Skills ──────────────────────────────────────────────────────────────

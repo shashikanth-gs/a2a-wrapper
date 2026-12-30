@@ -113,6 +113,7 @@ wrapper does not add it to prompts.
 | `--stream-artifacts`, `--no-stream-artifacts` | `STREAM_ARTIFACTS=true` | `features.streamArtifactChunks` |
 | `--interactions <auto\|ask\|allow-all>` | `INTERACTIONS_MODE` | `interactions.mode` |
 | `--log-level <level>` | `LOG_LEVEL` | `logging.level` (`debug`, `info`, `warn`, `error`) |
+| `models [--json]` | | Nothing: lists the models you can use and exits, see [List the models](#list-the-models) |
 | `--fetch-skills` | | Nothing: fetches and checks the skills of the `workspace` block, prints them and exits, see [Fetch skills ahead of time](#fetch-skills-ahead-of-time) |
 | | `A2A_WRAPPER_HOME` | The folder for the wrapper's copies of skills (default: `.a2a-wrapper` in the home folder) |
 | `--help`, `-h` / `--version`, `-v` | | Print usage / the package version |
@@ -120,6 +121,24 @@ wrapper does not add it to prompts.
 Notes: unknown flags are ignored without an error. `HOSTNAME` is still read when it holds an IP address or `localhost`; a machine or container name in it (Docker and many shells set one) is ignored. `AGENT_NAME` /
 `AGENT_DESCRIPTION` and the two flags each set only their own field.
 `advertiseProtocol` and everything else has no flag or variable: use the config file.
+
+### List the models
+
+```bash
+a2a-claude models          # for a person
+a2a-claude models --json   # for a program
+```
+
+Prints the models Claude Code offers with your sign-in, and which one is used when none is set. No server is started and nothing is sent to a model, so it costs nothing. Claude Code is started with the sign-in and the config (`--config`) of the agent. `resolvesTo` is there for a name that moves with the releases of Claude: `sonnet` is always the newest Sonnet, so an agent set to it needs no change when a new one comes out.
+
+With `--json` stdout has one line, also when there is no list (then the exit code is `1`):
+
+```json
+{"schema":1,"agent":"a2a-claude","version":"…","ok":true,"models":[{"id":"sonnet","name":"…","description":"…","resolvesTo":"claude-sonnet-…"}],"default":"claude-…"}
+{"schema":1,"agent":"a2a-claude","version":"…","ok":false,"code":"signed-out","message":"…"}
+```
+
+`auto` always works and is not in the list. `code` says why there is none: `signed-out`, `empty` (the account has no list), `unreachable` (the server of the config does not answer), `unsupported` (there is no way to list, so do not ask again) or `failed`.
 
 ## Release Channels
 

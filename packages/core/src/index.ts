@@ -109,6 +109,20 @@ export {
   type CommonArgsResult,
 } from "./cli/scaffold.js";
 
+export {
+  NoModelsError,
+  formatModels,
+  isModelsCommand,
+  reportModels,
+  runModelsCommand,
+  type ListModels,
+  type ListedModel,
+  type ModelCatalog,
+  type ModelsCommandOptions,
+  type ModelsReport,
+  type NoModelsCode,
+} from "./cli/models.js";
+
 // ─── Memory ─────────────────────────────────────────────────────────────────
 
 export type {

@@ -16,7 +16,7 @@
 import { createRequire } from "node:module";
 import { readFile as fsReadFile } from "node:fs/promises";
 import { join } from "node:path";
-import { CopilotClient, approveAll, RuntimeConnection, type CopilotClientOptions } from "@microsoft/copilot-sdk";
+import { CopilotClient, approveAll, type CopilotClientOptions } from "@microsoft/copilot-sdk";
 import {
   ABORT_FAILED_OUTCOME,
   RunObservability,
@@ -68,7 +68,7 @@ import {
 import { McpEvidenceHooks } from "./mcp-hooks.js";
 import { buildByokOptions, buildMcpServers, buildSessionOptions, replacesSystemMessage, resumeRoutingOptions, sessionHooks, type SessionWorkspace } from "./session-options.js";
 import { loadedSkills, readProjectSkills, readProjectText, refusesScripts } from "./workspace.js";
-import { parseCliUrl } from "./cli-url.js";
+import { connectionOptions } from "./client-options.js";
 import { CopilotTurn, describeFailure } from "./turn.js";
 import type { CopilotClientLike, CopilotSession } from "./types.js";
 
@@ -293,27 +293,10 @@ export class CopilotProvider implements ProviderExecutor {
     return [...prepared.skills, ...this.projectSkills].map((skill) => skill.dir);
   }
 
-  /**
-   * The real client. The runtime stays a child process of this one (or an external server): SDK 2 would otherwise load it
-   * into this process, where a crash of the native runtime takes the A2A server with it.
-   */
   private createClient(): CopilotClientLike {
-    const { cliUrl, workspaceDirectory, githubToken } = this.config.copilot;
-    const clientOpts: CopilotClientOptions = { mode: "coding-agent" };
+    const { cliUrl } = this.config.copilot;
+    const clientOpts = connectionOptions(this.config.copilot);
     const observability: NonNullable<CopilotClientOptions["observability"]> = {};
-
-    if (cliUrl) {
-      // Connect to a pre-running CLI server (Docker, CI, remote)
-      const { host, port } = parseCliUrl(cliUrl);
-      clientOpts.runtime = RuntimeConnection.forTcp(host, port);
-    } else {
-      // Spawn the CLI binary managed by this process (default path); workingDirectory sets its cwd.
-      clientOpts.runtime = RuntimeConnection.forSpawnedStdio(
-        workspaceDirectory ? { workingDirectory: workspaceDirectory } : {},
-      );
-      // GitHub PAT for auth (required in Docker where `gh` CLI is unavailable)
-      if (githubToken) clientOpts.github = { token: githubToken };
-    }
 
     // Hook F — Copilot CLI OTel exporter + parent-link into a2a.task.execute.
     // `telemetry` configures a CLI this process spawns; the SDK refuses it for an external (`cliUrl`) server.
