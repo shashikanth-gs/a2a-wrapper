@@ -1,5 +1,16 @@
 # a2a-codex
 
+## 2.4.0
+
+### Minor Changes
+
+- 53634d0: `${VAR}` is filled in inside the `url` of an MCP server, as it already was in arguments, environment values and headers (#175). A tool that takes its key in its address (`https://mcp.example.com/mcp?apiKey=${API_KEY}`), or that is at another address in each environment (`${SERVER_URL}/mcp`), now works from a config that holds neither. In the query string the value is URL-encoded, also for a2a-antigravity, which filled it in as it was. When the variable is not set the text stays as it is (a2a-antigravity leaves the address out, as before).
+
+### Patch Changes
+
+- Updated dependencies [53634d0]
+  - @a2a-wrapper/core@3.6.0
+
 ## 2.3.0
 
 ### Minor Changes
