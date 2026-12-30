@@ -17,7 +17,7 @@ OpenAI Codex is a production-grade software engineering agent. It handles reposi
 
 **Features:**
 - Native [A2A v1.0](https://a2a-protocol.org) protocol, backward compatible with v0.3.x clients — Agent Card, JSON-RPC, REST, streaming
-- Powered by `@openai/codex-sdk` `^0.174.0` (the exec SDK: one `codex exec` process per turn) — any model your account lists (`codex debug models`); default `auto`
+- Powered by `@openai/codex-sdk` `^0.174.0` (the exec SDK: one `codex exec` process per turn) — any model your account lists (`a2a-codex models`); default `auto`
 - Repository sandboxing — `read-only`, `workspace-write`, `danger-full-access` modes
 - MCP tool support — stdio and Streamable HTTP transports
 - Multi-turn context continuity — each A2A `contextId` maps to a Codex thread that is resumed by id on the next message
@@ -49,11 +49,11 @@ a2a-codex --config "$(npm root -g)/a2a-codex/agents/example/config.json"
 
 **Option B — ChatGPT subscription (no API key needed):**
 
-If you have a ChatGPT Plus or Pro subscription and have already run `codex login` locally, the Codex CLI reads credentials from `~/.codex/auth.json` automatically — no `OPENAI_API_KEY` required. The model defaults to `auto`: the wrapper picks the first model Codex lists for your account (the same list as `codex debug models`), so a stale model pinned by the desktop app in `~/.codex/config.toml` is never used. To pin one yourself:
+If you have a ChatGPT Plus or Pro subscription and have already run `codex login` locally, the Codex CLI reads credentials from `~/.codex/auth.json` automatically — no `OPENAI_API_KEY` required. The model defaults to `auto`: the wrapper picks the first model Codex lists for your account (the same list as [`a2a-codex models`](#list-the-models)), so a stale model pinned by the desktop app in `~/.codex/config.toml` is never used. To pin one yourself:
 
 ```bash
 export WORKSPACE_DIR=/path/to/your/repo
-export CODEX_MODEL="a-model-id"   # optional; list them with: codex debug models
+export CODEX_MODEL="a-model-id"   # optional; list them with: a2a-codex models
 a2a-codex --config "$(npm root -g)/a2a-codex/agents/example/config.json"
 ```
 
@@ -63,7 +63,7 @@ Notes:
 
 - A config file is optional: `a2a-codex --workspace /path/to/your/repo` runs with the built-in defaults.
 - Which credentials are used: `CODEX_API_KEY` if set, otherwise a saved `codex login`, otherwise `OPENAI_API_KEY`. The wrapper checks this at startup. If you keep the login in the OS credential store (`cli_auth_credentials_store = "keyring"` or `"auto"`), `OPENAI_API_KEY` is not passed on.
-- `codex login` and `codex debug models` need the Codex CLI on your `PATH` (`npm install -g @openai/codex`). The SDK brings its own copy for running turns, but a global install of `a2a-codex` does not put it on `PATH`.
+- `codex login` needs the Codex CLI on your `PATH` (`npm install -g @openai/codex`). The SDK brings its own copy for running turns, but a global install of `a2a-codex` does not put it on `PATH`.
 - The server has no authentication of its own. Bind it to a trusted interface or put it behind a gateway.
 
 ### Use a custom gateway
@@ -131,7 +131,7 @@ Core owns the A2A protocol and `@a2a-js/sdk`; this package only knows the Codex 
 |---|---|---|
 | `OPENAI_API_KEY` | No* | OpenAI API key. Used when there is no `CODEX_API_KEY` and no saved `codex login` |
 | `WORKSPACE_DIR` | Yes* | Absolute path to the Git repository Codex will operate in |
-| `CODEX_MODEL` | No** | Pin a model; default `auto` = first model your account lists (`codex debug models`) |
+| `CODEX_MODEL` | No** | Pin a model; default `auto` = first model your account lists (`a2a-codex models`) |
 | `LOG_LEVEL` | No | `debug` \| `info` \| `warn` \| `error` (default: `info`) |
 | `PORT` | No | A2A server port (default: from config, fallback `3020`) |
 | `BIND_HOST` | No | Bind address (default: from config, fallback `0.0.0.0`). `HOSTNAME` is still read when it holds an IP address or `localhost`; a machine or container name in it (Docker and many shells set one) is ignored |
@@ -145,7 +145,7 @@ Core owns the A2A protocol and `@a2a-js/sdk`; this package only knows the Codex 
 
 \* Authentication requires either `OPENAI_API_KEY` or credentials from `codex login`. `WORKSPACE_DIR` can instead be set via `codex.workingDirectory` or `--workspace`; the directory must exist, or the server exits at startup.
 
-\** `auto` (also unset, empty or `default`) resolves at startup from `codex debug models` (the `codex` on your `PATH`, or `codex.codexPathOverride`), falling back to Codex's model cache (`<CODEX_HOME>/models_cache.json`), then to Codex's own default if neither is available. The first listed model is the account's top-priority one, which may be the most capable and most expensive; pin a cheaper one if needed.
+\** `auto` (also unset, empty or `default`) resolves at startup from the list of the Codex that runs the turns (the one that comes with the SDK, or `codex.codexPathOverride`), falling back to Codex's model cache (`<CODEX_HOME>/models_cache.json`), then to Codex's own default if neither is available. The first listed model is the account's top-priority one, which may be the most capable and most expensive; pin a cheaper one if needed.
 
 ## Configuration Reference
 
@@ -516,6 +516,10 @@ POST body (optional): `{ "prompt": "Describe the API layer in detail." }`
 
 ```
 Usage: a2a-codex [options]
+       a2a-codex models [--json] [options]
+
+Commands:
+  models [--json]              List the models your account can use, and exit (no server)
 
 Options:
   --agent-json <path>          Path to agent JSON config file  (alias: --config)
@@ -526,7 +530,7 @@ Options:
   --workspace <path>           Workspace directory (Git repo)  (alias: --working-dir)
   --working-dir <path>         Workspace directory (Git repo)  (alias: --workspace)
   --model <model>              Codex model                     (default: auto = first model your account lists;
-                                                                list them with: codex debug models)
+                                                                list them with: a2a-codex models)
   --sandbox <mode>             Sandbox mode                    (read-only | workspace-write | danger-full-access)
   --interactions <mode>        auto | allow-all                (allow-all = danger-full-access, approvalPolicy never, network on)
   --agent-name <name>          Agent display name
@@ -540,6 +544,29 @@ Options:
 ```
 
 Short forms: `-c` (`--config`), `-p` (`--port`), `-w` (`--workspace`), `-m` (`--model`), `-h`, `-v`. Unknown flags are ignored without an error. `--agent-name` and `--agent-description` each set only their own field. Without `--config` the server runs with the built-in defaults.
+
+### List the models
+
+```bash
+a2a-codex models          # for a person
+a2a-codex models --json   # for a program
+```
+
+Prints the models Codex lists for your account, best first, and which one `auto` takes. No server is started and nothing is sent to a model, so it costs nothing. The Codex that runs the turns is asked, with the sign-in and the config (`--config`) of the agent. With `codex.baseUrl` or another `model_provider` there is no list: Codex only knows the models of OpenAI.
+
+With `--json` stdout has one line:
+
+```json
+{"schema":1,"agent":"a2a-codex","version":"…","ok":true,"models":[{"id":"…","name":"…","description":"…"}],"default":"…"}
+```
+
+It has one as well when there is no list. Then the exit code is `1`:
+
+```json
+{"schema":1,"agent":"a2a-codex","version":"…","ok":false,"code":"signed-out","message":"…"}
+```
+
+`auto` always works and is not in the list. `code` says why there is none: `signed-out`, `empty` (the account has no list), `unreachable` (the server of the config does not answer), `unsupported` (there is no way to list, so do not ask again) or `failed`.
 
 ## Bundled Example Agents
 

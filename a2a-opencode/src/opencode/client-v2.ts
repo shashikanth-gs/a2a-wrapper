@@ -17,7 +17,7 @@
 import "../utils/polyfills.js"; // Promise.withResolvers for Node 20 (needed by @opencode/client)
 import { posix, resolve as resolvePath, win32 } from "node:path";
 import { OpenCode } from "@opencode/client";
-import type { LoadedSkill } from "@a2a-wrapper/core";
+import type { ListedModel, LoadedSkill } from "@a2a-wrapper/core";
 
 import type {
   PermissionRuleset,
@@ -297,6 +297,14 @@ export class OpenCodeClientV2 implements OpenCodeBackend {
   async agentList(directory?: string): Promise<unknown> {
     const r = (await this.call("agent.list", () => this.sdk.agent.list(this.loc(directory)))) as Json;
     return r.data ?? r;
+  }
+
+  async modelList(directory?: string): Promise<ListedModel[]> {
+    const { data } = await this.call("model.list", () => this.sdk.model.list(this.loc(directory)));
+    return data
+      // The server also has models that make images or embeddings. A session cannot run on those.
+      .filter(({ enabled, type }) => enabled && (type ?? "chat") === "chat")
+      .map(({ id, providerID, name }) => ({ id: `${providerID}/${id}`, ...(name ? { name } : {}) }));
   }
 
   // ── Skills ──────────────────────────────────────────────────────────────

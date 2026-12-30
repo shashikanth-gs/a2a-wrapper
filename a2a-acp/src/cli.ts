@@ -1,13 +1,24 @@
 #!/usr/bin/env node
 import { createRequire } from "node:module";
 import { parseArgs } from "node:util";
-import { bootstrapOtelSdkFromConfig, fetchSkills, parseCommonArgs, shutdownOtelSdk } from "@a2a-wrapper/core";
+import { NoModelsError, bootstrapOtelSdkFromConfig, fetchSkills, isModelsCommand, parseCommonArgs, runModelsCommand, shutdownOtelSdk } from "@a2a-wrapper/core";
 import { createA2AServer, loadAgentConfig } from "./index.js";
 import { AcpProcess } from "./connection.js";
 
 const { version } = createRequire(import.meta.url)("../package.json") as { version: string };
 
 async function main(): Promise<void> {
+  if (isModelsCommand()) {
+    process.exitCode = await runModelsCommand({
+      agent: "a2a-acp",
+      version,
+      list: async () => {
+        throw new NoModelsError("unsupported", "a2a-acp does not choose the model: the ACP agent it starts does, in its own settings.");
+      },
+    });
+    return;
+  }
+
   const { values } = parseArgs({
     options: {
       "agent-json": { type: "string" },
@@ -23,6 +34,7 @@ async function main(): Promise<void> {
   if (values.help) {
     console.log("Usage: a2a-acp --agent-json <file> [--port <number>] [--hostname <address>] [--check] [--fetch-skills]");
     console.log("Use --check to verify the ACP handshake and exit without opening an A2A server.");
+    console.log("a2a-acp models [--json] says why there is no list of models: the ACP agent chooses its own.");
     console.log("Use --fetch-skills to fetch and check the skills of the workspace block, print them and exit.");
     return;
   }

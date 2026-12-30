@@ -15,13 +15,13 @@
  * default, which is the previous behaviour.
  */
 
-import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { isAutoModel, normalizeModel } from "@a2a-wrapper/core";
 import { logger } from "../utils/logger.js";
+import { runCodex } from "./program.js";
 
 const log = logger.child("model");
 
@@ -30,6 +30,8 @@ const CATALOG_TIMEOUT_MS = 15_000;
 
 interface CatalogModel {
   slug?: unknown;
+  display_name?: unknown;
+  description?: unknown;
   visibility?: unknown;
   priority?: unknown;
 }
@@ -49,12 +51,11 @@ export interface ModelResolverOptions {
 }
 
 /**
- * The first listed model by priority, or `undefined` when the catalog has none.
- * Accepts the raw catalog JSON (`{ models: [...] }` or a bare array).
+ * The models an account can pick, best first. Accepts the raw catalog JSON (`{ models: [...] }` or a bare array).
  */
-export function pickModelFromCatalog(catalog: unknown): string | undefined {
+export function listedModels(catalog: unknown): Array<CatalogModel & { slug: string }> {
   const raw = Array.isArray(catalog) ? catalog : (catalog as { models?: unknown } | null)?.models;
-  if (!Array.isArray(raw)) return undefined;
+  if (!Array.isArray(raw)) return [];
 
   const models = (raw as CatalogModel[]).filter(
     (m): m is CatalogModel & { slug: string } => typeof m?.slug === "string" && m.slug.length > 0,
@@ -64,32 +65,19 @@ export function pickModelFromCatalog(catalog: unknown): string | undefined {
     (typeof b.priority === "number" ? b.priority : Infinity);
 
   const listed = models.filter((m) => m.visibility === "list").sort(byPriority);
-  if (listed.length) return listed[0]!.slug;
+  if (listed.length) return listed;
 
-  // Unknown or missing visibility values: take the best model that is not hidden.
-  const visible = models.filter((m) => m.visibility !== "hide" && m.visibility !== "none").sort(byPriority);
-  return visible[0]?.slug;
+  // Unknown or missing visibility values: every model that is not hidden.
+  return models.filter((m) => m.visibility !== "hide" && m.visibility !== "none").sort(byPriority);
 }
 
-function defaultRunCatalog(codexPath: string | undefined): Promise<string> {
-  const bin = codexPath || "codex";
-  // On Windows the npm shim is codex.cmd, which cannot be spawned without a shell.
-  // The arguments are constants; only the operator-configured path is interpolated.
-  const useShell = process.platform === "win32";
-  const cmd = useShell && /[^\w.:\\/-]/.test(bin) ? `"${bin}"` : bin;
-  return new Promise((resolve, reject) => {
-    execFile(
-      cmd,
-      ["debug", "models"],
-      {
-        timeout: CATALOG_TIMEOUT_MS, windowsHide: true, maxBuffer: 8 * 1024 * 1024, shell: useShell,
-        // The server is often started in the project, and `cmd` would take a `codex` from there before the one in the PATH.
-        env: { ...process.env, NoDefaultCurrentDirectoryInExePath: "1" },
-      },
-      (err, stdout) => (err ? reject(err) : resolve(String(stdout))),
-    );
-  });
+/** The first listed model by priority, or `undefined` when the catalog has none. */
+export function pickModelFromCatalog(catalog: unknown): string | undefined {
+  return listedModels(catalog)[0]?.slug;
 }
+
+const defaultRunCatalog = (codexPath: string | undefined): Promise<string> =>
+  runCodex(["debug", "models"], { codexPath, timeoutMs: CATALOG_TIMEOUT_MS });
 
 function defaultReadCache(env: NodeJS.ProcessEnv): () => Promise<string> {
   const home = env["CODEX_HOME"] || join(homedir(), ".codex");

@@ -20,8 +20,9 @@ import { parseArgs } from "node:util";
 import { dirname, resolve } from "node:path";
 import { resolveConfig } from "./config/loader.js";
 import type { AgentConfig, ClaudeConfig } from "./config/types.js";
-import { bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride, fetchSkills, parseInteractionMode } from "@a2a-wrapper/core";
+import { bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride, fetchSkills, parseInteractionMode, isModelsCommand, runModelsCommand } from "@a2a-wrapper/core";
 import { createA2AServer } from "./server/index.js";
+import { listClaudeModels } from "./claude/models.js";
 import { logger, LogLevel } from "./utils/logger.js";
 
 const _require = createRequire(import.meta.url);
@@ -34,6 +35,10 @@ const log = logger.child("cli");
 function printUsage(): void {
   console.log(`
 Usage: a2a-claude [options]
+       a2a-claude models [--json] [options]
+
+Commands:
+  models [--json]              List the models your account can use, and exit (no server)
 
 Options:
   --agent-json <path>          Path to agent JSON config file  (alias: --config)
@@ -181,6 +186,15 @@ const configDirOf = (configPath: string | undefined): string => (configPath ? di
 
 async function main(): Promise<void> {
   const { configPath, overrides, fetchOnly } = parseCliArgs();
+  if (isModelsCommand()) {
+    logger.setLevel(LogLevel.WARN);
+    const code = await runModelsCommand({
+      agent: "a2a-claude",
+      version: PKG_VERSION,
+      list: async (signal) => listClaudeModels(resolveConfig(configPath, overrides), signal),
+    });
+    process.exit(code);
+  }
   if (fetchOnly) return printSkills(configPath, overrides);
 
   const config = resolveConfig(configPath, overrides);

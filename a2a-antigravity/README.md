@@ -279,6 +279,7 @@ Full flag reference:
 ```
 a2a-antigravity [options]
        a2a-antigravity setup [options]
+       a2a-antigravity models [--json]   Says that the SDK has no list of models (the other wrappers print theirs)
 
   --config, -c, --agent-json <path>  JSON agent config file
   --port, -p <number>            A2A server port                 (default: 3040)

@@ -19,8 +19,9 @@ import { parseArgs } from "node:util";
 import { dirname, resolve } from "node:path";
 import { resolveConfig } from "./config/loader.js";
 import type { AgentConfig } from "./config/types.js";
-import { bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride, parseInteractionMode, fetchSkills } from "@a2a-wrapper/core";
+import { bootstrapOtelSdkFromConfig, shutdownOtelSdk, agentCardOverride, parseInteractionMode, fetchSkills, isModelsCommand, runModelsCommand } from "@a2a-wrapper/core";
 import { createA2AServer } from "./server/index.js";
+import { listCopilotModels } from "./copilot/models.js";
 import { logger, LogLevel } from "./utils/logger.js";
 
 const _require = createRequire(import.meta.url);
@@ -33,6 +34,10 @@ const log = logger.child("cli");
 function printUsage(): void {
   console.log(`
 Usage: a2a-copilot [options]
+       a2a-copilot models [--json] [options]
+
+Commands:
+  models [--json]             List the models your account can use, and exit (no server)
 
 Options:
   --agent-json <path>         Path to agent JSON config file  (alias: --config)
@@ -177,6 +182,15 @@ async function runFetchSkills(configPath: string | undefined, overrides: Partial
 
 async function main() {
   const { configPath, overrides, fetchOnly } = parseCliArgs();
+  if (isModelsCommand()) {
+    logger.setLevel(LogLevel.WARN);
+    const code = await runModelsCommand({
+      agent: "a2a-copilot",
+      version: PKG_VERSION,
+      list: async (signal) => listCopilotModels(loadConfig(configPath, overrides), signal),
+    });
+    process.exit(code);
+  }
   if (fetchOnly) return runFetchSkills(configPath, overrides);
 
   const config = loadConfig(configPath, overrides);

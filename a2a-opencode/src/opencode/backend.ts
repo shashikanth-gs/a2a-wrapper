@@ -14,7 +14,7 @@
  * handler and MCP manager stay independent of the server generation.
  */
 
-import type { LoadedSkill } from "@a2a-wrapper/core";
+import type { ListedModel, LoadedSkill } from "@a2a-wrapper/core";
 import type {
   Session,
   SessionStatus,
@@ -141,6 +141,8 @@ export interface OpenCodeBackend {
   // Project / agents
   projectCurrent(directory?: string): Promise<unknown>;
   agentList(directory?: string): Promise<unknown>;
+  /** The models of every provider the server can use, as `provider/model`. */
+  modelList(directory?: string): Promise<ListedModel[]>;
 
   // Skills
   /** The skills the server has for a directory. Not `complete` while a 2.x server is still reading a folder it did not know. */
