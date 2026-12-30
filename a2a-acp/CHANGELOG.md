@@ -1,5 +1,12 @@
 # a2a-acp
 
+## 0.3.1
+
+### Patch Changes
+
+- Updated dependencies [53634d0]
+  - @a2a-wrapper/core@3.6.0
+
 ## 0.3.0
 
 ### Minor Changes
