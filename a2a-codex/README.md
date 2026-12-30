@@ -554,10 +554,15 @@ a2a-codex models --json   # for a program
 
 Prints the models Codex lists for your account, best first, and which one `auto` takes. No server is started and nothing is sent to a model, so it costs nothing. The Codex that runs the turns is asked, with the sign-in and the config (`--config`) of the agent. With `codex.baseUrl` or another `model_provider` there is no list: Codex only knows the models of OpenAI.
 
-With `--json` stdout has one line, also when there is no list (then the exit code is `1`):
+With `--json` stdout has one line:
 
 ```json
 {"schema":1,"agent":"a2a-codex","version":"…","ok":true,"models":[{"id":"…","name":"…","description":"…"}],"default":"…"}
+```
+
+It has one as well when there is no list. Then the exit code is `1`:
+
+```json
 {"schema":1,"agent":"a2a-codex","version":"…","ok":false,"code":"signed-out","message":"…"}
 ```
 

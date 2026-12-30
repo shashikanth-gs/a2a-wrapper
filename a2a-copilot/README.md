@@ -292,10 +292,15 @@ a2a-copilot models --json   # for a program
 
 Prints the models Copilot offers your account, without those your organization switched off. No server is started and nothing is sent to a model, so it costs nothing. The Copilot runtime is started with the sign-in and the config (`--config`) of the agent. Some accounts get no list (`empty`): leave the model on `auto` there. With a provider of your own (`copilot.provider`) there is no list either: Copilot only lists its own models.
 
-With `--json` stdout has one line, also when there is no list (then the exit code is `1`):
+With `--json` stdout has one line:
 
 ```json
 {"schema":1,"agent":"a2a-copilot","version":"…","ok":true,"models":[{"id":"…","name":"…"}]}
+```
+
+It has one as well when there is no list. Then the exit code is `1`:
+
+```json
 {"schema":1,"agent":"a2a-copilot","version":"…","ok":false,"code":"signed-out","message":"…"}
 ```
 

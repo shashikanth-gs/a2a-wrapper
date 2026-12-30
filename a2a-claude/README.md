@@ -131,10 +131,15 @@ a2a-claude models --json   # for a program
 
 Prints the models Claude Code offers with your sign-in, and which one is used when none is set. No server is started and nothing is sent to a model, so it costs nothing. Claude Code is started with the sign-in and the config (`--config`) of the agent. `resolvesTo` is there for a name that moves with the releases of Claude: `sonnet` is always the newest Sonnet, so an agent set to it needs no change when a new one comes out.
 
-With `--json` stdout has one line, also when there is no list (then the exit code is `1`):
+With `--json` stdout has one line:
 
 ```json
 {"schema":1,"agent":"a2a-claude","version":"…","ok":true,"models":[{"id":"sonnet","name":"…","description":"…","resolvesTo":"claude-sonnet-…"}],"default":"claude-…"}
+```
+
+It has one as well when there is no list. Then the exit code is `1`:
+
+```json
 {"schema":1,"agent":"a2a-claude","version":"…","ok":false,"code":"signed-out","message":"…"}
 ```
 

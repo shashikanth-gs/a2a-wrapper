@@ -314,10 +314,15 @@ a2a-opencode models --json   # for a program
 
 Prints the models of every provider OpenCode can use, as the `provider/model` that `opencode.model` takes. No server is started and nothing is sent to a model, so it costs nothing. The OpenCode server of the config (`--config`, `--opencode-url`) is asked. While none runs at the default address, the `opencode` program of this machine is.
 
-With `--json` stdout has one line, also when there is no list (then the exit code is `1`):
+With `--json` stdout has one line:
 
 ```json
 {"schema":1,"agent":"a2a-opencode","version":"…","ok":true,"models":[{"id":"anthropic/…","name":"…"}]}
+```
+
+It has one as well when there is no list. Then the exit code is `1`:
+
+```json
 {"schema":1,"agent":"a2a-opencode","version":"…","ok":false,"code":"signed-out","message":"…"}
 ```
 
